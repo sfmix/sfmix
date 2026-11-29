@@ -1249,4 +1249,211 @@ mod tests {
         let out = format_discovered_neighbors(&neighbors, Some(64500), ColorMode::Plain);
         assert_eq!(out, "No discovered neighbors.\n");
     }
+
+    // ── Golden output (all table renderers, every ColorMode) ───────────
+
+    fn ifstatus(name: &str, link: &str, pc: Option<&str>) -> InterfaceStatus {
+        InterfaceStatus {
+            name: name.into(),
+            description: format!("{name} desc"),
+            link_status: link.into(),
+            protocol_status: link.into(),
+            speed: "100G".into(),
+            interface_type: "100GBASE-LR4".into(),
+            vlan: "998".into(),
+            auto_negotiate: false,
+            member_interfaces: vec![],
+            port_channel: pc.map(Into::into),
+        }
+    }
+
+    fn lane(n: u8, tx: Option<f64>, rx: Option<f64>, bias: Option<f64>) -> OpticalLane {
+        OpticalLane { lane: n, tx_power_dbm: tx, rx_power_dbm: rx, tx_bias_ma: bias }
+    }
+
+    fn event(v: serde_json::Value) -> AnomalyEvent {
+        let mut base = serde_json::json!({
+            "id": "ev-1", "ip": "192.0.2.10", "family": "IPv4", "asn": 64496,
+            "tenant": "Example Net A", "old_macs": ["00:00:5e:00:53:01"],
+            "new_mac": "00:00:5e:00:53:02", "opened_at": "2026-06-18T00:00:00+00:00",
+            "last_seen": "2026-06-18T00:05:00+00:00", "flap_count": 3,
+            "evidence_id": null, "closed": false
+        });
+        base.as_object_mut().unwrap().extend(v.as_object().unwrap().clone());
+        serde_json::from_value(base).unwrap()
+    }
+
+    /// Every table renderer (plus the two text detail renderers) with synthetic
+    /// data, concatenated, for one mode.
+    fn golden_output(mode: ColorMode) -> String {
+        use crate::netbox::{EnrichedPort, IxpVlan, NetboxParticipant, ParticipantIp};
+        use lg_types::structured::{EVENT_CLASSIFICATION_REFLECTION, EVENT_KIND_BUM_PROTOCOL, EVENT_KIND_MAC_SWEEP};
+
+        let nb = |asn: u32, name: &str, ptype: Option<&str>, ips: &[(&str, &str, &str)]| NetboxParticipant {
+            asn,
+            name: name.into(),
+            participant_type: ptype.map(Into::into),
+            ixp_membership: None,
+            ports: vec![("switch01.tst01".into(), format!("Ethernet{}", asn - 64490))],
+            enriched_ports: Vec::<EnrichedPort>::new(),
+            ip_addresses: ips
+                .iter()
+                .map(|(a, f, st)| ParticipantIp {
+                    address: (*a).into(),
+                    family: (*f).into(),
+                    mac_address: None,
+                    status: (*st).into(),
+                    participant_lag_id: None,
+                })
+                .collect(),
+        };
+        let nbs = vec![
+            nb(64497, "Example Net B", Some("Exempt"), &[("192.0.2.20", "IPv4", "active"), ("2001:db8::20", "IPv6", "reserved")]),
+            nb(64496, "Example Net A", Some("Member"), &[("192.0.2.10", "IPv4", "active")]),
+            nb(64498, "Example Infra", Some("Infrastructure"), &[]),
+        ];
+        let vlans = vec![
+            IxpVlan { id: 2, vid: 999, name: "Test LAN".into(), ipv4_prefix: Some("198.51.100.0".into()), ipv4_mask_length: None, ipv6_prefix: None, ipv6_mask_length: None },
+            IxpVlan { id: 1, vid: 998, name: "Peering LAN".into(), ipv4_prefix: Some("192.0.2.0".into()), ipv4_mask_length: Some(24), ipv6_prefix: Some("2001:db8::".into()), ipv6_mask_length: Some(64) },
+        ];
+        let neighbors = vec![
+            DiscoveredNeighbor { ip: "192.0.2.250".into(), family: "IPv4".into(), asn: None, tenant: None, macs: vec![mac("00:00:5e:00:53:0b"), mac("00:00:5e:00:53:0c")], conflict: true, assigned: false },
+            DiscoveredNeighbor { ip: "192.0.2.10".into(), family: "IPv4".into(), asn: Some(64496), tenant: Some("Example Net A".into()), macs: vec![mac("00:00:5e:00:53:01")], conflict: false, assigned: true },
+        ];
+        let events = vec![
+            event(serde_json::json!({})),
+            event(serde_json::json!({"id": "ev-2", "kind": EVENT_KIND_MAC_SWEEP, "claimed_ips": ["192.0.2.1", "192.0.2.2"], "classification": EVENT_CLASSIFICATION_REFLECTION, "asn": null})),
+            event(serde_json::json!({"id": "ev-3", "kind": EVENT_KIND_MAC_SWEEP, "claimed_ips": ["192.0.2.3"], "closed": true})),
+            event(serde_json::json!({"id": "ev-4", "kind": EVENT_KIND_BUM_PROTOCOL, "protocol": "stp", "severity": "warn", "closed": true})),
+            event(serde_json::json!({"id": "ev-5", "kind": EVENT_KIND_MAC_SWEEP, "claimed_ips": []})),
+        ];
+        let evidence = vec![
+            EvidenceMeta { evidence_id: "evd-old".into(), frame_count: 12, size_bytes: 900, created_at: "2026-06-17T00:00:00+00:00".into() },
+            EvidenceMeta { evidence_id: "evd-new".into(), frame_count: 4000, size_bytes: 1_500_000, created_at: "2026-06-18T00:00:00+00:00".into() },
+        ];
+        let detail = InterfaceDetail {
+            name: "Ethernet1/1".into(),
+            description: "Example Net A".into(),
+            link_status: "up".into(),
+            protocol_status: "down".into(),
+            hardware_type: "Ethernet".into(),
+            mac_address: "00:00:5e:00:53:ff".into(),
+            mtu: 9214,
+            speed: "100Gbps".into(),
+            bandwidth: "100000000 kbit".into(),
+            counters: InterfaceCounters {
+                in_octets: 1_234_567_890_123,
+                in_unicast_packets: 12_345_678,
+                in_multicast_packets: 1_234,
+                in_broadcast_packets: 12,
+                in_discards: 0,
+                in_errors: 7,
+                out_octets: 999,
+                out_unicast_packets: 1_000,
+                out_multicast_packets: 1_000_000,
+                out_broadcast_packets: 0,
+                out_discards: 5,
+                out_errors: 0,
+            },
+            member_interfaces: vec!["Ethernet1/1/1".into(), "Ethernet1/1/2".into()],
+        };
+        let optics = vec![
+            InterfaceOptics { name: "Ethernet1".into(), description: "empty".into(), link_status: "notconnect".into(), ..Default::default() },
+            InterfaceOptics { name: "Ethernet2".into(), description: "dac".into(), link_status: "connected".into(), media_type: "100GBASE-CR4".into(), ..Default::default() },
+            InterfaceOptics {
+                name: "Ethernet3".into(),
+                description: "Example Net A".into(),
+                link_status: "connected".into(),
+                media_type: "10GBASE-LR".into(),
+                temperature_c: Some(31.25),
+                voltage_v: Some(3.2919),
+                lanes: vec![lane(1, Some(-1.234), Some(-13.5), Some(35.55))],
+                dom_supported: true,
+                port_channel: None,
+            },
+            InterfaceOptics {
+                name: "Ethernet4".into(),
+                description: "multi".into(),
+                link_status: "errdisabled".into(),
+                media_type: "100GBASE-LR4".into(),
+                temperature_c: None,
+                voltage_v: Some(3.3),
+                lanes: vec![lane(1, Some(0.5), Some(-2.0), Some(40.0)), lane(2, None, Some(-25.0), None), lane(3, Some(1.0), Some(2.0), Some(41.0)), lane(4, Some(1.0), None, Some(42.0))],
+                dom_supported: true,
+                port_channel: Some("Port-Channel4".into()),
+            },
+            InterfaceOptics { name: "Ethernet5".into(), description: "nodom".into(), link_status: "up".into(), media_type: "1000BASE-T".into(), lanes: vec![], dom_supported: true, ..Default::default() },
+        ];
+        let inventory = vec![
+            OpticsInventoryEntry { name: "Ethernet3".into(), media_type: "10GBASE-LR".into(), vendor: Some("ExampleOptics".into()), model: Some("EX-10G-LR".into()), serial_number: Some("SN0001".into()) },
+            OpticsInventoryEntry { name: "Ethernet4".into(), media_type: "100GBASE-LR4".into(), vendor: None, model: None, serial_number: None },
+        ];
+        let arp_novrf = vec![
+            ArpEntry { ip_address: "192.0.2.10".into(), mac_address: "00:00:5e:00:53:01".into(), interface: "Vlan998".into(), vrf: None, entry_type: "dynamic".into(), age_secs: Some(42) },
+            ArpEntry { ip_address: "192.0.2.11".into(), mac_address: "00:00:5e:00:53:02".into(), interface: "Vlan998".into(), vrf: None, entry_type: "static".into(), age_secs: None },
+        ];
+        let mut arp_vrf = arp_novrf.clone();
+        arp_vrf[1].vrf = Some("MGMT".into());
+        let macs = vec![
+            MacEntry { vlan: "998".into(), mac_address: "00:00:5e:00:53:01".into(), entry_type: "dynamic".into(), interface: "Ethernet1".into(), participant_asn: Some(64496), participant_name: Some("Example Net A".into()), ..Default::default() },
+            MacEntry { vlan: "998".into(), mac_address: "00:00:5e:00:53:02".into(), entry_type: "dynamic".into(), interface: "Ethernet2".into(), participant_asn: Some(64497), ..Default::default() },
+            MacEntry { vlan: "1".into(), mac_address: "00:00:5e:00:53:03".into(), entry_type: "static".into(), interface: "Cpu".into(), ..Default::default() },
+        ];
+        let lldp = vec![
+            LldpNeighbor { local_interface: "Ethernet49/1".into(), neighbor_device: "switch02.tst01".into(), neighbor_port: "Ethernet49/1".into(), ttl: "120".into() },
+            LldpNeighbor { local_interface: "Ethernet50/1".into(), neighbor_device: "switch03.tst01".into(), neighbor_port: "Ethernet50/1".into(), ttl: "120".into() },
+        ];
+
+        let sections: Vec<(&str, String)> = vec![
+            ("participants", format_participants(&crate::participants::ParticipantMap::build_from_netbox(&nbs), mode)),
+            ("peering_vlans", format_peering_vlans(&vlans, mode)),
+            ("ix_ip_assignments", format_ix_ip_assignments(&nbs, None, mode)),
+            ("ix_ip_assignments_filtered", format_ix_ip_assignments(&nbs, Some(64497), mode)),
+            ("discovered_neighbors", format_discovered_neighbors(&neighbors, None, mode)),
+            ("nd_events", format_nd_events(&events, mode)),
+            ("nd_evidence", format_nd_evidence(&evidence, mode)),
+            ("interfaces_status", render(&CommandOutput::InterfacesStatus(vec![ifstatus("Ethernet1", "connected", None), ifstatus("Ethernet2", "notconnect", None), ifstatus("Ethernet3", "testing", None)]), mode)),
+            ("interfaces_status_pc", render(&CommandOutput::InterfacesStatus(vec![ifstatus("Ethernet1", "up", Some("Port-Channel1")), ifstatus("Ethernet2", "disabled", None)]), mode)),
+            ("interface_detail", render(&CommandOutput::InterfaceDetail(detail), mode)),
+            ("mac_table", render(&CommandOutput::MacAddressTable(macs), mode)),
+            ("lldp", render(&CommandOutput::LldpNeighbors(lldp), mode)),
+            ("optics", render(&CommandOutput::Optics(optics.clone()), mode)),
+            ("optics_detail", render(&CommandOutput::OpticsDetail(optics), mode)),
+            ("optics_inventory", render(&CommandOutput::OpticsInventory(inventory), mode)),
+            ("arp", render(&CommandOutput::Arp(arp_novrf), mode)),
+            ("ipv6_neighbors_vrf", render(&CommandOutput::IPv6Neighbors(arp_vrf), mode)),
+            ("error", render(&CommandOutput::Error("timed out".into()), mode)),
+            ("empty_participants", format_participants(&crate::participants::ParticipantMap::empty(), mode)),
+            ("empty_vlans", format_peering_vlans(&[], mode)),
+            ("empty_ix_ips", format_ix_ip_assignments(&[], None, mode)),
+            ("empty_nd_events", format_nd_events(&[], mode)),
+            ("empty_nd_evidence", format_nd_evidence(&[], mode)),
+            ("empty_interfaces", render(&CommandOutput::InterfacesStatus(vec![]), mode)),
+            ("empty_mac", render(&CommandOutput::MacAddressTable(vec![]), mode)),
+            ("empty_lldp", render(&CommandOutput::LldpNeighbors(vec![]), mode)),
+            ("empty_optics", render(&CommandOutput::Optics(vec![]), mode)),
+            ("empty_optics_detail", render(&CommandOutput::OpticsDetail(vec![]), mode)),
+            ("empty_inventory", render(&CommandOutput::OpticsInventory(vec![]), mode)),
+            ("empty_arp", render(&CommandOutput::Arp(vec![]), mode)),
+        ];
+        sections.into_iter().map(|(name, out)| format!("=== {name} ===\n{out}")).collect()
+    }
+
+    /// Byte-exact output per mode, checked against `src/testdata/format_*.txt`.
+    /// Regenerate after an intentional change with `LG_UPDATE_GOLDEN=1 cargo test`.
+    #[test]
+    fn golden_output_all_modes() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata");
+        for (mode, file) in [(ColorMode::Plain, "format_plain.txt"), (ColorMode::Color, "format_color.txt"), (ColorMode::Rich, "format_rich.txt")] {
+            let got = golden_output(mode);
+            let path = dir.join(file);
+            if std::env::var_os("LG_UPDATE_GOLDEN").is_some() {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&path, &got).unwrap();
+                continue;
+            }
+            let want = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!(got, want, "{mode:?} output differs from {}", path.display());
+        }
+    }
 }

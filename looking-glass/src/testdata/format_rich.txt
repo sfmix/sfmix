@@ -1,0 +1,195 @@
+=== participants ===
+╭─────────┬──────────────────╮
+│ [1mASN[0m     │ [1mName[0m             │
+├─────────┼──────────────────┤
+│ AS64496 │ Example Net A    │
+│ AS64497 │ ❤️ Example Net B │
+│ AS64498 │ 🏛️ Example Infra │
+╰─────────┴──────────────────╯
+=== peering_vlans ===
+╭──────┬─────────────┬──────────────┬───────────────╮
+│ [1mVLAN[0m │ [1mName[0m        │ [1mIPv4 Prefix[0m  │ [1mIPv6 Prefix[0m   │
+├──────┼─────────────┼──────────────┼───────────────┤
+│ 998  │ Peering LAN │ 192.0.2.0/24 │ 2001:db8::/64 │
+│ 999  │ Test LAN    │ 198.51.100.0 │ -             │
+╰──────┴─────────────┴──────────────┴───────────────╯
+=== ix_ip_assignments ===
+╭──────────────┬────────┬─────────┬───────────────┬──────────╮
+│ [1mIP[0m           │ [1mFamily[0m │ [1mASN[0m     │ [1mTenant[0m        │ [1mStatus[0m   │
+├──────────────┼────────┼─────────┼───────────────┼──────────┤
+│ 192.0.2.10   │ IPv4   │ AS64496 │ Example Net A │ active   │
+│ 192.0.2.20   │ IPv4   │ AS64497 │ Example Net B │ active   │
+│ 2001:db8::20 │ IPv6   │ AS64497 │ Example Net B │ reserved │
+╰──────────────┴────────┴─────────┴───────────────┴──────────╯
+=== ix_ip_assignments_filtered ===
+╭──────────────┬────────┬─────────┬───────────────┬──────────╮
+│ [1mIP[0m           │ [1mFamily[0m │ [1mASN[0m     │ [1mTenant[0m        │ [1mStatus[0m   │
+├──────────────┼────────┼─────────┼───────────────┼──────────┤
+│ 192.0.2.20   │ IPv4   │ AS64497 │ Example Net B │ active   │
+│ 2001:db8::20 │ IPv6   │ AS64497 │ Example Net B │ reserved │
+╰──────────────┴────────┴─────────┴───────────────┴──────────╯
+=== discovered_neighbors ===
+╭─────────────┬───────────────────┬─────────┬──────────────────────┬─────────────────────╮
+│ [1mIP[0m          │ [1mMAC[0m               │ [1mASN[0m     │ [1mLast seen[0m            │ [1mFlags[0m               │
+├─────────────┼───────────────────┼─────────┼──────────────────────┼─────────────────────┤
+│ 192.0.2.10  │ 00:00:5e:00:53:01 │ AS64496 │ 2026-06-18T00:05:00Z │                     │
+│ 192.0.2.250 │ 00:00:5e:00:53:0b │ —       │ 2026-06-18T00:05:00Z │ [31mUNASSIGNED CONFLICT[39m │
+│ 192.0.2.250 │ 00:00:5e:00:53:0c │ —       │ 2026-06-18T00:05:00Z │ [31mUNASSIGNED CONFLICT[39m │
+╰─────────────┴───────────────────┴─────────┴──────────────────────┴─────────────────────╯
+=== nd_events ===
+╭──────┬───────────┬────────────┬───────────────────┬─────────┬───────┬─────────────────┬───────────────────────────╮
+│ [1mID[0m   │ [1mKind[0m      │ [1mSubject[0m    │ [1mMAC[0m               │ [1mASN[0m     │ [1mFlaps[0m │ [1mState[0m           │ [1mLast seen[0m                 │
+├──────┼───────────┼────────────┼───────────────────┼─────────┼───────┼─────────────────┼───────────────────────────┤
+│ ev-1 │ new-mac   │ 192.0.2.10 │ 00:00:5e:00:53:02 │ AS64496 │ 3     │ [31mOPEN[39m            │ 2026-06-18T00:05:00+00:00 │
+│ ev-2 │ mac-sweep │ 2 IPs      │ 00:00:5e:00:53:02 │ —       │ 3     │ [31mOPEN reflection[39m │ 2026-06-18T00:05:00+00:00 │
+│ ev-3 │ mac-sweep │ 192.0.2.3  │ 00:00:5e:00:53:02 │ AS64496 │ 3     │ closed          │ 2026-06-18T00:05:00+00:00 │
+│ ev-4 │ hygiene   │ stp (warn) │ 00:00:5e:00:53:02 │ AS64496 │ 3     │ closed          │ 2026-06-18T00:05:00+00:00 │
+│ ev-5 │ mac-sweep │ (no IPs)   │ 00:00:5e:00:53:02 │ AS64496 │ 3     │ [31mOPEN[39m            │ 2026-06-18T00:05:00+00:00 │
+╰──────┴───────────┴────────────┴───────────────────┴─────────┴───────┴─────────────────┴───────────────────────────╯
+=== nd_evidence ===
+╭─────────────┬────────┬─────────┬───────────────────────────╮
+│ [1mEvidence ID[0m │ [1mFrames[0m │ [1mSize[0m    │ [1mCaptured at[0m               │
+├─────────────┼────────┼─────────┼───────────────────────────┤
+│ evd-new     │ 4000   │ 1.4 MiB │ 2026-06-18T00:00:00+00:00 │
+│ evd-old     │ 12     │ 900 B   │ 2026-06-17T00:00:00+00:00 │
+╰─────────────┴────────┴─────────┴───────────────────────────╯
+=== interfaces_status ===
+╭───────────┬────────────────┬────────────┬───────┬──────────────╮
+│ [1mInterface[0m │ [1mDescription[0m    │ [1mStatus[0m     │ [1mSpeed[0m │ [1mType[0m         │
+├───────────┼────────────────┼────────────┼───────┼──────────────┤
+│ Ethernet1 │ Ethernet1 desc │ [32mconnected[39m  │ 100G  │ 100GBASE-LR4 │
+│ Ethernet2 │ Ethernet2 desc │ [31mnotconnect[39m │ 100G  │ 100GBASE-LR4 │
+│ Ethernet3 │ Ethernet3 desc │ [33mtesting[39m    │ 100G  │ 100GBASE-LR4 │
+╰───────────┴────────────────┴────────────┴───────┴──────────────╯
+=== interfaces_status_pc ===
+╭───────────┬────────────────┬──────────┬───────┬──────────────┬───────────────╮
+│ [1mInterface[0m │ [1mDescription[0m    │ [1mStatus[0m   │ [1mSpeed[0m │ [1mType[0m         │ [1mPort-Channel[0m  │
+├───────────┼────────────────┼──────────┼───────┼──────────────┼───────────────┤
+│ Ethernet1 │ Ethernet1 desc │ [32mup[39m       │ 100G  │ 100GBASE-LR4 │ Port-Channel1 │
+│ Ethernet2 │ Ethernet2 desc │ [31mdisabled[39m │ 100G  │ 100GBASE-LR4 │               │
+╰───────────┴────────────────┴──────────┴───────┴──────────────┴───────────────╯
+=== interface_detail ===
+[1mInterface[0m: Ethernet1/1
+  Description:     Example Net A
+  Link Status:     [32mup[39m
+  Protocol Status: [31mdown[39m
+  Hardware:        Ethernet
+  MAC Address:     00:00:5e:00:53:ff
+  MTU:             9214
+  Speed:           100Gbps
+  Bandwidth:       100000000 kbit
+  Counters:
+    In:  1234.6G octets, 12.3M unicast, 1.2K multicast, 12 broadcast
+         0 discards, [31m7[39m errors
+    Out: 999 octets, 1.0K unicast, 1.0M multicast, 0 broadcast
+         [31m5[39m discards, 0 errors
+  Members:         Ethernet1/1/1, Ethernet1/1/2
+=== mac_table ===
+╭──────┬───────────────────┬─────────┬───────────┬───────────────────────╮
+│ [1mVLAN[0m │ [1mMAC Address[0m       │ [1mType[0m    │ [1mInterface[0m │ [1mParticipant[0m           │
+├──────┼───────────────────┼─────────┼───────────┼───────────────────────┤
+│ 998  │ 00:00:5e:00:53:01 │ dynamic │ Ethernet1 │ AS64496 Example Net A │
+│ 998  │ 00:00:5e:00:53:02 │ dynamic │ Ethernet2 │ AS64497               │
+│ 1    │ 00:00:5e:00:53:03 │ static  │ Cpu       │                       │
+╰──────┴───────────────────┴─────────┴───────────┴───────────────────────╯
+=== lldp ===
+╭─────────────────┬─────────────────┬───────────────┬─────╮
+│ [1mLocal Interface[0m │ [1mNeighbor Device[0m │ [1mNeighbor Port[0m │ [1mTTL[0m │
+├─────────────────┼─────────────────┼───────────────┼─────┤
+│ Ethernet49/1    │ switch02.tst01  │ Ethernet49/1  │ 120 │
+│ Ethernet50/1    │ switch03.tst01  │ Ethernet50/1  │ 120 │
+╰─────────────────┴─────────────────┴───────────────┴─────╯
+=== optics ===
+╭───────────┬───────────────┬─────────────┬────────────────┬───────┬─────────┬──────────┬───────────┬────────╮
+│ [1mInterface[0m │ [1mDescription[0m   │ [1mStatus[0m      │ [1mMedia[0m          │ [1mTemp[0m  │ [1mVoltage[0m │ [1mTxPower[0m  │ [1mRxPower[0m   │ [1mTxBias[0m │
+├───────────┼───────────────┼─────────────┼────────────────┼───────┼─────────┼──────────┼───────────┼────────┤
+│ Ethernet1 │ empty         │ [31mnotconnect[39m  │ no transceiver │       │         │          │           │        │
+│ Ethernet2 │ dac           │ [32mconnected[39m   │ 100GBASE-CR4   │       │         │          │           │        │
+│ Ethernet3 │ Example Net A │ [32mconnected[39m   │ 10GBASE-LR     │ 31.2C │ 3.29V   │ -1.23dBm │ [33m-13.50dBm[39m │ 35.5mA │
+│ Ethernet4 │ multi         │ [31merrdisabled[39m │ 100GBASE-LR4   │       │ 3.30V   │          │           │        │
+│   Lane 1  │               │             │                │       │         │ 0.50dBm  │ [32m-2.00dBm[39m  │ 40.0mA │
+│   Lane 2  │               │             │                │       │         │ -        │ [31m-25.00dBm[39m │ -      │
+│   Lane 3  │               │             │                │       │         │ 1.00dBm  │ [33m2.00dBm[39m   │ 41.0mA │
+│   Lane 4  │               │             │                │       │         │ 1.00dBm  │ -         │ 42.0mA │
+│ Ethernet5 │ nodom         │ [32mup[39m          │ 1000BASE-T     │       │         │ -        │ -         │ -      │
+╰───────────┴───────────────┴─────────────┴────────────────┴───────┴─────────┴──────────┴───────────┴────────╯
+=== optics_detail ===
+[1mInterface[0m: Ethernet1
+  Description:  empty
+  Link Status:  [31mnotconnect[39m
+  Media Type:   
+  DOM: not supported
+[1mInterface[0m: Ethernet2
+  Description:  dac
+  Link Status:  [32mconnected[39m
+  Media Type:   100GBASE-CR4
+  DOM: not supported
+[1mInterface[0m: Ethernet3
+  Description:  Example Net A
+  Link Status:  [32mconnected[39m
+  Media Type:   10GBASE-LR
+  Temperature:  31.2 C
+  Voltage:      3.292 V
+  Lanes:
+    Lane 1: Tx=-1.23dBm Rx=[33m-13.50dBm[39m Bias=35.5mA
+[1mInterface[0m: Ethernet4
+  Description:  multi
+  Link Status:  [31merrdisabled[39m
+  Media Type:   100GBASE-LR4
+  Voltage:      3.300 V
+  Lanes:
+    Lane 1: Tx=0.50dBm Rx=[32m-2.00dBm[39m Bias=40.0mA
+    Lane 2: Tx=- Rx=[31m-25.00dBm[39m Bias=-
+    Lane 3: Tx=1.00dBm Rx=[33m2.00dBm[39m Bias=41.0mA
+    Lane 4: Tx=1.00dBm Rx=- Bias=42.0mA
+[1mInterface[0m: Ethernet5
+  Description:  nodom
+  Link Status:  [32mup[39m
+  Media Type:   1000BASE-T
+=== optics_inventory ===
+╭───────────┬──────────────┬───────────────┬───────────┬────────╮
+│ [1mInterface[0m │ [1mMedia[0m        │ [1mVendor[0m        │ [1mModel[0m     │ [1mSerial[0m │
+├───────────┼──────────────┼───────────────┼───────────┼────────┤
+│ Ethernet3 │ 10GBASE-LR   │ ExampleOptics │ EX-10G-LR │ SN0001 │
+│ Ethernet4 │ 100GBASE-LR4 │ -             │ -         │ -      │
+╰───────────┴──────────────┴───────────────┴───────────┴────────╯
+=== arp ===
+╭────────────┬───────────────────┬───────────┬─────────┬────────╮
+│ [1mIP Address[0m │ [1mMAC Address[0m       │ [1mInterface[0m │ [1mType[0m    │ [1mAge(s)[0m │
+├────────────┼───────────────────┼───────────┼─────────┼────────┤
+│ 192.0.2.10 │ 00:00:5e:00:53:01 │ Vlan998   │ dynamic │ 42     │
+│ 192.0.2.11 │ 00:00:5e:00:53:02 │ Vlan998   │ static  │ -      │
+╰────────────┴───────────────────┴───────────┴─────────┴────────╯
+=== ipv6_neighbors_vrf ===
+╭────────────┬───────────────────┬───────────┬──────┬─────────┬────────╮
+│ [1mIP Address[0m │ [1mMAC Address[0m       │ [1mInterface[0m │ [1mVRF[0m  │ [1mType[0m    │ [1mAge(s)[0m │
+├────────────┼───────────────────┼───────────┼──────┼─────────┼────────┤
+│ 192.0.2.10 │ 00:00:5e:00:53:01 │ Vlan998   │      │ dynamic │ 42     │
+│ 192.0.2.11 │ 00:00:5e:00:53:02 │ Vlan998   │ MGMT │ static  │ -      │
+╰────────────┴───────────────────┴───────────┴──────┴─────────┴────────╯
+=== error ===
+[31mError: timed out[39m
+=== empty_participants ===
+No participants configured.
+=== empty_vlans ===
+No peering LANs.
+=== empty_ix_ips ===
+No IX IP assignments.
+=== empty_nd_events ===
+No LAN events.
+=== empty_nd_evidence ===
+No captured evidence.
+=== empty_interfaces ===
+No interfaces found.
+=== empty_mac ===
+No MAC entries found.
+=== empty_lldp ===
+No LLDP neighbors found.
+=== empty_optics ===
+No optics data found.
+=== empty_optics_detail ===
+No optics data found.
+=== empty_inventory ===
+No optics inventory data found.
+=== empty_arp ===
+No ARP entries found.
