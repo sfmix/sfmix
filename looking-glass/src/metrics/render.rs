@@ -40,7 +40,7 @@ fn si(v: f64) -> String {
     }
 }
 
-pub fn fmt_val(v: Option<f64>, unit: &str) -> String {
+fn fmt_val(v: Option<f64>, unit: &str) -> String {
     match v {
         None => "-".into(),
         Some(v) => match unit {

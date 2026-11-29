@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 
 /// Represents the identity of a looking glass user.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct Identity {
     /// Whether the user is authenticated
     pub authenticated: bool,
@@ -15,7 +14,6 @@ pub struct Identity {
     pub groups: HashSet<String>,
 }
 
-#[allow(dead_code)]
 impl Identity {
     /// Anonymous/unauthenticated identity.
     pub fn anonymous() -> Self {
@@ -37,16 +35,10 @@ impl Identity {
         self.asns.contains(&asn)
     }
 
-    /// Service identity for trusted server-to-server calls (admin-level access).
-    pub fn service(admin_group: &str) -> Self {
-        let mut groups = HashSet::new();
-        groups.insert(admin_group.to_string());
-        Self {
-            authenticated: true,
-            email: Some("service".to_string()),
-            asns: HashSet::new(),
-            groups,
-        }
+    /// Whether this identity may see data scoped to `asn`: it must be
+    /// authenticated and either an admin or an administrator of that ASN.
+    pub fn may_access_asn(&self, asn: u32, admin_group: &str) -> bool {
+        self.authenticated && (self.is_admin(admin_group) || self.has_asn(asn))
     }
 
     /// Build an authenticated identity from OIDC claims.
@@ -70,5 +62,27 @@ impl Identity {
             asns,
             groups: groups.into_iter().collect(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn may_access_asn_requires_authentication_and_ownership_or_admin() {
+        let owner = Identity::from_oidc_claims("a@example.net".into(), vec!["as64496".into()], "as");
+        assert!(owner.may_access_asn(64496, "admins"));
+        assert!(!owner.may_access_asn(64497, "admins"));
+
+        let admin = Identity::from_oidc_claims("b@example.net".into(), vec!["admins".into()], "as");
+        assert!(admin.may_access_asn(64497, "admins"));
+
+        // Group claims alone never grant access without authentication.
+        let mut unauth = owner.clone();
+        unauth.authenticated = false;
+        unauth.groups.insert("admins".into());
+        assert!(!unauth.may_access_asn(64496, "admins"));
+        assert!(!Identity::anonymous().may_access_asn(64496, "admins"));
     }
 }

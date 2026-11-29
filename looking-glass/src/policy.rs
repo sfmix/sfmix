@@ -150,49 +150,20 @@ impl PolicyEngine {
         //   Interface-name target       — direct interface queries (MCP/admin); admin-only
         if command.resource.is_port_scoped() {
             if let Some(ref target) = command.target {
-                match crate::command::parse_asn(target) {
-                    Some(asn) => {
-                        if participants.get(asn).is_none() {
-                            return PolicyDecision::Deny {
-                                reason: format!("unknown participant AS{asn}"),
-                            };
-                        }
-                        if !identity.authenticated {
-                            return PolicyDecision::Deny {
-                                reason: "authentication required for participant port queries".to_string(),
-                            };
-                        }
-                        if !identity.is_admin(self.admin_group()) && !identity.asns.contains(&asn) {
-                            return PolicyDecision::Deny {
-                                reason: "you do not administer this ASN".to_string(),
-                            };
-                        }
-                    }
-                    None => {
-                        // Interface-name target — resolve owning ASN via port map
-                        match participants.port_owner_by_interface(target) {
-                            Some(owner_asn) => {
-                                if !identity.authenticated {
-                                    return PolicyDecision::Deny {
-                                        reason: "authentication required for participant port queries".to_string(),
-                                    };
-                                }
-                                if !identity.is_admin(self.admin_group()) && !identity.asns.contains(&owner_asn) {
-                                    return PolicyDecision::Deny {
-                                        reason: "you do not administer this port".to_string(),
-                                    };
-                                }
-                            }
-                            None => {
-                                // Not a participant port (core/infrastructure) — admin only
-                                if !identity.authenticated || !identity.is_admin(self.admin_group()) {
-                                    return PolicyDecision::Deny {
-                                        reason: "interface queries for non-participant ports require admin access".to_string(),
-                                    };
-                                }
-                            }
-                        }
-                    }
+                let denied = match crate::command::parse_asn(target) {
+                    Some(asn) => self.check_participant_asn(identity, participants, asn),
+                    // Interface-name target — resolve owning ASN via port map
+                    None => match participants.port_owner_by_interface(target) {
+                        Some(owner_asn) => self.check_owner(identity, owner_asn, "you do not administer this port"),
+                        // Not a participant port (core/infrastructure) — admin only
+                        None if !identity.authenticated || !identity.is_admin(self.admin_group()) => Some(deny(
+                            "interface queries for non-participant ports require admin access",
+                        )),
+                        None => None,
+                    },
+                };
+                if let Some(decision) = denied {
+                    return decision;
                 }
             }
         }
@@ -200,20 +171,8 @@ impl PolicyEngine {
         // ASN-filtered commands (show interfaces <asn>, show optics <asn>)
         // require auth + ownership, same as port-scoped commands.
         if let Some(asn) = command.filter_asn {
-            if participants.get(asn).is_none() {
-                return PolicyDecision::Deny {
-                    reason: format!("unknown participant AS{asn}"),
-                };
-            }
-            if !identity.authenticated {
-                return PolicyDecision::Deny {
-                    reason: "authentication required for participant port queries".to_string(),
-                };
-            }
-            if !identity.is_admin(self.admin_group()) && !identity.asns.contains(&asn) {
-                return PolicyDecision::Deny {
-                    reason: "you do not administer this ASN".to_string(),
-                };
+            if let Some(decision) = self.check_participant_asn(identity, participants, asn) {
+                return decision;
             }
         }
 
@@ -240,6 +199,26 @@ impl PolicyEngine {
 
     pub fn admin_group(&self) -> &str {
         &self.admin_group
+    }
+
+    /// Deny unless `asn` is a known participant that `identity` may access.
+    fn check_participant_asn(&self, identity: &Identity, participants: &ParticipantMap, asn: u32) -> Option<PolicyDecision> {
+        if participants.get(asn).is_none() {
+            return Some(deny(format!("unknown participant AS{asn}")));
+        }
+        self.check_owner(identity, asn, "you do not administer this ASN")
+    }
+
+    /// Deny unauthenticated callers, then callers that neither administer
+    /// `asn` nor are admins (with `not_owner` as the reason).
+    fn check_owner(&self, identity: &Identity, asn: u32, not_owner: &str) -> Option<PolicyDecision> {
+        if !identity.authenticated {
+            return Some(deny("authentication required for participant port queries"));
+        }
+        if !identity.may_access_asn(asn, self.admin_group()) {
+            return Some(deny(not_owner));
+        }
+        None
     }
 
     fn rule_matches(&self, rule: &PolicyRule, identity: &Identity) -> bool {
@@ -272,6 +251,10 @@ impl PolicyEngine {
         }
         false
     }
+}
+
+fn deny(reason: impl Into<String>) -> PolicyDecision {
+    PolicyDecision::Deny { reason: reason.into() }
 }
 
 /// Convert a command to a string suitable for policy pattern matching.
@@ -555,6 +538,53 @@ mod tests {
             engine.evaluate(&command, &identity, &participants),
             PolicyDecision::Deny { .. }
         ));
+    }
+
+    #[test]
+    fn ownership_deny_reasons() {
+        let engine = PolicyEngine::default_public();
+        let participants = test_participants();
+        let user = |groups: &[&str]| {
+            Identity::from_oidc_claims("user@example.net".into(), groups.iter().map(|g| g.to_string()).collect(), "as")
+        };
+        let anon = Identity::anonymous();
+        let peer_a = user(&["as64500"]);
+        let peer_b = user(&["as64501"]);
+        let admin = user(&[DEFAULT_ADMIN_GROUP]);
+        // Claims an ASN but is not authenticated: must still be refused.
+        let mut unauth_a = peer_a.clone();
+        unauth_a.authenticated = false;
+        let filtered = |asn: u32| Command { filter_asn: Some(asn), ..parse_command("show interfaces status").unwrap() };
+
+        const AUTH: &str = "authentication required for participant port queries";
+        let cases: Vec<(&str, Command, &Identity, Option<&str>)> = vec![
+            ("asn anon", parse_command("show interface 64500").unwrap(), &anon, Some(AUTH)),
+            ("asn unauth claim", parse_command("show interface 64500").unwrap(), &unauth_a, Some(AUTH)),
+            ("asn other", parse_command("show interface 64500").unwrap(), &peer_b, Some("you do not administer this ASN")),
+            ("asn unknown", parse_command("show interface 64999").unwrap(), &admin, Some("unknown participant AS64999")),
+            ("asn owner", parse_command("show interface 64500").unwrap(), &peer_a, None),
+            ("asn admin", parse_command("show interface 64500").unwrap(), &admin, None),
+            ("if anon", interface_name_command("Ethernet3/1"), &anon, Some(AUTH)),
+            ("if unauth claim", interface_name_command("Ethernet3/1"), &unauth_a, Some(AUTH)),
+            ("if other", interface_name_command("Ethernet3/1"), &peer_b, Some("you do not administer this port")),
+            ("if owner", interface_name_command("Ethernet3/1"), &peer_a, None),
+            ("if admin", interface_name_command("Ethernet3/1"), &admin, None),
+            ("core peer", interface_name_command("Ethernet49/1"), &peer_a, Some("interface queries for non-participant ports require admin access")),
+            ("core admin", interface_name_command("Ethernet49/1"), &admin, None),
+            ("filter anon", filtered(64500), &anon, Some(AUTH)),
+            ("filter unauth claim", filtered(64500), &unauth_a, Some(AUTH)),
+            ("filter other", filtered(64500), &peer_b, Some("you do not administer this ASN")),
+            ("filter unknown", filtered(64999), &peer_a, Some("unknown participant AS64999")),
+            ("filter owner", filtered(64500), &peer_a, None),
+            ("filter admin", filtered(64501), &admin, None),
+        ];
+        for (name, command, identity, want) in cases {
+            let want = match want {
+                Some(reason) => PolicyDecision::Deny { reason: reason.to_string() },
+                None => PolicyDecision::Allow,
+            };
+            assert_eq!(engine.evaluate(&command, identity, &participants), want, "{name}");
+        }
     }
 
     #[test]

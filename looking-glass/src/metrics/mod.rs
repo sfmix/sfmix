@@ -352,6 +352,37 @@ struct Resolved {
     notes: Vec<String>,
 }
 
+impl Resolved {
+    /// An unowned port (owner set via [`Resolved::owned_by`]); breakouts are
+    /// filled in later by [`with_breakouts`].
+    fn new(
+        device: &str,
+        interface: &str,
+        role: String,
+        traffic: Vec<(String, String, Src)>,
+        phys: Vec<(String, String)>,
+        notes: Vec<String>,
+    ) -> Self {
+        Self {
+            device: device.to_string(),
+            interface: interface.to_string(),
+            role,
+            owner_asn: None,
+            owner_name: None,
+            traffic,
+            phys,
+            breakouts: HashSet::new(),
+            notes,
+        }
+    }
+
+    fn owned_by(mut self, p: &NetboxParticipant) -> Self {
+        self.owner_asn = Some(p.asn);
+        self.owner_name = Some(p.name.clone());
+        self
+    }
+}
+
 fn valid_name(s: &str, extra: &str) -> bool {
     !s.is_empty()
         && s.len() <= 96
@@ -412,17 +443,7 @@ fn tenant_port(p: &NetboxParticipant, ep: &EnrichedPort) -> Resolved {
             vec![(ep.device.clone(), ep.interface.clone())],
         )
     };
-    Resolved {
-        device: ep.device.clone(),
-        interface: ep.interface.clone(),
-        role: "participant port".into(),
-        owner_asn: Some(p.asn),
-        owner_name: Some(p.name.clone()),
-        traffic,
-        phys,
-        breakouts: HashSet::new(),
-        notes,
-    }
+    Resolved::new(&ep.device, &ep.interface, "participant port".into(), traffic, phys, notes).owned_by(p)
 }
 
 /// Find `device interface` among the ports (or their physical members) of
@@ -442,17 +463,15 @@ fn tenant_lookup(
     for p in mine() {
         for ep in &p.enriched_ports {
             if ep.member_interfaces.iter().any(|(d, i)| d == device && i == interface) {
-                return Some(Resolved {
-                    device: device.to_string(),
-                    interface: interface.to_string(),
-                    role: format!("member of {}", ep.interface),
-                    owner_asn: Some(p.asn),
-                    owner_name: Some(p.name.clone()),
-                    traffic: vec![(device.to_string(), interface.to_string(), Src::Sflow)],
-                    phys: vec![(device.to_string(), interface.to_string())],
-                    breakouts: HashSet::new(),
-                    notes: vec![],
-                });
+                let r = Resolved::new(
+                    device,
+                    interface,
+                    format!("member of {}", ep.interface),
+                    vec![(device.to_string(), interface.to_string(), Src::Sflow)],
+                    vec![(device.to_string(), interface.to_string())],
+                    vec![],
+                );
+                return Some(r.owned_by(p));
             }
         }
     }
@@ -493,22 +512,11 @@ fn resolve_for(ctx: &Ctx<'_>, known: &HashSet<(String, String)>, identity: &Iden
             vec![(device.to_string(), interface.to_string())],
         )
     };
-    let r = Resolved {
-        device: device.to_string(),
-        interface: interface.to_string(),
-        role,
-        owner_asn: None,
-        owner_name: None,
-        traffic,
-        phys,
-        breakouts: HashSet::new(),
-        notes,
-    };
-    Ok(with_breakouts(r, known))
+    Ok(with_breakouts(Resolved::new(device, interface, role, traffic, phys, notes), known))
 }
 
 fn authorize_asn(identity: &Identity, admin_group: &str, asn: u32) -> Res<()> {
-    if identity.authenticated && (identity.is_admin(admin_group) || identity.has_asn(asn)) {
+    if identity.may_access_asn(asn, admin_group) {
         Ok(())
     } else {
         Err(MetricsError::Denied(format!("you do not administer AS{asn}")))
@@ -662,6 +670,15 @@ impl Agg {
     }
 }
 
+/// `metric{job="…",host="…",ifname=~"a|b"}`: `names` on one host, matched literally.
+fn ifname_selector(metric: &str, job: &str, host: &str, names: &[String]) -> String {
+    format!(
+        r#"{metric}{{job="{job}",host="{}",ifname=~"{}"}}"#,
+        esc(host),
+        esc(&alternation(names.iter().map(|s| s.as_str())))
+    )
+}
+
 fn group_by_host(items: &[(String, String)]) -> BTreeMap<String, Vec<String>> {
     let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (d, i) in items {
@@ -784,19 +801,11 @@ impl MetricsService {
         let mut jobs = vec![];
         for (dir, sf_metric, snmp_metric) in [("in", "sflow_ifinoctets", "ifHCInOctets"), ("out", "sflow_ifoutoctets", "ifHCOutOctets")] {
             for (host, names) in group_by_host(&sflow) {
-                let sel = format!(
-                    r#"{sf_metric}{{job="sflow-rt-ifcounters",host="{}",ifname=~"{}"}}"#,
-                    esc(&host),
-                    esc(&alternation(names.iter().map(|s| s.as_str())))
-                );
+                let sel = ifname_selector(sf_metric, "sflow-rt-ifcounters", &host, &names);
                 jobs.push((dir, host, true, sel));
             }
             for (host, names) in group_by_host(&snmp) {
-                let sel = format!(
-                    r#"{snmp_metric}{{job="snmp-eos",host="{}",ifname=~"{}"}}"#,
-                    esc(&host),
-                    esc(&alternation(names.iter().map(|s| s.as_str())))
-                );
+                let sel = ifname_selector(snmp_metric, "snmp-eos", &host, &names);
                 jobs.push((dir, host, false, sel));
             }
         }
@@ -850,11 +859,8 @@ impl MetricsService {
         let mut speed = 0.0;
         let all: Vec<(String, String)> = r.traffic.iter().map(|t| (t.0.clone(), t.1.clone())).collect();
         for (host, names) in group_by_host(&all) {
-            let q = format!(
-                r#"max by (ifname) (last_over_time(ifHighSpeed{{job="snmp-eos",host="{}",ifname=~"{}"}}[{speed_window}s]))"#,
-                esc(&host),
-                esc(&alternation(names.iter().map(|s| s.as_str())))
-            );
+            let sel = ifname_selector("ifHighSpeed", "snmp-eos", &host, &names);
+            let q = format!("max by (ifname) (last_over_time({sel}[{speed_window}s]))");
             for (_, v) in self.prom.instant(&q, win.end).await? {
                 speed += v * 1e6;
             }
@@ -873,11 +879,7 @@ impl MetricsService {
                 ("in_discards", "ifInDiscards"),
                 ("out_discards", "ifOutDiscards"),
             ] {
-                let sel = format!(
-                    r#"{oid}{{job="snmp-eos",host="{}",ifname=~"{}"}}"#,
-                    esc(&host),
-                    esc(&alternation(names.iter().map(|s| s.as_str())))
-                );
+                let sel = ifname_selector(oid, "snmp-eos", &host, &names);
                 jobs.push((host.clone(), metric, sel));
             }
         }
@@ -1304,6 +1306,15 @@ fn derive_link(a: &[Data], b: &[Data], a_if: &str, b_if: &str) -> Vec<Data> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ifname_selector_escapes_host_and_names() {
+        let names = vec!["Ethernet1/1".to_string(), "Ethernet1/1.998".to_string()];
+        assert_eq!(
+            ifname_selector("ifInErrors", "snmp-eos", "switch01.example", &names),
+            r#"ifInErrors{job="snmp-eos",host="switch01.example",ifname=~"Ethernet1/1|Ethernet1/1\\.998"}"#
+        );
+    }
 
     #[test]
     fn durations_and_times() {

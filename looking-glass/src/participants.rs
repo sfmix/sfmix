@@ -7,7 +7,6 @@ use crate::netbox::{NetboxFetchResult, NetboxParticipant};
 
 /// A participant's port on a specific device.
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
 pub struct ParticipantPort {
     pub device: String,
     pub interface: String,
@@ -15,7 +14,6 @@ pub struct ParticipantPort {
 
 /// A participant's BGP session.
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
 pub struct ParticipantSession {
     pub device: String,
     #[serde(default)]
@@ -26,7 +24,6 @@ pub struct ParticipantSession {
 
 /// A single participant entry.
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
 pub struct Participant {
     pub asn: u32,
     pub name: String,
@@ -55,19 +52,7 @@ pub struct ParticipantMap {
     by_asn: HashMap<u32, Participant>,
 }
 
-#[allow(dead_code)]
 impl ParticipantMap {
-    pub fn load_from_file(path: &Path) -> Result<Self> {
-        let contents = std::fs::read_to_string(path)?;
-        let file: ParticipantsFile = serde_yaml::from_str(&contents)?;
-        let by_asn = file
-            .participants
-            .into_iter()
-            .map(|p| (p.asn, p))
-            .collect();
-        Ok(Self { by_asn })
-    }
-
     /// Load participants from a YAML file and build both a ParticipantMap
     /// and a PortMap (with core_ports and admin_ports from the file).
     pub fn load_with_port_map(path: &Path) -> Result<(Self, PortMap)> {
@@ -134,31 +119,6 @@ impl ParticipantMap {
         self.by_asn.get(&asn)
     }
 
-    /// Check if a given (device, interface) pair belongs to the specified ASN.
-    pub fn port_belongs_to_asn(&self, device: &str, interface: &str, asn: u32) -> bool {
-        self.by_asn
-            .get(&asn)
-            .map(|p| {
-                p.ports
-                    .iter()
-                    .any(|port| port.device == device && port.interface == interface)
-            })
-            .unwrap_or(false)
-    }
-
-    /// Check if a given BGP neighbor address belongs to the specified ASN.
-    pub fn session_belongs_to_asn(&self, neighbor_addr: &str, asn: u32) -> bool {
-        self.by_asn
-            .get(&asn)
-            .map(|p| {
-                p.sessions.iter().any(|s| {
-                    s.neighbor.as_deref() == Some(neighbor_addr)
-                        || s.neighbor_v6.as_deref() == Some(neighbor_addr)
-                })
-            })
-            .unwrap_or(false)
-    }
-
     /// Find which ASN owns a port by interface name alone (device-agnostic).
     ///
     /// Used when the command target is an interface name rather than an ASN,
@@ -170,13 +130,6 @@ impl ParticipantMap {
             }
         }
         None
-    }
-
-    /// Check if a (device, interface) pair is a participant port (any ASN).
-    pub fn is_participant_port(&self, device: &str, interface: &str) -> bool {
-        self.by_asn
-            .values()
-            .any(|p| p.ports.iter().any(|port| port.device == device && port.interface == interface))
     }
 
     /// List all participants.
@@ -367,8 +320,8 @@ mod tests {
     fn test_participants() -> ParticipantMap {
         let entries = vec![
             NetboxParticipant {
-                asn: 13335,
-                name: "Cloudflare".to_string(),
+                asn: 64496,
+                name: "Example Net A".to_string(),
                 participant_type: Some("Member".to_string()),
                 ixp_membership: None,
                 ports: vec![
@@ -379,8 +332,8 @@ mod tests {
                 ip_addresses: Vec::new(),
             },
             NetboxParticipant {
-                asn: 15169,
-                name: "Google".to_string(),
+                asn: 64497,
+                name: "Example Net B".to_string(),
                 participant_type: Some("Member".to_string()),
                 ixp_membership: None,
                 ports: vec![
@@ -396,33 +349,17 @@ mod tests {
     #[test]
     fn build_from_netbox_basic() {
         let map = test_participants();
-        assert!(map.get(13335).is_some());
-        assert!(map.get(15169).is_some());
-        assert_eq!(map.get(13335).unwrap().name, "Cloudflare");
-        assert_eq!(map.get(13335).unwrap().ports.len(), 2);
-        assert_eq!(map.get(15169).unwrap().ports.len(), 1);
-    }
-
-    #[test]
-    fn port_belongs_to_asn_device_aware() {
-        let map = test_participants();
-        assert!(map.port_belongs_to_asn("switch01.sfo02", "Ethernet3/1", 13335));
-        assert!(!map.port_belongs_to_asn("switch01.sfo02", "Ethernet3/1", 15169));
-        assert!(!map.port_belongs_to_asn("switch99", "Ethernet3/1", 13335));
-    }
-
-    #[test]
-    fn is_participant_port_checks_device() {
-        let map = test_participants();
-        assert!(map.is_participant_port("switch01.sfo02", "Ethernet3/1"));
-        assert!(map.is_participant_port("switch01.sfo02", "Ethernet3/2"));
-        assert!(!map.is_participant_port("switch01.sfo02", "Ethernet49/1"));
+        assert!(map.get(64496).is_some());
+        assert!(map.get(64497).is_some());
+        assert_eq!(map.get(64496).unwrap().name, "Example Net A");
+        assert_eq!(map.get(64496).unwrap().ports.len(), 2);
+        assert_eq!(map.get(64497).unwrap().ports.len(), 1);
     }
 
     #[test]
     fn empty_map() {
         let map = ParticipantMap::empty();
-        assert!(map.get(13335).is_none());
-        assert!(!map.is_participant_port("switch01", "Ethernet1"));
+        assert!(map.get(64496).is_none());
+        assert_eq!(map.port_owner_by_interface("Ethernet1"), None);
     }
 }
