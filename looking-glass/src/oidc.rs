@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
-use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
+use jsonwebtoken::{decode, decode_header, DecodingKey, Validation};
 use reqwest::Client;
 use serde::Deserialize;
 use tokio::sync::RwLock;
@@ -72,21 +72,17 @@ struct JwksResponse {
     keys: Vec<JwkKey>,
 }
 
+/// The JWK members used to build a verification key (others are ignored).
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
 struct JwkKey {
     kid: Option<String>,
     kty: String,
-    #[serde(default)]
-    alg: Option<String>,
     // RSA fields
     #[serde(default)]
     n: Option<String>,
     #[serde(default)]
     e: Option<String>,
     // EC fields
-    #[serde(default)]
-    crv: Option<String>,
     #[serde(default)]
     x: Option<String>,
     #[serde(default)]
@@ -147,34 +143,32 @@ impl OidcClient {
         Ok(resp.json().await?)
     }
 
-    /// Get the device authorization endpoint, from config or discovery.
+    /// An endpoint from config, else from discovery (`pick`; `name` for the error).
+    async fn endpoint(
+        &self,
+        configured: &Option<String>,
+        name: &str,
+        pick: fn(OpenIdConfiguration) -> Option<String>,
+    ) -> Result<String> {
+        if let Some(ep) = configured {
+            return Ok(ep.clone());
+        }
+        pick(self.discover().await?).ok_or_else(|| anyhow!("OIDC issuer does not advertise {name}"))
+    }
+
     async fn device_auth_endpoint(&self) -> Result<String> {
-        if let Some(ref ep) = self.config.device_auth_endpoint {
-            return Ok(ep.clone());
-        }
-        let disc = self.discover().await?;
-        disc.device_authorization_endpoint
-            .ok_or_else(|| anyhow!("OIDC issuer does not advertise device_authorization_endpoint"))
+        self.endpoint(&self.config.device_auth_endpoint, "device_authorization_endpoint", |d| {
+            d.device_authorization_endpoint
+        })
+        .await
     }
 
-    /// Get the token endpoint, from config or discovery.
     async fn token_endpoint(&self) -> Result<String> {
-        if let Some(ref ep) = self.config.token_endpoint {
-            return Ok(ep.clone());
-        }
-        let disc = self.discover().await?;
-        disc.token_endpoint
-            .ok_or_else(|| anyhow!("OIDC issuer does not advertise token_endpoint"))
+        self.endpoint(&self.config.token_endpoint, "token_endpoint", |d| d.token_endpoint).await
     }
 
-    /// Get the JWKS URI, from config or discovery.
     async fn jwks_uri(&self) -> Result<String> {
-        if let Some(ref uri) = self.config.jwks_uri {
-            return Ok(uri.clone());
-        }
-        let disc = self.discover().await?;
-        disc.jwks_uri
-            .ok_or_else(|| anyhow!("OIDC issuer does not advertise jwks_uri"))
+        self.endpoint(&self.config.jwks_uri, "jwks_uri", |d| d.jwks_uri).await
     }
 
     /// Fetch or return cached JWKS keys (cache for 1 hour).
@@ -322,7 +316,7 @@ impl OidcClient {
                 .ok_or_else(|| anyhow!("JWKS has no keys"))?
         };
 
-        let decoding_key = make_decoding_key(jwk, alg)?;
+        let decoding_key = make_decoding_key(jwk)?;
 
         let mut validation = Validation::new(alg);
         // Accept client_id OR any allowed_audience
@@ -365,7 +359,7 @@ pub struct DeviceAuthState {
 }
 
 /// Construct a `DecodingKey` from a JWK.
-fn make_decoding_key(jwk: &JwkKey, _alg: Algorithm) -> Result<DecodingKey> {
+fn make_decoding_key(jwk: &JwkKey) -> Result<DecodingKey> {
     match jwk.kty.as_str() {
         "RSA" => {
             let n = jwk.n.as_deref().ok_or_else(|| anyhow!("RSA JWK missing n"))?;
@@ -378,5 +372,43 @@ fn make_decoding_key(jwk: &JwkKey, _alg: Algorithm) -> Result<DecodingKey> {
             Ok(DecodingKey::from_ec_components(x, y)?)
         }
         other => Err(anyhow!("unsupported JWK key type: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jwk(v: serde_json::Value) -> JwkKey {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn err(k: &JwkKey) -> String {
+        make_decoding_key(k).err().map(|e| e.to_string()).unwrap_or_default()
+    }
+
+    #[test]
+    fn jwks_parse_ignores_unknown_members_and_key_types() {
+        // A JWKS may carry fields and key types we don't use; parsing must not fail.
+        let jwks: JwksResponse = serde_json::from_value(serde_json::json!({"keys": [
+            {"kid": "k1", "kty": "RSA", "alg": "RS256", "use": "sig", "n": "sXch", "e": "AQAB", "x5c": ["AA=="]},
+            {"kid": "k2", "kty": "EC", "crv": "P-256", "x": "AQ", "y": "Ag"},
+            {"kty": "oct", "k": "c2VjcmV0"}
+        ]}))
+        .unwrap();
+        assert_eq!(jwks.keys.len(), 3);
+        assert_eq!(jwks.keys[0].kid.as_deref(), Some("k1"));
+        assert!(jwks.keys[2].kid.is_none());
+    }
+
+    #[test]
+    fn decoding_key_from_jwk() {
+        assert!(make_decoding_key(&jwk(serde_json::json!({"kty": "RSA", "n": "sXch", "e": "AQAB"}))).is_ok());
+        assert_eq!(err(&jwk(serde_json::json!({"kty": "RSA", "e": "AQAB"}))), "RSA JWK missing n");
+        assert_eq!(err(&jwk(serde_json::json!({"kty": "RSA", "n": "sXch"}))), "RSA JWK missing e");
+        assert_eq!(err(&jwk(serde_json::json!({"kty": "EC", "y": "Ag"}))), "EC JWK missing x");
+        assert_eq!(err(&jwk(serde_json::json!({"kty": "EC", "x": "AQ"}))), "EC JWK missing y");
+        assert_eq!(err(&jwk(serde_json::json!({"kty": "oct", "k": "c2VjcmV0"}))), "unsupported JWK key type: oct");
+        assert!(!err(&jwk(serde_json::json!({"kty": "RSA", "n": "not base64!", "e": "AQAB"}))).is_empty());
     }
 }
