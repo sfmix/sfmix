@@ -322,28 +322,6 @@ impl Handler {
         }
     }
 
-    fn verify_and_extract_cert_identity(&self, certificate: &Certificate) -> Option<Identity> {
-        if let Some(ca_fp) = self.shared.ca_fingerprint {
-            if let Err(e) = certificate.validate([ca_fp].iter()) {
-                warn!(error = %e, "SSH certificate validation failed");
-                return None;
-            }
-            debug!("SSH certificate validated against CA");
-        } else {
-            debug!("no CA key configured, accepting certificate without validation");
-        }
-
-        let email = certificate.key_id().to_string();
-        if email.is_empty() {
-            warn!("SSH certificate has empty key_id (expected email)");
-            return None;
-        }
-        let groups: Vec<String> = certificate.valid_principals().iter().map(|p| p.to_string()).collect();
-
-        info!(email, groups = ?groups, "extracted identity from SSH certificate");
-        Some(Identity::from_oidc_claims(email, groups, &self.shared.group_prefix))
-    }
-
     fn start_login(&mut self, session: &mut Session) {
         let already_auth = {
             let id = self.identity.lock().unwrap();
@@ -504,7 +482,7 @@ impl server::Handler for Handler {
     }
 
     async fn auth_openssh_certificate(&mut self, user: &str, certificate: &Certificate) -> Result<Auth, Self::Error> {
-        match self.verify_and_extract_cert_identity(certificate) {
+        match cert_identity(self.shared.ca_fingerprint, certificate, &self.shared.group_prefix) {
             Some(identity) => {
                 debug!(user, email = ?identity.email, "SSH certificate auth accepted");
                 self.cert_valid_before = Some(certificate.valid_before());
@@ -665,6 +643,27 @@ impl server::Handler for Handler {
     }
 }
 
+/// The identity a looking-glass certificate carries, if it was signed by our
+/// CA. Without a configured CA no certificate is trusted.
+fn cert_identity(ca_fp: Option<Fingerprint>, certificate: &Certificate, group_prefix: &str) -> Option<Identity> {
+    let Some(ca_fp) = ca_fp else {
+        debug!("no CA key configured, rejecting certificate");
+        return None;
+    };
+    if let Err(e) = certificate.validate([ca_fp].iter()) {
+        warn!(error = %e, "SSH certificate validation failed");
+        return None;
+    }
+    let email = certificate.key_id().to_string();
+    if email.is_empty() {
+        warn!("SSH certificate has empty key_id (expected email)");
+        return None;
+    }
+    let groups: Vec<String> = certificate.valid_principals().iter().map(|p| p.to_string()).collect();
+    info!(email, groups = ?groups, "extracted identity from SSH certificate");
+    Some(Identity::from_oidc_claims(email, groups, group_prefix))
+}
+
 /// Sign a user certificate for `claims` (key id = email, principals = groups)
 /// over a fresh Ed25519 key. Returns the key and the encoded certificate.
 fn issue_cert(
@@ -778,6 +777,20 @@ mod tests {
         cert.validate_at(2_000, [ca_fp].iter()).unwrap();
         let other = ssh_key::PrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
         assert!(cert.validate_at(2_000, [other.fingerprint(HashAlg::Sha256)].iter()).is_err());
+    }
+
+    #[test]
+    fn certificates_only_authenticate_against_the_configured_ca() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let ca = ssh_key::PrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
+        let (_, blob) = issue_cert(&ca, &claims(), now - 60, 3_600).unwrap();
+        let cert = Certificate::from_bytes(&blob).unwrap();
+        let id = cert_identity(Some(ca.fingerprint(HashAlg::Sha256)), &cert, "as").unwrap();
+        assert!(id.authenticated);
+        assert_eq!(id.email.as_deref(), Some("noc@example.net"));
+        let other = ssh_key::PrivateKey::random(&mut rand::rng(), ssh_key::Algorithm::Ed25519).unwrap();
+        assert!(cert_identity(Some(other.fingerprint(HashAlg::Sha256)), &cert, "as").is_none());
+        assert!(cert_identity(None, &cert, "as").is_none(), "no CA must not mean trust everything");
     }
 
     #[test]

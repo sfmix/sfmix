@@ -18,7 +18,7 @@ ssh:
   enabled: true
   bind: ["192.0.2.10:2222", "[2001:db8::10]:2222"]   # default [::]:2222
   host_key: "/etc/looking-glass/ssh_host_ed25519_key"
-  ca_key: "/etc/looking-glass/ca_ed25519_key"          # optional
+  ca_key: "/etc/looking-glass/ca_ed25519_key"          # optional; without it SSH is anonymous-only
 
 # Connection limits per source (/24 IPv4, /56 IPv6) and overall, and the
 # disconnect after idle_timeout_secs without keystrokes (0 = never).
