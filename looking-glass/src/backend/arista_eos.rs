@@ -34,156 +34,157 @@ impl AristaEosDriver {
         serde_json::from_str(raw.trim())
             .map_err(|e| anyhow::anyhow!("failed to parse EOS JSON for '{cli}': {e}"))
     }
+}
 
-    fn parse_interfaces_status(
-        &self,
-        raw: EosInterfaceStatuses,
-        port_channel_members: &HashMap<String, Vec<String>>,
-    ) -> Vec<InterfaceStatus> {
-        // Build reverse map: member interface → parent Port-Channel name
-        let mut member_to_port_channel: HashMap<&str, &str> = HashMap::new();
-        for (port_channel_name, members) in port_channel_members {
-            for member in members {
-                member_to_port_channel.insert(member.as_str(), port_channel_name.as_str());
-            }
+fn parse_interfaces_status(
+    raw: EosInterfaceStatuses,
+    port_channel_members: &HashMap<String, Vec<String>>,
+) -> Vec<InterfaceStatus> {
+    // Build reverse map: member interface → parent Port-Channel name
+    let mut member_to_port_channel: HashMap<&str, &str> = HashMap::new();
+    for (port_channel_name, members) in port_channel_members {
+        for member in members {
+            member_to_port_channel.insert(member.as_str(), port_channel_name.as_str());
         }
-
-        let mut result: Vec<InterfaceStatus> = raw
-            .interface_statuses
-            .into_iter()
-            .map(|(name, s)| {
-                let member_interfaces = port_channel_members.get(&name)
-                    .cloned()
-                    .unwrap_or_default();
-                let port_channel = member_to_port_channel.get(name.as_str()).map(|s| s.to_string());
-                InterfaceStatus {
-                    name,
-                    description: s.description,
-                    link_status: s.link_status,
-                    protocol_status: s.line_protocol_status,
-                    speed: s.bandwidth.map(format_speed).unwrap_or_default(),
-                    interface_type: s.interface_type,
-                    vlan: s.vlan_information.as_ref()
-                        .and_then(|v| v.vlan_id.as_ref())
-                        .map(|id| id.to_string())
-                        .unwrap_or_default(),
-                    auto_negotiate: s.auto_negotiate.unwrap_or(false),
-                    member_interfaces,
-                    port_channel,
-                }
-            })
-            .collect();
-        result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
-        result
     }
 
-    fn parse_interface_detail(&self, raw: EosInterfaceDetail) -> Result<InterfaceDetail> {
-        let (name, iface) = raw
-            .interfaces
-            .into_iter()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("no interface in response"))?;
-        let counters = iface.interface_counters.unwrap_or_default();
-        Ok(InterfaceDetail {
-            name,
-            description: iface.description,
-            link_status: iface.interface_status.unwrap_or_default(),
-            protocol_status: iface.line_protocol_status.unwrap_or_default(),
-            hardware_type: iface.hardware.unwrap_or_default(),
-            mac_address: iface.physical_address.unwrap_or_default(),
-            mtu: iface.mtu.unwrap_or(0),
-            speed: iface.bandwidth.map(format_speed).unwrap_or_default(),
-            bandwidth: iface.bandwidth.map(format_speed).unwrap_or_default(),
-            counters: InterfaceCounters {
-                in_octets: counters.in_octets,
-                in_unicast_packets: counters.in_unicast_pkts,
-                in_multicast_packets: counters.in_multicast_pkts,
-                in_broadcast_packets: counters.in_broadcast_pkts,
-                in_discards: counters.in_discards,
-                in_errors: counters.in_errors,
-                out_octets: counters.out_octets,
-                out_unicast_packets: counters.out_unicast_pkts,
-                out_multicast_packets: counters.out_multicast_pkts,
-                out_broadcast_packets: counters.out_broadcast_pkts,
-                out_discards: counters.out_discards,
-                out_errors: counters.out_errors,
-            },
-            member_interfaces: {
-                let mut members: Vec<String> = iface.member_interfaces.into_keys().collect();
-                members.sort_by_key(|a| interface_sort_key(a));
-                members
-            },
+    let mut result: Vec<InterfaceStatus> = raw
+        .interface_statuses
+        .into_iter()
+        .map(|(name, s)| {
+            let member_interfaces = port_channel_members.get(&name)
+                .cloned()
+                .unwrap_or_default();
+            let port_channel = member_to_port_channel.get(name.as_str()).map(|s| s.to_string());
+            InterfaceStatus {
+                name,
+                description: s.description,
+                link_status: s.link_status,
+                protocol_status: s.line_protocol_status,
+                speed: s.bandwidth.map(format_speed).unwrap_or_default(),
+                interface_type: s.interface_type,
+                vlan: s.vlan_information.as_ref()
+                    .and_then(|v| v.vlan_id.as_ref())
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
+                auto_negotiate: s.auto_negotiate.unwrap_or(false),
+                member_interfaces,
+                port_channel,
+            }
         })
-    }
+        .collect();
+    result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
+    result
+}
 
-    fn parse_mac_table(&self, raw: EosMacTable) -> Vec<MacEntry> {
-        let mut entries: Vec<MacEntry> = raw
-            .unicast_table
-            .table_entries
-            .into_iter()
-            .map(|e| MacEntry {
-                vlan: e.vlan_id.map(|v| v.to_string()).unwrap_or_default(),
-                mac_address: e.mac_address,
-                entry_type: e.entry_type,
-                interface: e.interface,
-                ..Default::default()
-            })
-            .collect();
-        entries.sort_by(|a, b| a.mac_address.cmp(&b.mac_address));
-        entries
-    }
+fn parse_interface_detail(raw: EosInterfaceDetail) -> Result<InterfaceDetail> {
+    let (name, iface) = raw
+        .interfaces
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("no interface in response"))?;
+    let counters = iface.interface_counters.unwrap_or_default();
+    Ok(InterfaceDetail {
+        name,
+        description: iface.description,
+        link_status: iface.interface_status.unwrap_or_default(),
+        protocol_status: iface.line_protocol_status.unwrap_or_default(),
+        hardware_type: iface.hardware.unwrap_or_default(),
+        mac_address: iface.physical_address.unwrap_or_default(),
+        mtu: iface.mtu.unwrap_or(0),
+        speed: iface.bandwidth.map(format_speed).unwrap_or_default(),
+        bandwidth: iface.bandwidth.map(format_speed).unwrap_or_default(),
+        counters: InterfaceCounters {
+            in_octets: counters.in_octets,
+            in_unicast_packets: counters.in_unicast_pkts,
+            in_multicast_packets: counters.in_multicast_pkts,
+            in_broadcast_packets: counters.in_broadcast_pkts,
+            in_discards: counters.in_discards,
+            in_errors: counters.in_errors,
+            out_octets: counters.out_octets,
+            out_unicast_packets: counters.out_unicast_pkts,
+            out_multicast_packets: counters.out_multicast_pkts,
+            out_broadcast_packets: counters.out_broadcast_pkts,
+            out_discards: counters.out_discards,
+            out_errors: counters.out_errors,
+        },
+        member_interfaces: {
+            let mut members: Vec<String> = iface.member_interfaces.into_keys().collect();
+            members.sort_by_key(|a| interface_sort_key(a));
+            members
+        },
+    })
+}
 
-    fn parse_arp(&self, raw: EosArpTable) -> Vec<ArpEntry> {
-        let mut entries: Vec<ArpEntry> = raw
-            .neighbors
-            .into_iter()
-            .map(|e| ArpEntry {
-                ip_address: e.address,
-                mac_address: e.hw_address,
-                interface: e.interface,
-                vrf: None,
-                entry_type: e.neighbor_type,
-                age_secs: e.age.filter(|&a| a >= 0).map(|a| a as u64),
-            })
-            .collect();
-        entries.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
-        entries
-    }
+fn parse_mac_table(raw: EosMacTable) -> Vec<MacEntry> {
+    let mut entries: Vec<MacEntry> = raw
+        .unicast_table
+        .table_entries
+        .into_iter()
+        .map(|e| MacEntry {
+            vlan: e.vlan_id.map(|v| v.to_string()).unwrap_or_default(),
+            mac_address: e.mac_address,
+            entry_type: e.entry_type,
+            interface: e.interface,
+            ..Default::default()
+        })
+        .collect();
+    entries.sort_by(|a, b| a.mac_address.cmp(&b.mac_address));
+    entries
+}
 
-    fn parse_ipv6_neighbors(&self, raw: EosIPv6Neighbors) -> Vec<ArpEntry> {
-        let mut entries: Vec<ArpEntry> = raw
-            .neighbors
-            .into_iter()
-            .map(|e| ArpEntry {
-                ip_address: e.address,
-                mac_address: e.hw_address,
-                interface: e.interface,
-                vrf: None,
-                entry_type: e.neighbor_type,
-                age_secs: e.age.filter(|&a| a >= 0).map(|a| a as u64),
-            })
-            .collect();
-        entries.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
-        entries
-    }
+fn parse_arp(raw: EosArpTable) -> Vec<ArpEntry> {
+    let mut entries: Vec<ArpEntry> = raw
+        .neighbors
+        .into_iter()
+        .map(|e| ArpEntry {
+            ip_address: e.address,
+            mac_address: e.hw_address,
+            interface: e.interface,
+            vrf: None,
+            entry_type: e.neighbor_type,
+            age_secs: e.age.filter(|&a| a >= 0).map(|a| a as u64),
+        })
+        .collect();
+    entries.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
+    entries
+}
 
-    fn parse_lldp_neighbors(&self, raw: EosLldpNeighbors) -> Vec<LldpNeighbor> {
-        let mut entries: Vec<LldpNeighbor> = raw
-            .lldp_neighbors
-            .into_iter()
-            .map(|n| LldpNeighbor {
-                local_interface: n.port,
-                neighbor_device: n.neighbor_device.unwrap_or_default(),
-                neighbor_port: n.neighbor_port.unwrap_or_default(),
-                ttl: n.ttl.map(|t| t.to_string()).unwrap_or_default(),
-            })
-            .collect();
-        entries.sort_by(|a, b| {
-            interface_sort_key(&a.local_interface).cmp(&interface_sort_key(&b.local_interface))
-        });
-        entries
-    }
+fn parse_ipv6_neighbors(raw: EosIPv6Neighbors) -> Vec<ArpEntry> {
+    let mut entries: Vec<ArpEntry> = raw
+        .neighbors
+        .into_iter()
+        .map(|e| ArpEntry {
+            ip_address: e.address,
+            mac_address: e.hw_address,
+            interface: e.interface,
+            vrf: None,
+            entry_type: e.neighbor_type,
+            age_secs: e.age.filter(|&a| a >= 0).map(|a| a as u64),
+        })
+        .collect();
+    entries.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
+    entries
+}
 
+fn parse_lldp_neighbors(raw: EosLldpNeighbors) -> Vec<LldpNeighbor> {
+    let mut entries: Vec<LldpNeighbor> = raw
+        .lldp_neighbors
+        .into_iter()
+        .map(|n| LldpNeighbor {
+            local_interface: n.port,
+            neighbor_device: n.neighbor_device.unwrap_or_default(),
+            neighbor_port: n.neighbor_port.unwrap_or_default(),
+            ttl: n.ttl.map(|t| t.to_string()).unwrap_or_default(),
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        interface_sort_key(&a.local_interface).cmp(&interface_sort_key(&b.local_interface))
+    });
+    entries
+}
+
+impl AristaEosDriver {
     /// Fetch optics data by combining transceiver dom + interface status.
     ///
     /// Uses `show interfaces transceiver dom` which provides per-lane
@@ -206,178 +207,7 @@ impl AristaEosDriver {
             Ok(port_channels) => port_channels.into_member_map(),
             Err(_) => HashMap::new(),
         };
-        // Build reverse map: member interface → parent Port-Channel name
-        let mut member_to_port_channel: HashMap<&str, &str> = HashMap::new();
-        for (port_channel_name, members) in &port_channel_members {
-            for member in members {
-                member_to_port_channel.insert(member.as_str(), port_channel_name.as_str());
-            }
-        }
-
-        let mut result: Vec<InterfaceOptics> = Vec::new();
-
-        for (name, transceiver) in &transceiver_dom.interfaces {
-            let status = status_raw.interface_statuses.get(name);
-            let description = status.map(|s| s.description.clone()).unwrap_or_default();
-            let link_status = status.map(|s| s.link_status.clone()).unwrap_or_default();
-            let media_type = transceiver.media_type.clone().unwrap_or_else(|| {
-                status.map(|s| s.interface_type.clone()).unwrap_or_default()
-            });
-
-            let params = transceiver.parameters.as_ref();
-
-            // Temperature and voltage use the "-" (aggregate) channel
-            let temperature_c = params
-                .and_then(|p| p.temperature.as_ref())
-                .and_then(|t| t.channels.get("-").copied().flatten())
-                .and_then(|v| non_zero_f64(Some(v)));
-            let voltage_v = params
-                .and_then(|p| p.voltage.as_ref())
-                .and_then(|v| v.channels.get("-").copied().flatten())
-                .and_then(|v| non_zero_f64(Some(v)));
-
-            // Per-lane data: channels keyed by "1", "2", etc.
-            let lanes = if let Some(p) = params {
-                let tx_bias = p.tx_bias.as_ref();
-                let tx_power = p.tx_power.as_ref();
-                let rx_power = p.rx_power.as_ref();
-
-                // Collect all lane numbers from any parameter
-                let mut lane_nums: Vec<u8> = Vec::new();
-                for param in [&tx_bias, &tx_power, &rx_power].into_iter().flatten() {
-                    for key in param.channels.keys() {
-                        if key != "-" {
-                            if let Ok(n) = key.parse::<u8>() {
-                                if !lane_nums.contains(&n) {
-                                    lane_nums.push(n);
-                                }
-                            }
-                        }
-                    }
-                }
-                lane_nums.sort();
-
-                lane_nums
-                    .into_iter()
-                    .map(|n| {
-                        let key = n.to_string();
-                        OpticalLane {
-                            lane: n,
-                            tx_power_dbm: tx_power
-                                .and_then(|p| p.channels.get(&key).copied().flatten())
-                                .and_then(|v| non_zero_f64(Some(v))),
-                            rx_power_dbm: rx_power
-                                .and_then(|p| p.channels.get(&key).copied().flatten())
-                                .and_then(|v| non_zero_f64(Some(v))),
-                            tx_bias_ma: tx_bias
-                                .and_then(|p| p.channels.get(&key).copied().flatten())
-                                .and_then(|v| non_zero_f64(Some(v))),
-                        }
-                    })
-                    .collect()
-            } else {
-                vec![]
-            };
-
-            let dom_supported = params.is_some()
-                && (temperature_c.is_some()
-                    || voltage_v.is_some()
-                    || lanes.iter().any(|l| {
-                        l.tx_power_dbm.is_some()
-                            || l.rx_power_dbm.is_some()
-                            || l.tx_bias_ma.is_some()
-                    }));
-
-            // For breakout ports, EOS reports DOM data under the physical parent
-            // (e.g. "Ethernet25") while the logical sub-interfaces ("Ethernet25/1"
-            // through "Ethernet25/4") appear only in interface status.  When the
-            // parent has no direct status entry but sub-interfaces exist, distribute
-            // the DOM data to each sub-interface keyed by its lane number.
-            let sub_pattern = format!("{}/", name);
-            let mut sub_ifaces: Vec<(&String, &EosInterfaceStatusEntry)> = status_raw
-                .interface_statuses
-                .iter()
-                .filter(|(n, _)| n.starts_with(&sub_pattern))
-                .collect();
-            sub_ifaces.sort_by_key(|(n, _)| *n);
-
-            if status.is_none() && !sub_ifaces.is_empty() {
-                for (sub_name, sub_status) in &sub_ifaces {
-                    let lane_num: Option<u8> =
-                        sub_name.rsplit('/').next().and_then(|s| s.parse().ok());
-                    let sub_lanes: Vec<OpticalLane> = match lane_num {
-                        Some(ln) => lanes.iter().filter(|l| l.lane == ln).cloned().collect(),
-                        None => lanes.clone(),
-                    };
-                    let sub_dom_supported = dom_supported
-                        && (!sub_lanes.is_empty()
-                            || temperature_c.is_some()
-                            || voltage_v.is_some());
-                    result.push(InterfaceOptics {
-                        name: (*sub_name).clone(),
-                        description: sub_status.description.clone(),
-                        link_status: sub_status.link_status.clone(),
-                        media_type: media_type.clone(),
-                        temperature_c,
-                        voltage_v,
-                        lanes: sub_lanes,
-                        dom_supported: sub_dom_supported,
-                        port_channel: member_to_port_channel
-                            .get(sub_name.as_str())
-                            .map(|s| s.to_string()),
-                    });
-                }
-            } else {
-                result.push(InterfaceOptics {
-                    name: name.clone(),
-                    description,
-                    link_status,
-                    media_type,
-                    temperature_c,
-                    voltage_v,
-                    lanes,
-                    dom_supported,
-                    port_channel: member_to_port_channel.get(name.as_str()).map(|s| s.to_string()),
-                });
-            }
-        }
-
-        // Add visible interfaces that lack transceiver data (DAC, copper, empty).
-        // Skip breakout sub-interfaces whose parent already has DOM data — those
-        // were handled in the loop above.
-        if target.is_none() {
-            let transceiver_dom_names: std::collections::HashSet<&String> =
-                transceiver_dom.interfaces.keys().collect();
-            for (name, status) in &status_raw.interface_statuses {
-                if transceiver_dom_names.contains(name) {
-                    continue;
-                }
-                if !name.starts_with("Ethernet") {
-                    continue;
-                }
-                // Skip sub-interfaces whose parent has DOM data (already redistributed above)
-                if let Some(slash_pos) = name.rfind('/') {
-                    let parent = name[..slash_pos].to_owned();
-                    if transceiver_dom_names.contains(&parent) {
-                        continue;
-                    }
-                }
-                result.push(InterfaceOptics {
-                    name: name.clone(),
-                    description: status.description.clone(),
-                    link_status: status.link_status.clone(),
-                    media_type: status.interface_type.clone(),
-                    temperature_c: None,
-                    voltage_v: None,
-                    lanes: vec![],
-                    dom_supported: false,
-                    port_channel: member_to_port_channel.get(name.as_str()).map(|s| s.to_string()),
-                });
-            }
-        }
-
-        result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
-        Ok(result)
+        Ok(build_optics(&status_raw, &transceiver_dom, &port_channel_members, target.is_none()))
     }
 
     /// Fetch transceiver hardware inventory (vendor/model/serial).
@@ -396,116 +226,307 @@ impl AristaEosDriver {
         let transceiver_info: EosTransceiverInfo =
             self.exec_json("show interfaces transceiver").await?;
 
-        let mut result: Vec<OpticsInventoryEntry> = Vec::new();
+        Ok(build_optics_inventory(&inventory, &transceiver_info))
+    }
+}
 
-        for (iface_name, xcvr) in &transceiver_info.interfaces {
-            // Derive slot number from the `slot` field.
-            // EOS versions differ: abbreviated "Et49" vs full "Ethernet49".
-            // Stripping all leading alphabetic chars handles both: "Et49"→"49", "Ethernet13"→"13".
-            // Normalise the slot field to a plain integer key for xcvrSlots lookup.
-            // EOS versions differ in what they report:
-            //   "Et49"       → strip alpha  → "49"
-            //   "Ethernet49" → strip alpha  → "49"
-            //   "Et49/1"     → strip alpha  → "49/1" → strip lane → "49"
-            //   "49/1"       → no alpha     → "49/1" → strip lane → "49"
-            let slot_num = match xcvr.slot.as_deref().filter(|s| !s.is_empty()) {
-                Some(s) => {
-                    let after_alpha = s.chars().skip_while(|c| c.is_alphabetic()).collect::<String>();
-                    // Strip any trailing lane suffix (e.g. "25/1" → "25")
-                    after_alpha.split('/').next().unwrap_or("").to_string()
-                }
-                None => continue, // empty slot field means no transceiver
-            };
-            if slot_num.is_empty() {
-                continue;
-            }
-
-            let slot_entry = inventory.xcvr_slots.get(&slot_num);
-
-            let vendor = slot_entry
-                .and_then(|s| s.mfg_name.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && *s != "Not Present")
-                .map(|s| s.to_string());
-
-            // Skip absent or "Not Present" slots
-            if vendor.is_none()
-                && slot_entry.map(|s| s.model_name.as_deref().unwrap_or("").trim().is_empty()).unwrap_or(true)
-                && slot_entry.map(|s| s.serial_num.as_deref().unwrap_or("").trim().is_empty()).unwrap_or(true)
-            {
-                continue;
-            }
-
-            let model = slot_entry
-                .and_then(|s| s.model_name.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string());
-
-            let serial_number = slot_entry
-                .and_then(|s| s.serial_num.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string());
-
-            result.push(OpticsInventoryEntry {
-                name: iface_name.clone(),
-                media_type: xcvr.media_type.clone().unwrap_or_default(),
-                vendor,
-                model,
-                serial_number,
-            });
+/// Join `show interfaces status`, `show interfaces transceiver dom` and
+/// port-channel membership into per-interface optics. `all_ports` also adds
+/// Ethernet interfaces that report no transceiver data.
+fn build_optics(
+    status_raw: &EosInterfaceStatuses,
+    transceiver_dom: &EosTransceiverDom,
+    port_channel_members: &HashMap<String, Vec<String>>,
+    all_ports: bool,
+) -> Vec<InterfaceOptics> {
+    // Build reverse map: member interface → parent Port-Channel name
+    let mut member_to_port_channel: HashMap<&str, &str> = HashMap::new();
+    for (port_channel_name, members) in port_channel_members {
+        for member in members {
+            member_to_port_channel.insert(member.as_str(), port_channel_name.as_str());
         }
+    }
 
-        // Second pass: propagate inventory to sub-interfaces that share a physical
-        // transceiver with a sibling that already has an inventory entry.
-        //
-        // On some EOS versions, `show interfaces transceiver` returns breakout
-        // sub-interfaces (e.g. Ethernet13/2, Ethernet13/3) with an empty slot
-        // field even when the /1 sibling has slot="Et13" and full inventory.
-        // Since all lanes of a breakout QSFP share one physical transceiver,
-        // they all have the same vendor/model/serial.
-        {
-            // Build a map: base_name (e.g. "Ethernet13") → inventory entry
-            let mut base_inventory: std::collections::HashMap<String, &OpticsInventoryEntry> =
-                std::collections::HashMap::new();
-            for entry in &result {
-                if let Some(slash) = entry.name.rfind('/') {
-                    let base = &entry.name[..slash];
-                    base_inventory.entry(base.to_owned()).or_insert(entry);
-                }
-            }
+    let mut result: Vec<InterfaceOptics> = Vec::new();
 
-            // Find sub-interfaces not yet in result that share a base with an
-            // existing inventory entry.
-            let result_names: std::collections::HashSet<&str> =
-                result.iter().map(|e| e.name.as_str()).collect();
+    for (name, transceiver) in &transceiver_dom.interfaces {
+        let status = status_raw.interface_statuses.get(name);
+        let description = status.map(|s| s.description.clone()).unwrap_or_default();
+        let link_status = status.map(|s| s.link_status.clone()).unwrap_or_default();
+        let media_type = transceiver.media_type.clone().unwrap_or_else(|| {
+            status.map(|s| s.interface_type.clone()).unwrap_or_default()
+        });
 
-            let mut additions: Vec<OpticsInventoryEntry> = Vec::new();
-            for iface_name in transceiver_info.interfaces.keys() {
-                if result_names.contains(iface_name.as_str()) {
-                    continue; // already has inventory
-                }
-                if let Some(slash) = iface_name.rfind('/') {
-                    let base = &iface_name[..slash];
-                    if let Some(sibling) = base_inventory.get(base) {
-                        additions.push(OpticsInventoryEntry {
-                            name: iface_name.clone(),
-                            media_type: sibling.media_type.clone(),
-                            vendor: sibling.vendor.clone(),
-                            model: sibling.model.clone(),
-                            serial_number: sibling.serial_number.clone(),
-                        });
+        let params = transceiver.parameters.as_ref();
+
+        // Temperature and voltage use the "-" (aggregate) channel
+        let temperature_c = params
+            .and_then(|p| p.temperature.as_ref())
+            .and_then(|t| t.channels.get("-").copied().flatten())
+            .and_then(|v| non_zero_f64(Some(v)));
+        let voltage_v = params
+            .and_then(|p| p.voltage.as_ref())
+            .and_then(|v| v.channels.get("-").copied().flatten())
+            .and_then(|v| non_zero_f64(Some(v)));
+
+        // Per-lane data: channels keyed by "1", "2", etc.
+        let lanes = if let Some(p) = params {
+            let tx_bias = p.tx_bias.as_ref();
+            let tx_power = p.tx_power.as_ref();
+            let rx_power = p.rx_power.as_ref();
+
+            // Collect all lane numbers from any parameter
+            let mut lane_nums: Vec<u8> = Vec::new();
+            for param in [&tx_bias, &tx_power, &rx_power].into_iter().flatten() {
+                for key in param.channels.keys() {
+                    if key != "-" {
+                        if let Ok(n) = key.parse::<u8>() {
+                            if !lane_nums.contains(&n) {
+                                lane_nums.push(n);
+                            }
+                        }
                     }
                 }
             }
-            result.extend(additions);
-        }
+            lane_nums.sort();
 
-        result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
-        Ok(result)
+            lane_nums
+                .into_iter()
+                .map(|n| {
+                    let key = n.to_string();
+                    OpticalLane {
+                        lane: n,
+                        tx_power_dbm: tx_power
+                            .and_then(|p| p.channels.get(&key).copied().flatten())
+                            .and_then(|v| non_zero_f64(Some(v))),
+                        rx_power_dbm: rx_power
+                            .and_then(|p| p.channels.get(&key).copied().flatten())
+                            .and_then(|v| non_zero_f64(Some(v))),
+                        tx_bias_ma: tx_bias
+                            .and_then(|p| p.channels.get(&key).copied().flatten())
+                            .and_then(|v| non_zero_f64(Some(v))),
+                    }
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+
+        let dom_supported = params.is_some()
+            && (temperature_c.is_some()
+                || voltage_v.is_some()
+                || lanes.iter().any(|l| {
+                    l.tx_power_dbm.is_some()
+                        || l.rx_power_dbm.is_some()
+                        || l.tx_bias_ma.is_some()
+                }));
+
+        // For breakout ports, EOS reports DOM data under the physical parent
+        // (e.g. "Ethernet25") while the logical sub-interfaces ("Ethernet25/1"
+        // through "Ethernet25/4") appear only in interface status.  When the
+        // parent has no direct status entry but sub-interfaces exist, distribute
+        // the DOM data to each sub-interface keyed by its lane number.
+        let sub_pattern = format!("{}/", name);
+        let mut sub_ifaces: Vec<(&String, &EosInterfaceStatusEntry)> = status_raw
+            .interface_statuses
+            .iter()
+            .filter(|(n, _)| n.starts_with(&sub_pattern))
+            .collect();
+        sub_ifaces.sort_by_key(|(n, _)| *n);
+
+        if status.is_none() && !sub_ifaces.is_empty() {
+            for (sub_name, sub_status) in &sub_ifaces {
+                let lane_num: Option<u8> =
+                    sub_name.rsplit('/').next().and_then(|s| s.parse().ok());
+                let sub_lanes: Vec<OpticalLane> = match lane_num {
+                    Some(ln) => lanes.iter().filter(|l| l.lane == ln).cloned().collect(),
+                    None => lanes.clone(),
+                };
+                let sub_dom_supported = dom_supported
+                    && (!sub_lanes.is_empty()
+                        || temperature_c.is_some()
+                        || voltage_v.is_some());
+                result.push(InterfaceOptics {
+                    name: (*sub_name).clone(),
+                    description: sub_status.description.clone(),
+                    link_status: sub_status.link_status.clone(),
+                    media_type: media_type.clone(),
+                    temperature_c,
+                    voltage_v,
+                    lanes: sub_lanes,
+                    dom_supported: sub_dom_supported,
+                    port_channel: member_to_port_channel
+                        .get(sub_name.as_str())
+                        .map(|s| s.to_string()),
+                });
+            }
+        } else {
+            result.push(InterfaceOptics {
+                name: name.clone(),
+                description,
+                link_status,
+                media_type,
+                temperature_c,
+                voltage_v,
+                lanes,
+                dom_supported,
+                port_channel: member_to_port_channel.get(name.as_str()).map(|s| s.to_string()),
+            });
+        }
     }
 
+    // Add visible interfaces that lack transceiver data (DAC, copper, empty).
+    // Skip breakout sub-interfaces whose parent already has DOM data — those
+    // were handled in the loop above.
+    if all_ports {
+        let transceiver_dom_names: std::collections::HashSet<&String> =
+            transceiver_dom.interfaces.keys().collect();
+        for (name, status) in &status_raw.interface_statuses {
+            if transceiver_dom_names.contains(name) {
+                continue;
+            }
+            if !name.starts_with("Ethernet") {
+                continue;
+            }
+            // Skip sub-interfaces whose parent has DOM data (already redistributed above)
+            if let Some(slash_pos) = name.rfind('/') {
+                let parent = name[..slash_pos].to_owned();
+                if transceiver_dom_names.contains(&parent) {
+                    continue;
+                }
+            }
+            result.push(InterfaceOptics {
+                name: name.clone(),
+                description: status.description.clone(),
+                link_status: status.link_status.clone(),
+                media_type: status.interface_type.clone(),
+                temperature_c: None,
+                voltage_v: None,
+                lanes: vec![],
+                dom_supported: false,
+                port_channel: member_to_port_channel.get(name.as_str()).map(|s| s.to_string()),
+            });
+        }
+    }
+
+result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
+    result
+}
+
+/// Join `show inventory` (vendor/model/serial by slot) with
+/// `show interfaces transceiver` (interface name, media type).
+fn build_optics_inventory(
+    inventory: &EosInventory,
+    transceiver_info: &EosTransceiverInfo,
+) -> Vec<OpticsInventoryEntry> {
+    let mut result: Vec<OpticsInventoryEntry> = Vec::new();
+
+    for (iface_name, xcvr) in &transceiver_info.interfaces {
+        // Derive slot number from the `slot` field.
+        // EOS versions differ: abbreviated "Et49" vs full "Ethernet49".
+        // Stripping all leading alphabetic chars handles both: "Et49"→"49", "Ethernet13"→"13".
+        // Normalise the slot field to a plain integer key for xcvrSlots lookup.
+        // EOS versions differ in what they report:
+        //   "Et49"       → strip alpha  → "49"
+        //   "Ethernet49" → strip alpha  → "49"
+        //   "Et49/1"     → strip alpha  → "49/1" → strip lane → "49"
+        //   "49/1"       → no alpha     → "49/1" → strip lane → "49"
+        let slot_num = match xcvr.slot.as_deref().filter(|s| !s.is_empty()) {
+            Some(s) => {
+                let after_alpha = s.chars().skip_while(|c| c.is_alphabetic()).collect::<String>();
+                // Strip any trailing lane suffix (e.g. "25/1" → "25")
+                after_alpha.split('/').next().unwrap_or("").to_string()
+            }
+            None => continue, // empty slot field means no transceiver
+        };
+        if slot_num.is_empty() {
+            continue;
+        }
+
+        let slot_entry = inventory.xcvr_slots.get(&slot_num);
+
+        let vendor = slot_entry
+            .and_then(|s| s.mfg_name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "Not Present")
+            .map(|s| s.to_string());
+
+        // Skip absent or "Not Present" slots
+        if vendor.is_none()
+            && slot_entry.map(|s| s.model_name.as_deref().unwrap_or("").trim().is_empty()).unwrap_or(true)
+            && slot_entry.map(|s| s.serial_num.as_deref().unwrap_or("").trim().is_empty()).unwrap_or(true)
+        {
+            continue;
+        }
+
+        let model = slot_entry
+            .and_then(|s| s.model_name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        let serial_number = slot_entry
+            .and_then(|s| s.serial_num.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        result.push(OpticsInventoryEntry {
+            name: iface_name.clone(),
+            media_type: xcvr.media_type.clone().unwrap_or_default(),
+            vendor,
+            model,
+            serial_number,
+        });
+    }
+
+    // Second pass: propagate inventory to sub-interfaces that share a physical
+    // transceiver with a sibling that already has an inventory entry.
+    //
+    // On some EOS versions, `show interfaces transceiver` returns breakout
+    // sub-interfaces (e.g. Ethernet13/2, Ethernet13/3) with an empty slot
+    // field even when the /1 sibling has slot="Et13" and full inventory.
+    // Since all lanes of a breakout QSFP share one physical transceiver,
+    // they all have the same vendor/model/serial.
+    {
+        // Build a map: base_name (e.g. "Ethernet13") → inventory entry
+        let mut base_inventory: std::collections::HashMap<String, &OpticsInventoryEntry> =
+            std::collections::HashMap::new();
+        for entry in &result {
+            if let Some(slash) = entry.name.rfind('/') {
+                let base = &entry.name[..slash];
+                base_inventory.entry(base.to_owned()).or_insert(entry);
+            }
+        }
+
+        // Find sub-interfaces not yet in result that share a base with an
+        // existing inventory entry.
+        let result_names: std::collections::HashSet<&str> =
+            result.iter().map(|e| e.name.as_str()).collect();
+
+        let mut additions: Vec<OpticsInventoryEntry> = Vec::new();
+        for iface_name in transceiver_info.interfaces.keys() {
+            if result_names.contains(iface_name.as_str()) {
+                continue; // already has inventory
+            }
+            if let Some(slash) = iface_name.rfind('/') {
+                let base = &iface_name[..slash];
+                if let Some(sibling) = base_inventory.get(base) {
+                    additions.push(OpticsInventoryEntry {
+                        name: iface_name.clone(),
+                        media_type: sibling.media_type.clone(),
+                        vendor: sibling.vendor.clone(),
+                        model: sibling.model.clone(),
+                        serial_number: sibling.serial_number.clone(),
+                    });
+                }
+            }
+        }
+        result.extend(additions);
+    }
+
+result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
+    result
 }
 
 impl AristaEosDriver {
@@ -522,7 +543,7 @@ impl AristaEosDriver {
                     Ok(summary) => summary.into_member_map(),
                     Err(_) => HashMap::new(),
                 };
-                CommandOutput::InterfacesStatus(self.parse_interfaces_status(raw, &port_channel_members))
+                CommandOutput::InterfacesStatus(parse_interfaces_status(raw, &port_channel_members))
             }
             (Verb::Show, Resource::InterfaceDetail) => {
                 let target = command
@@ -531,7 +552,7 @@ impl AristaEosDriver {
                     .ok_or_else(|| anyhow::anyhow!("interface name required"))?;
                 let raw: EosInterfaceDetail =
                     self.exec_json(&format!("show interfaces {target}")).await?;
-                CommandOutput::InterfaceDetail(self.parse_interface_detail(raw)?)
+                CommandOutput::InterfaceDetail(parse_interface_detail(raw)?)
             }
             (Verb::Show, Resource::MacAddressTable) => {
                 let cli_command = match &command.target {
@@ -539,20 +560,20 @@ impl AristaEosDriver {
                     None => "show mac address-table".to_string(),
                 };
                 let raw: EosMacTable = self.exec_json(&cli_command).await?;
-                CommandOutput::MacAddressTable(self.parse_mac_table(raw))
+                CommandOutput::MacAddressTable(parse_mac_table(raw))
             }
             (Verb::Show, Resource::LldpNeighbors) => {
                 let raw: EosLldpNeighbors =
                     self.exec_json("show lldp neighbors").await?;
-                CommandOutput::LldpNeighbors(self.parse_lldp_neighbors(raw))
+                CommandOutput::LldpNeighbors(parse_lldp_neighbors(raw))
             }
             (Verb::Show, Resource::Arp) => {
                 let raw: EosArpTable = self.exec_json("show arp").await?;
-                CommandOutput::Arp(self.parse_arp(raw))
+                CommandOutput::Arp(parse_arp(raw))
             }
             (Verb::Show, Resource::IPv6Neighbors) => {
                 let raw: EosIPv6Neighbors = self.exec_json("show ipv6 neighbors").await?;
-                CommandOutput::IPv6Neighbors(self.parse_ipv6_neighbors(raw))
+                CommandOutput::IPv6Neighbors(parse_ipv6_neighbors(raw))
             }
             (Verb::Show, Resource::OpticsInventory) => {
                 let inventory = self.fetch_optics_inventory().await?;
@@ -1076,5 +1097,295 @@ mod tests {
         let iface = s.interface_statuses.get("Ethernet43").unwrap();
         assert_eq!(iface.link_status, "connected");
         assert_eq!(iface.bandwidth, Some(1_000_000_000));
+    }
+
+    // ── Parsers and joins (synthetic fixtures) ─────────────────────
+
+    fn optics_line(o: &InterfaceOptics) -> String {
+        let lanes: Vec<String> = o
+            .lanes
+            .iter()
+            .map(|l| format!("{}:{:?}/{:?}/{:?}", l.lane, l.tx_power_dbm, l.rx_power_dbm, l.tx_bias_ma))
+            .collect();
+        format!(
+            "{}|{}|{}|{}|{:?}|{:?}|[{}]|{}|{:?}",
+            o.name,
+            o.description,
+            o.link_status,
+            o.media_type,
+            o.temperature_c,
+            o.voltage_v,
+            lanes.join(" "),
+            o.dom_supported,
+            o.port_channel
+        )
+    }
+
+    fn status_fixture() -> EosInterfaceStatuses {
+        serde_json::from_str(
+            r#"{"interfaceStatuses": {
+                "Ethernet1": {"description": "Peer: Example A (AS64496)", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 100000000000, "interfaceType": "100GBASE-LR4",
+                    "vlanInformation": {"vlanId": 998}, "autoNegotiate": false},
+                "Ethernet2": {"description": "Peer: Example A (AS64496)", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 100000000000, "interfaceType": "100GBASE-LR4"},
+                "Ethernet3": {"description": "dac", "linkStatus": "notconnect",
+                    "lineProtocolStatus": "down", "bandwidth": 10000000000, "interfaceType": "10GBASE-CR"},
+                "Ethernet4": {"description": "", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 10000000000, "interfaceType": "10GBASE-LR"},
+                "Ethernet10": {"description": "Peer: Example B (AS64497)", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 1000000000, "interfaceType": "1000BASE-T",
+                    "autoNegotiate": true},
+                "Ethernet25/1": {"description": "Peer: Example C (AS64498)", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 25000000000, "interfaceType": "25GBASE-SR"},
+                "Ethernet25/2": {"description": "", "linkStatus": "notconnect",
+                    "lineProtocolStatus": "down", "bandwidth": 25000000000, "interfaceType": "25GBASE-SR"},
+                "Management1": {"description": "", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 1000000000, "interfaceType": "10/100/1000"},
+                "Port-Channel5": {"description": "Peer: Example A (AS64496)", "linkStatus": "connected",
+                    "lineProtocolStatus": "up", "bandwidth": 200000000000, "interfaceType": "N/A"}
+            }}"#,
+        )
+        .unwrap()
+    }
+
+    fn members_fixture() -> HashMap<String, Vec<String>> {
+        let pc: EosPortChannelSummary = serde_json::from_str(
+            r#"{"portChannels": {"Port-Channel5": {"ports": {"Ethernet2": {}, "Ethernet1": {}}}}}"#,
+        )
+        .unwrap();
+        pc.into_member_map()
+    }
+
+    #[test]
+    fn port_channel_member_map_is_sorted() {
+        let m = members_fixture();
+        assert_eq!(m["Port-Channel5"], vec!["Ethernet1", "Ethernet2"]);
+    }
+
+    #[test]
+    fn interfaces_status_joins_port_channels_and_sorts() {
+        let out = parse_interfaces_status(status_fixture(), &members_fixture());
+        let names: Vec<&str> = out.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Ethernet1", "Ethernet2", "Ethernet3", "Ethernet4", "Ethernet10",
+                "Ethernet25/1", "Ethernet25/2", "Management1", "Port-Channel5"
+            ]
+        );
+        let e1 = &out[0];
+        assert_eq!(e1.speed, "100Gbps");
+        assert_eq!(e1.vlan, "998");
+        assert_eq!(e1.port_channel.as_deref(), Some("Port-Channel5"));
+        assert!(e1.member_interfaces.is_empty());
+        assert!(out[4].auto_negotiate);
+        assert_eq!(out[4].speed, "1Gbps");
+        assert_eq!(out[4].vlan, "");
+        let pc = &out[8];
+        assert_eq!(pc.member_interfaces, vec!["Ethernet1", "Ethernet2"]);
+        assert_eq!(pc.port_channel, None);
+    }
+
+    fn dom_fixture() -> EosTransceiverDom {
+        serde_json::from_str(
+            r#"{"interfaces": {
+                "Ethernet1": {"mediaType": "100GBASE-LR4", "parameters": {
+                    "temperature": {"channels": {"-": 35.5}},
+                    "voltage": {"channels": {"-": 3.3}},
+                    "txBias": {"channels": {"1": 40.1, "2": 40.2, "3": 0.0, "4": null}},
+                    "txPower": {"channels": {"1": 1.1, "2": 1.2, "3": 1.3, "4": 1.4}},
+                    "rxPower": {"channels": {"2": -2.2, "1": -2.1, "3": -2.3, "4": -40.0}}
+                }},
+                "Ethernet2": {"parameters": {
+                    "temperature": {"channels": {"-": 0.0}},
+                    "txPower": {"channels": {"1": 0.0}},
+                    "rxPower": {"channels": {"1": 0.0}}
+                }},
+                "Ethernet4": {"mediaType": "10GBASE-LR"},
+                "Ethernet25": {"mediaType": "25GBASE-SR", "parameters": {
+                    "temperature": {"channels": {"-": 30.0}},
+                    "rxPower": {"channels": {"1": -3.1, "2": -3.2, "3": -3.3, "4": -3.4}}
+                }}
+            }}"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn optics_join_all_ports() {
+        let out = build_optics(&status_fixture(), &dom_fixture(), &members_fixture(), true);
+        let lines: Vec<String> = out.iter().map(optics_line).collect();
+        assert_eq!(
+            lines,
+            [
+                "Ethernet1|Peer: Example A (AS64496)|connected|100GBASE-LR4|Some(35.5)|Some(3.3)|[1:Some(1.1)/Some(-2.1)/Some(40.1) 2:Some(1.2)/Some(-2.2)/Some(40.2) 3:Some(1.3)/Some(-2.3)/None 4:Some(1.4)/Some(-40.0)/None]|true|Some(\"Port-Channel5\")",
+                "Ethernet2|Peer: Example A (AS64496)|connected|100GBASE-LR4|None|None|[1:None/None/None]|false|Some(\"Port-Channel5\")",
+                "Ethernet3|dac|notconnect|10GBASE-CR|None|None|[]|false|None",
+                "Ethernet4||connected|10GBASE-LR|None|None|[]|false|None",
+                "Ethernet10|Peer: Example B (AS64497)|connected|1000BASE-T|None|None|[]|false|None",
+                "Ethernet25/1|Peer: Example C (AS64498)|connected|25GBASE-SR|Some(30.0)|None|[1:None/Some(-3.1)/None]|true|None",
+                "Ethernet25/2||notconnect|25GBASE-SR|Some(30.0)|None|[2:None/Some(-3.2)/None]|true|None",
+            ]
+        );
+    }
+
+    #[test]
+    fn optics_join_single_target_skips_undommed_ports() {
+        let out = build_optics(&status_fixture(), &dom_fixture(), &members_fixture(), false);
+        let names: Vec<&str> = out.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, ["Ethernet1", "Ethernet2", "Ethernet4", "Ethernet25/1", "Ethernet25/2"]);
+    }
+
+    #[test]
+    fn optics_inventory_joins_by_slot() {
+        let inventory: EosInventory = serde_json::from_str(
+            r#"{"xcvrSlots": {
+                "1": {"mfgName": " Example Optics ", "modelName": "EX-100G-LR4 ", "serialNum": " SN0001"},
+                "2": {"mfgName": "Not Present", "modelName": "", "serialNum": ""},
+                "3": {"mfgName": "Not Present", "modelName": "", "serialNum": "SN0003"},
+                "13": {"mfgName": "Example Optics", "modelName": "EX-4X25G", "serialNum": "SN0013"},
+                "49": {"mfgName": "", "modelName": "EX-400G", "serialNum": "  "}
+            }}"#,
+        )
+        .unwrap();
+        let transceivers: EosTransceiverInfo = serde_json::from_str(
+            r#"{"interfaces": {
+                "Ethernet1": {"slot": "Et1", "mediaType": "100GBASE-LR4"},
+                "Ethernet2": {"slot": "Ethernet2", "mediaType": "100GBASE-LR4"},
+                "Ethernet3": {"slot": "3", "mediaType": "10GBASE-LR"},
+                "Ethernet5": {"slot": "Et5", "mediaType": "10GBASE-LR"},
+                "Ethernet6": {"mediaType": "10GBASE-LR"},
+                "Ethernet7": {"slot": "Et", "mediaType": "10GBASE-LR"},
+                "Ethernet13/1": {"slot": "Et13/1", "mediaType": "25GBASE-SR"},
+                "Ethernet13/2": {"slot": "", "mediaType": "ignored"},
+                "Ethernet13/3": {},
+                "Ethernet49/1": {"slot": "49/1", "mediaType": "400GBASE-DR4"},
+                "Ethernet50/1": {"slot": ""}
+            }}"#,
+        )
+        .unwrap();
+        let out = build_optics_inventory(&inventory, &transceivers);
+        let lines: Vec<String> = out
+            .iter()
+            .map(|e| format!("{}|{}|{:?}|{:?}|{:?}", e.name, e.media_type, e.vendor, e.model, e.serial_number))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "Ethernet1|100GBASE-LR4|Some(\"Example Optics\")|Some(\"EX-100G-LR4\")|Some(\"SN0001\")",
+                "Ethernet3|10GBASE-LR|None|None|Some(\"SN0003\")",
+                "Ethernet13/1|25GBASE-SR|Some(\"Example Optics\")|Some(\"EX-4X25G\")|Some(\"SN0013\")",
+                "Ethernet13/2|25GBASE-SR|Some(\"Example Optics\")|Some(\"EX-4X25G\")|Some(\"SN0013\")",
+                "Ethernet13/3|25GBASE-SR|Some(\"Example Optics\")|Some(\"EX-4X25G\")|Some(\"SN0013\")",
+                "Ethernet49/1|400GBASE-DR4|None|Some(\"EX-400G\")|None",
+            ]
+        );
+    }
+
+    #[test]
+    fn arp_and_ipv6_neighbors_parse_and_sort() {
+        let arp: EosArpTable = serde_json::from_str(
+            r#"{"ipV4Neighbors": [
+                {"address": "192.0.2.20", "hwAddress": "0200.0000.0020", "interface": "Vlan998, Ethernet10",
+                 "age": 120, "neighborType": "dynamic"},
+                {"address": "192.0.2.10", "hwAddress": "0200.0000.0010", "interface": "Vlan998, Port-Channel5",
+                 "age": -1, "neighborType": "static"},
+                {"address": "192.0.2.3"}
+            ]}"#,
+        )
+        .unwrap();
+        let v4 = parse_arp(arp);
+        let lines: Vec<String> = v4
+            .iter()
+            .map(|e| format!("{}|{}|{}|{:?}|{}|{:?}", e.ip_address, e.mac_address, e.interface, e.vrf, e.entry_type, e.age_secs))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "192.0.2.10|0200.0000.0010|Vlan998, Port-Channel5|None|static|None",
+                "192.0.2.20|0200.0000.0020|Vlan998, Ethernet10|None|dynamic|Some(120)",
+                "192.0.2.3|||None||None",
+            ]
+        );
+
+        let nd: EosIPv6Neighbors = serde_json::from_str(
+            r#"{"ipV6Neighbors": [
+                {"address": "2001:db8::b", "hwAddress": "0200.0000.000b", "interface": "Vlan998",
+                 "age": 5, "neighborType": "dynamic"},
+                {"address": "2001:db8::a", "hwAddress": "0200.0000.000a", "interface": "Vlan998",
+                 "age": -1, "neighborType": "static"}
+            ], "ipV4Neighbors": [{"address": "192.0.2.1"}]}"#,
+        )
+        .unwrap();
+        let v6 = parse_ipv6_neighbors(nd);
+        assert_eq!(v6.len(), 2);
+        assert_eq!(v6[0].ip_address, "2001:db8::a");
+        assert_eq!(v6[0].age_secs, None);
+        assert_eq!(v6[1].age_secs, Some(5));
+        assert_eq!(v6[1].mac_address, "0200.0000.000b");
+    }
+
+    #[test]
+    fn mac_table_and_lldp_parse() {
+        let mac: EosMacTable = serde_json::from_str(
+            r#"{"unicastTable": {"tableEntries": [
+                {"vlanId": 998, "macAddress": "02:00:00:00:00:02", "entryType": "dynamic", "interface": "Ethernet10"},
+                {"macAddress": "02:00:00:00:00:01", "entryType": "static", "interface": "Port-Channel5"}
+            ]}}"#,
+        )
+        .unwrap();
+        let macs = parse_mac_table(mac);
+        assert_eq!(macs[0].mac_address, "02:00:00:00:00:01");
+        assert_eq!(macs[0].vlan, "");
+        assert_eq!(macs[1].vlan, "998");
+
+        let lldp: EosLldpNeighbors = serde_json::from_str(
+            r#"{"lldpNeighbors": [
+                {"port": "Ethernet10", "neighborDevice": "rtr.example.net", "neighborPort": "xe-0/0/1", "ttl": 120},
+                {"port": "Ethernet2"}
+            ]}"#,
+        )
+        .unwrap();
+        let n = parse_lldp_neighbors(lldp);
+        assert_eq!(n[0].local_interface, "Ethernet2");
+        assert_eq!(n[0].ttl, "");
+        assert_eq!(n[1].neighbor_device, "rtr.example.net");
+        assert_eq!(n[1].ttl, "120");
+    }
+
+    #[test]
+    fn interface_detail_parses_counters_and_members() {
+        let raw: EosInterfaceDetail = serde_json::from_str(
+            r#"{"interfaces": {"Port-Channel5": {
+                "description": "Peer: Example A (AS64496)", "interfaceStatus": "connected",
+                "lineProtocolStatus": "up", "hardware": "portChannel", "physicalAddress": "02:00:00:00:00:05",
+                "mtu": 9214, "bandwidth": 200000000000,
+                "interfaceCounters": {"inOctets": 10, "outOctets": 20, "inErrors": 1},
+                "memberInterfaces": {"Ethernet10": {}, "Ethernet2": {}}
+            }}}"#,
+        )
+        .unwrap();
+        let d = parse_interface_detail(raw).unwrap();
+        assert_eq!(d.name, "Port-Channel5");
+        assert_eq!(d.speed, "200Gbps");
+        assert_eq!(d.mtu, 9214);
+        assert_eq!(d.counters.in_octets, 10);
+        assert_eq!(d.counters.out_octets, 20);
+        assert_eq!(d.counters.in_errors, 1);
+        assert_eq!(d.member_interfaces, vec!["Ethernet2", "Ethernet10"]);
+        let empty: EosInterfaceDetail = serde_json::from_str(r#"{"interfaces": {}}"#).unwrap();
+        assert!(parse_interface_detail(empty).is_err());
+    }
+
+    #[test]
+    fn speed_and_sort_key() {
+        assert_eq!(format_speed(400_000_000_000), "400Gbps");
+        assert_eq!(format_speed(100_000_000), "100Mbps");
+        assert_eq!(format_speed(1_500), "1Kbps");
+        assert_eq!(format_speed(999), "999bps");
+        assert!(interface_sort_key("Ethernet2") < interface_sort_key("Ethernet10"));
+        assert!(interface_sort_key("Ethernet10") < interface_sort_key("Ethernet10/1"));
+        assert!(interface_sort_key("Ethernet50/1") < interface_sort_key("Port-Channel1"));
     }
 }
