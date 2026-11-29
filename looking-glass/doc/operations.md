@@ -4,45 +4,34 @@ Setup, configuration, deployment, and authentication for the looking glass.
 
 ## Configuration Reference
 
-Configuration is a single YAML file. See [`config/example.yml`](../config/example.yml) for a complete annotated example.
+Each binary has its own YAML file:
+
+| Binary | File | Example |
+|---|---|---|
+| `lg-server` | `/etc/looking-glass/lg-server.yml` | [`config/lg-server.example.yml`](../config/lg-server.example.yml) |
+| `lg-cli` (telnet + SSH) | `/etc/looking-glass/lg-cli.yml` | [`config/lg-cli.example.yml`](../config/lg-cli.example.yml) |
+| `lg-http` (REST + MCP) | `/etc/looking-glass/lg-http.yml` | [`config/lg-http.example.yml`](../config/lg-http.example.yml) |
+
+The frontends hold no device or NetBox state; they reach lg-server at `rpc_url` with the shared secret from `rpc_secret_env` (default `LG_RPC_SECRET`). The rest of this section is `lg-server.yml`.
 
 ### `service` (required)
 
 ```yaml
 service:
   name: "SFMIX Looking Glass"     # Display name shown in banners
-  operator: "SFMIX"               # Operator name (optional)
-  operator_url: "https://sfmix.org"  # Operator URL (optional)
 ```
 
-### `site` (required)
+### `rpc` (required)
 
 ```yaml
-site:
-  name: "sfo02"                        # Site identifier
-  display_name: "200 Paul, San Francisco"  # Human-readable (optional)
-```
-
-### `listen` (required)
-
-```yaml
-listen:
-  telnet:
-    enabled: true          # default: true
-    bind: "[::]:23"        # default: [::]:23
-  ssh:
-    enabled: true          # default: true
-    bind: "[::]:2222"      # default: [::]:2222
-    host_key: "/etc/looking-glass/ssh_host_ed25519_key"  # required
-  mcp:
-    enabled: true          # default: true
-    bind: "[::]:8080"      # default: [::]:8080
-    transport: "sse"       # default: "sse"
+rpc:
+  bind: "127.0.0.1:9090"          # default: 127.0.0.1:9090
+  secret_env: "LG_RPC_SECRET"     # default: LG_RPC_SECRET; lg-server refuses to start if unset or empty
 ```
 
 ### `auth` (optional)
 
-Required for SSH certificate authentication and MCP identity extraction.
+lg-server reads only `admin_group` from this block; lg-cli (login, SSH certificates) and lg-http (Bearer tokens) use the rest.
 
 ```yaml
 auth:
@@ -151,42 +140,23 @@ If omitted, a sensible default policy is used. See [Policy Engine](#policy-engin
 
 ## Authentication
 
-### SSH (opkssh + OIDC)
+### SSH (lg-cli)
 
-The SSH frontend authenticates users via OpenSSH certificates issued by [opkssh](https://github.com/openpubkey/opkssh). The certificate's extensions contain OIDC claims:
+Anonymous users connect without credentials (keyboard-interactive is accepted with no prompts). The `login` command runs the OIDC device flow; on success lg-cli signs a short-lived certificate with its `ca_key` and adds it to the user's forwarded SSH agent. Later connections present that certificate:
 
-- **`email`** — user's email address
-- **`groups`** — comma-separated group memberships (e.g. `as64500,IX Administrators`)
+- **key id** — the user's email
+- **principals** — their OIDC groups (e.g. `as64500`, `IX Administrators`)
 
-Groups prefixed with the configured `group_prefix` (default `as`) are parsed as ASN ownership claims. The `admin_group` (default `IX Administrators`) grants full access.
+Groups prefixed with `group_prefix` (default `as`) are ASN ownership claims; `admin_group` (default `IX Administrators`) grants full access. Plain public keys never authenticate.
 
-Generate a host key for the SSH frontend:
 ```bash
-ssh-keygen -t ed25519 -f /etc/looking-glass/ssh_host_ed25519_key -N ""
+ssh-keygen -t ed25519 -f /etc/looking-glass/ssh_host_ed25519_key -N ""   # host key
+ssh-keygen -t ed25519 -f /etc/looking-glass/ca_ed25519_key -N ""         # certificate CA
 ```
 
-### MCP (reverse proxy + OIDC)
+### REST and MCP (lg-http)
 
-The MCP frontend extracts identity from headers set by a reverse proxy (e.g. nginx + Authentik):
-
-- **`X-Forwarded-Email`** — authenticated user's email
-- **`X-Forwarded-Groups`** — comma-separated group memberships
-- **`X-Forwarded-For`** — client IP (for anonymous rate limiting)
-
-Example nginx configuration:
-```nginx
-location /mcp {
-    auth_request /outpost.goauthentik.io/auth/nginx;
-    # ... authentik auth_request config ...
-
-    proxy_set_header X-Forwarded-Email $authentik_email;
-    proxy_set_header X-Forwarded-Groups $authentik_groups;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_pass http://127.0.0.1:8080;
-}
-```
-
-If no auth headers are present, the MCP frontend treats the request as anonymous.
+Requests carry an OIDC access token as `Authorization: Bearer <jwt>`, verified against the issuer's JWKS. REST without a token is anonymous; MCP requires one and answers 401 with OAuth discovery metadata (see the README's MCP section). Anonymous callers are rate limited by `X-Forwarded-For` / `X-Real-IP` prefix.
 
 ## Policy Engine
 
@@ -265,57 +235,36 @@ devices:
     # ...
 ```
 
-### Site-Local Instance
+### systemd Services
 
-Optional instances on OOB management routers, configured with only local devices. SSH + MCP only (no telnet).
-
-```yaml
-listen:
-  telnet:
-    enabled: false
-  ssh:
-    enabled: true
-    bind: "[::]:2222"
-    host_key: "/etc/looking-glass/ssh_host_ed25519_key"
-  mcp:
-    enabled: true
-    bind: "[::]:8080"
-
-devices:
-  - name: "switch01.sfo02.sfmix.org"
-    # only local device(s)
-```
-
-### systemd Service
+One unit per binary, all reading the RPC secret from an environment file (production: `ansible/roles/looking_glass`):
 
 ```ini
+# /etc/systemd/system/lg-server.service (lg-cli / lg-http are the same shape)
 [Unit]
-Description=IXP Looking Glass
-After=network.target
+Description=Looking glass RPC backend
+After=network-online.target
 
 [Service]
-Type=simple
-ExecStart=/usr/local/bin/looking-glass --config /etc/looking-glass/config.yml
+EnvironmentFile=/etc/looking-glass/looking-glass.env
+ExecStart=/usr/local/bin/lg-server --config /etc/looking-glass/lg-server.yml
 Restart=on-failure
 RestartSec=5
 User=looking-glass
 Group=looking-glass
-AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-`CAP_NET_BIND_SERVICE` allows binding to port 23 without running as root.
+lg-cli needs `AmbientCapabilities=CAP_NET_BIND_SERVICE` to bind port 23 without running as root. lg-cli and lg-http wait up to two minutes for lg-server's RPC listener at startup.
 
 ### Build
 
 ```bash
-# Release build (static musl binary)
-cargo build --release --target x86_64-unknown-linux-musl
-
-# Binary at target/x86_64-unknown-linux-musl/release/looking-glass
-ls -lh target/x86_64-unknown-linux-musl/release/looking-glass
+# Release build (static musl binaries; target hosts have old glibc)
+cargo build --workspace --release --target x86_64-unknown-linux-musl
+ls -lh target/x86_64-unknown-linux-musl/release/{lg-server,lg-cli,lg-http}
 ```
 
 The release profile optimizes for size (`opt-level = "s"`, LTO, strip, single codegen unit).
@@ -325,7 +274,9 @@ The release profile optimizes for size (`opt-level = "s"`, LTO, strip, single co
 | Variable | Purpose |
 |----------|---------|
 | `RUST_LOG` | Logging level filter (default: `info`). Set to `debug` for verbose output. |
+| `LG_RPC_SECRET` | Shared RPC secret (name configurable via `rpc.secret_env` / `rpc_secret_env`). |
+| `LG_NETBOX_TOKEN` | NetBox API token for lg-server (name set by `participants.token_env`). |
 
 ```bash
-RUST_LOG=debug ./looking-glass --config config.yml
+RUST_LOG=debug lg-server --config lg-server.yml
 ```

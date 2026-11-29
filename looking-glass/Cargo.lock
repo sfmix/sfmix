@@ -1778,6 +1778,7 @@ dependencies = [
  "chrono",
  "clap",
  "futures",
+ "http-body-util",
  "lg-types",
  "looking-glass",
  "reqwest",
@@ -1786,6 +1787,7 @@ dependencies = [
  "serde_yaml",
  "tokio",
  "tokio-stream",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]

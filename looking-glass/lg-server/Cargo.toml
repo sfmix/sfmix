@@ -26,3 +26,7 @@ clap = { version = "4", features = ["derive"] }
 arc-swap = "1"
 chrono.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

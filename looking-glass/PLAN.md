@@ -23,7 +23,7 @@ Current workaround: lg-http acts as an OAuth authorization server proxy (`/.well
 
 **When DCR lands:**
 1. Remove `GET /.well-known/oauth-authorization-server` and `POST /oauth/register` from `lg-http/src/rest.rs`
-2. Remove `authorization_endpoint`, `token_endpoint`, `jwks_uri`, `mcp_client_id` from `HttpState`/`OidcConfig`
+2. Remove `authorization_endpoint`, `token_endpoint`, `jwks_uri`, `mcp_client_id` from `OidcConfig` (lg-http reads them via `HttpState::oidc`)
 3. Update protected resource metadata: `authorization_servers: [authorization_server]` (direct Authentik URL)
 4. Remove `looking_glass_oidc_authorization_endpoint` / `looking_glass_oidc_mcp_client_id` from Ansible inventory
 5. Remove `allowed_redirect_uris` localhost regex from `authentik_provider_oauth2.looking_glass` in Terraform

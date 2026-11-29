@@ -1,0 +1,29 @@
+# =============================================================================
+# lg-http — Example Configuration (REST API + MCP on one port)
+# =============================================================================
+#
+# Copy to /etc/looking-glass/lg-http.yml. Serves /api/v1/* and /mcp; every
+# command goes to lg-server over RPC.
+
+rpc_url: "http://127.0.0.1:9090"
+rpc_secret_env: "LG_RPC_SECRET"   # default: LG_RPC_SECRET
+bind: "[::]:8080"                 # default: [::]:8080
+
+# Prefixes MCP tool names: looking_glass__{network_slug}__show_interfaces_status,
+# so clients connected to several looking glasses don't collide.
+network_slug: "sfmix"             # default: "my_network"
+
+# Bearer-token (OIDC JWT) verification for REST and MCP, plus the OAuth
+# metadata MCP clients discover. MCP requires a valid token; REST without one
+# is anonymous.
+# auth:
+#   oidc:
+#     issuer: "https://login.sfmix.org/application/o/looking-glass/"
+#     client_id: "looking-glass"
+#     group_prefix: "as"
+#     admin_group: "IX Administrators"
+#     resource_url: "https://lg.example.net"   # this server's public URL
+#     authorization_endpoint: "https://login.sfmix.org/application/o/authorize/"
+#     token_endpoint: "https://login.sfmix.org/application/o/token/"
+#     jwks_uri: "https://login.sfmix.org/application/o/looking-glass/jwks/"
+#     mcp_client_id: "looking-glass"           # handed out by /oauth/register

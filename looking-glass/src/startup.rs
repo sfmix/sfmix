@@ -314,4 +314,12 @@ vlans:
         assert_eq!(lg.netbox_participants.load().len(), 2);
         assert!(lg.participants().get(64501).is_some());
     }
+
+    #[test]
+    fn shipped_server_configs_parse() {
+        for path in ["config/lg-server.example.yml", "config/test-nokia.yml", "test/clab/lg-test.yml"] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+            Config::load(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        }
+    }
 }

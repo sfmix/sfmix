@@ -1,0 +1,13 @@
+# lg-cli config for the containerlab test (see lg-test.yml).
+# Run: LG_RPC_SECRET=test cargo run -p lg-cli -- --config test/clab/lg-cli-test.yml
+
+rpc_url: "http://127.0.0.1:9090"
+
+telnet:
+  enabled: true
+  bind: "[::]:2023"
+
+ssh:
+  enabled: true
+  bind: "[::]:2222"
+  host_key: "test/clab/lg_host_key"

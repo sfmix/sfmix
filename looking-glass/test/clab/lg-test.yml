@@ -1,22 +1,12 @@
+# lg-server config for the containerlab topology (lg-test.clab.yml).
+# Run: LG_RPC_SECRET=test cargo run -p lg-server -- --config test/clab/lg-test.yml
+# with test/clab/lg-cli-test.yml for telnet/SSH and an lg-http config for REST/MCP.
+
 service:
   name: "SFMIX Looking Glass (test)"
-  operator: "SFMIX"
 
-site:
-  name: "lab"
-  display_name: "Containerlab Test"
-
-listen:
-  telnet:
-    enabled: true
-    bind: "[::]:2023"
-  ssh:
-    enabled: true
-    bind: "[::]:2222"
-    host_key: "test/clab/lg_host_key"
-  mcp:
-    enabled: true
-    bind: "[::]:8080"
+rpc:
+  bind: "127.0.0.1:9090"
 
 devices:
   - name: "switch01.sfo01"

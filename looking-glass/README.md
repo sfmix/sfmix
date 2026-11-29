@@ -1,6 +1,6 @@
 # Looking Glass
 
-A multi-purpose IXP looking glass with Telnet, SSH, and MCP (Model Context Protocol) interfaces. Single static binary, designed for Internet Exchange Point operators.
+A multi-purpose IXP looking glass with Telnet, SSH, REST and MCP (Model Context Protocol) interfaces, designed for Internet Exchange Point operators. Three static binaries: `lg-server` (device access, NetBox state, policy; RPC only), and the frontends `lg-cli` (telnet + SSH) and `lg-http` (REST + MCP), which talk to it over authenticated RPC.
 
 ## Features
 
@@ -16,18 +16,23 @@ A multi-purpose IXP looking glass with Telnet, SSH, and MCP (Model Context Proto
 ## Quick Start
 
 ```bash
-# Build (static musl binary, ~8 MB stripped)
-cargo build --release --target x86_64-unknown-linux-musl
+# Build (static musl binaries)
+cargo build --workspace --release --target x86_64-unknown-linux-musl
 
-# Configure
-cp config/example.yml /etc/looking-glass/config.yml
-# Edit config.yml — at minimum set your devices
+# Configure: one file per binary
+cp config/lg-server.example.yml /etc/looking-glass/lg-server.yml   # set your devices
+cp config/lg-cli.example.yml    /etc/looking-glass/lg-cli.yml
+cp config/lg-http.example.yml   /etc/looking-glass/lg-http.yml
 
-# Run
-./target/release/looking-glass --config /etc/looking-glass/config.yml
+# Run (all three share the RPC secret)
+export LG_RPC_SECRET=$(openssl rand -hex 32)
+BIN=target/x86_64-unknown-linux-musl/release
+$BIN/lg-server --config /etc/looking-glass/lg-server.yml &
+$BIN/lg-cli    --config /etc/looking-glass/lg-cli.yml &
+$BIN/lg-http   --config /etc/looking-glass/lg-http.yml &
 ```
 
-Default ports: telnet `:23`, SSH `:2222`, HTTP `:8080`.
+Default ports: RPC `127.0.0.1:9090`, telnet `:23`, SSH `:2222`, HTTP `:8080`. Production deploys these with Ansible (`ansible/roles/looking_glass`).
 
 ## Architecture
 

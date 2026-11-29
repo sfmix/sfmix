@@ -1,3 +1,15 @@
+## Source Layout
+
+| Path | What |
+|---|---|
+| `lg-types/` | Wire types shared by every crate: `Command`, `Identity`, `CommandOutput`, RPC and metrics messages |
+| `src/` (`looking-glass` lib) | lg-server's core: `service` (the execute pipeline), `startup` (config → `LookingGlass`, refresh loops), `backend/` (device SSH + drivers), `visibility` (per-caller port filtering), `policy`, `ratelimit`, `netbox`, `discovered`, `anomaly`, `metrics/`; plus `grammar` and `format`, which the frontends reuse |
+| `lg-server/` | RPC server binary (`rpc_server.rs`) |
+| `lg-client/` | RPC client used by the frontends |
+| `lg-cli/` | telnet (`telnet.rs`) and SSH (`ssh.rs`) frontends, line editor (`session.rs`), pager, command dispatch |
+| `lg-http/` | REST (`rest.rs`) and MCP (`mcp.rs`) frontend, Bearer-token auth (`auth.rs`) |
+| `lg-neighborhood-watch/` | ARP/ND/BUM sensor on the route server, polled by lg-server |
+
 ## Command Grammar
 
 The CLI command tree is defined declaratively in `config/grammar.yml`. A single tree-walking engine in `src/grammar.rs` uses this file to:
@@ -42,7 +54,7 @@ Nodes can have both a `command` (making them a valid endpoint) and `children` (a
 
 #### 1. Add the `Resource` variant
 
-In `src/command.rs`, add the new variant to the `Resource` enum:
+In `lg-types/src/command.rs` (shared by lg-server and the frontends), add the new variant to the `Resource` enum:
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -104,7 +116,7 @@ For commands that take an argument, use `_arg`:
 
 Each backend driver must translate the new resource into platform-native CLI.
 
-**`src/backend/arista_eos.rs`** — add a match arm in `translate()`:
+**`src/backend/arista_eos.rs`** — add a match arm in `execute()` that runs the CLI and parses it into a `CommandOutput`, e.g. for the command text:
 
 ```rust
 (Verb::Show, Resource::RouteSummary) => match &command.target {
@@ -131,38 +143,30 @@ If a driver doesn't support the resource, return an error:
 
 If the new command should be restricted, update your policy file. The default policy allows all `show` commands for authenticated users, so most new `show` resources work without policy changes.
 
-If the new resource is port-scoped (requires ownership checks), add it to `Resource::is_port_scoped()` in `src/command.rs`.
+If the new resource is port-scoped (requires ownership checks), add it to `Resource::is_port_scoped()` in `lg-types/src/command.rs`.
 
 #### Summary of files to touch
 
 | File | Change |
 |------|--------|
-| `src/command.rs` | Add `Resource` variant (one line) |
+| `lg-types/src/command.rs` | Add `Resource` variant (one line) |
 | `build.rs` | Mirror the variant (one line) |
 | `config/grammar.yml` | Add keyword + help + command template |
-| `src/backend/arista_eos.rs` | Add `translate()` match arm |
-| `src/backend/nokia_sros.rs` | Add `translate()` match arm |
-| `src/command.rs` (optional) | Update `is_port_scoped()` if port-scoped |
+| `src/backend/arista_eos.rs` | Add an `execute()` match arm |
+| `src/backend/nokia_sros.rs` | Add an `execute()` match arm |
+| `lg-types/src/command.rs` (optional) | Update `is_port_scoped()` if port-scoped |
+| `lg-http/src/rest.rs`, `lg-http/src/mcp.rs` (optional) | Expose it as a REST route / MCP tool |
 | Policy file (optional) | Add rules if access should be restricted |
 
-No changes are needed to the parser, completion engine, telnet/SSH/MCP frontends, or any test infrastructure — the grammar engine handles all of that.
+No changes are needed to the parser, completion engine or the telnet/SSH frontend: the grammar engine handles all of that, and lg-cli renders any `CommandOutput`.
 
 ## Testing
 
 ### Unit Tests
 
 ```bash
-cargo test
+cargo test --workspace
 ```
-
-47 tests covering:
-- Grammar parsing and abbreviation (17 tests)
-- Completion and tab-completion (5 tests)
-- Policy evaluation with port ownership (10 tests)
-- Rate limiting — per-user CPM, user independence, global concurrency (3 tests)
-- IP-to-prefix rate key grouping — IPv4 /24, IPv6 /56 (4 tests)
-- Device driver command translation (2 tests)
-- Public policy defaults (6 tests)
 
 ### Integration Testing with Containerlab
 

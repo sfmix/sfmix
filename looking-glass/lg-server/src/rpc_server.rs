@@ -187,7 +187,7 @@ async fn participants_list(
     State(state): St,
 ) -> impl IntoResponse {
     let nb_participants = state.lg.netbox_participants.load();
-    Json(serde_json::to_value(&*nb_participants).unwrap_or_default()).into_response()
+    Json(serde_json::to_value(&**nb_participants).unwrap_or_default()).into_response()
 }
 
 /// GET /rpc/v1/participants.json — IX-F Member Export
@@ -517,4 +517,104 @@ async fn netbox_status(
         "url": status.url,
     }))
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    const SECRET: &str = "s3cret";
+
+    fn app() -> (Router, Arc<LookingGlass>) {
+        let cfg: looking_glass::config::Config =
+            serde_yaml::from_str("service: {name: Test LG}\nrpc: {}\n").unwrap();
+        let lg = Arc::new(LookingGlass::from_config(&cfg));
+        let state = Arc::new(RpcState { lg: lg.clone(), rpc_secret: SECRET.into(), metrics: None });
+        (router(state), lg)
+    }
+
+    fn get(path: &str, secret: Option<&str>) -> Request {
+        let mut req = axum::http::Request::get(path);
+        if let Some(s) = secret {
+            req = req.header("X-RPC-Secret", s);
+        }
+        req.body(Body::empty()).unwrap()
+    }
+
+    async fn body(resp: Response) -> String {
+        String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn every_route_requires_the_secret() {
+        let (app, _) = app();
+        for path in ["/rpc/v1/service-info", "/rpc/v1/participants.json", "/rpc/v1/netbox/status"] {
+            for secret in [None, Some("wrong")] {
+                let resp = app.clone().oneshot(get(path, secret)).await.unwrap();
+                assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{path} {secret:?}");
+            }
+        }
+        let resp = app.oneshot(get("/rpc/v1/service-info", Some(SECRET))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let info: ServiceInfo = serde_json::from_str(&body(resp).await).unwrap();
+        assert_eq!((info.name.as_str(), info.device_count), ("Test LG", 0));
+    }
+
+    #[tokio::test]
+    async fn public_exports_wait_for_netbox() {
+        let (app, lg) = app();
+        for path in ["/rpc/v1/participants.json", "/rpc/v1/participants-table", "/rpc/v1/sites"] {
+            let resp = app.clone().oneshot(get(path, Some(SECRET))).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+        }
+        // Other NetBox-backed routes answer from the empty snapshot.
+        let resp = app.clone().oneshot(get("/rpc/v1/peering-vlans", Some(SECRET))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let empty = looking_glass::netbox::NetboxFetchResult {
+            participants: vec![],
+            core_ports: vec![],
+            admin_ports: vec![],
+            encapsulated_ports: vec![],
+            ixp_data: Default::default(),
+        };
+        lg.apply_netbox(empty, &Default::default());
+        let resp = app.oneshot(get("/rpc/v1/sites", Some(SECRET))).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(body(resp).await, r#"{"sites":[]}"#);
+    }
+
+    fn execute_req(command: looking_glass::command::Command) -> Request {
+        let req = ExecuteRequest {
+            command,
+            identity: looking_glass::identity::Identity::anonymous(),
+            rate_key: "test".into(),
+        };
+        axum::http::Request::post("/rpc/v1/execute")
+            .header("X-RPC-Secret", SECRET)
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_vec(&req).unwrap()))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn execute_streams_result_then_done() {
+        use looking_glass::command::{Command, Resource};
+        let (app, _) = app();
+        let resp = app.clone().oneshot(execute_req(Command::show(Resource::PeeringVlans))).await.unwrap();
+        let text = body(resp).await;
+        let events: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("event: ")).collect();
+        assert_eq!(events, ["result", "done"], "{text}");
+        assert!(text.contains(r#""device":"local""#), "{text}");
+
+        // A refused command is an `error` event, still followed by `done`.
+        let bad = Command { target: Some("nope".into()), ..Command::show(Resource::ParticipantDetail) };
+        let text = body(app.oneshot(execute_req(bad)).await.unwrap()).await;
+        let events: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("event: ")).collect();
+        assert_eq!(events, ["error", "done"], "{text}");
+        assert!(text.contains(r#""code":"bad_request""#), "{text}");
+    }
 }

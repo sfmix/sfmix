@@ -41,7 +41,6 @@ jobs:
       - name: Rename binaries
         run: |
           cd target/x86_64-unknown-linux-musl/release
-          cp looking-glass ../../../looking-glass-linux-amd64
           cp lg-server ../../../lg-server-linux-amd64
           cp lg-cli ../../../lg-cli-linux-amd64
           cp lg-http ../../../lg-http-linux-amd64
@@ -51,7 +50,6 @@ jobs:
         with:
           name: "looking-glass v${{ steps.version.outputs.version }}"
           files: |
-            looking-glass/looking-glass-linux-amd64
             looking-glass/lg-server-linux-amd64
             looking-glass/lg-cli-linux-amd64
             looking-glass/lg-http-linux-amd64

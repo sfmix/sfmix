@@ -1,16 +1,12 @@
-# Test config for debugging Nokia SR-OS
-# Run with: cargo run --release -- --config config/test-nokia.yml
+# Test lg-server config for debugging Nokia SR-OS
+# Run with: LG_RPC_SECRET=test cargo run --release -p lg-server -- --config config/test-nokia.yml
+# then point lg-cli (rpc_url http://127.0.0.1:9090) at it for a telnet prompt.
 
 service:
   name: "Test Looking Glass"
 
-site:
-  name: "test"
-
-listen:
-  telnet:
-    enabled: true
-    bind: "127.0.0.1:2023"
+rpc:
+  bind: "127.0.0.1:9090"
 
 devices:
   - name: "cr1.sjc01.transit"

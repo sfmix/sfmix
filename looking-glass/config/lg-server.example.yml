@@ -1,67 +1,33 @@
 # =============================================================================
-# Looking Glass — Example Configuration
+# lg-server — Example Configuration
 # =============================================================================
 #
-# Copy this file to /etc/looking-glass/config.yml and edit to taste.
-# See README.md for full configuration reference.
+# Copy to /etc/looking-glass/lg-server.yml and edit to taste. lg-server owns
+# device access, NetBox/device state and policy, and serves them over RPC to
+# the frontends (lg-cli: telnet + SSH, lg-http: REST + MCP); see
+# lg-cli.example.yml and lg-http.example.yml. See doc/operations.md.
 
 # ---------------------------------------------------------------------------
 # Service identity — shown in banners and MCP server info
 # ---------------------------------------------------------------------------
 service:
   name: "SFMIX Looking Glass"
-  operator: "SFMIX"                       # optional
-  operator_url: "https://sfmix.org"       # optional
 
 # ---------------------------------------------------------------------------
-# Site — identifies which IXP site this instance serves
+# RPC listener for the frontends. The shared secret comes from the named
+# environment variable; lg-server refuses to start without it.
 # ---------------------------------------------------------------------------
-site:
-  name: "sfo02"
-  display_name: "200 Paul, San Francisco"  # optional, human-readable
+rpc:
+  bind: "127.0.0.1:9090"      # default: 127.0.0.1:9090
+  secret_env: "LG_RPC_SECRET" # default: LG_RPC_SECRET
 
 # ---------------------------------------------------------------------------
-# Listen addresses — enable/disable and bind each frontend
+# Authentication — lg-server only needs the admin group name from here
 # ---------------------------------------------------------------------------
-listen:
-  telnet:
-    enabled: true
-    bind: "[::]:2023"     # default: [::]:23
-
-  # Uncomment to enable the SSH frontend (requires a host key):
-  # ssh:
-  #   enabled: true
-  #   bind: "[::]:2222"   # default: [::]:2222
-  #   host_key: "/etc/looking-glass/ssh_host_ed25519_key"
-
-  # Uncomment to enable the HTTP frontend (REST API + MCP on one port):
-  # http:
-  #   enabled: true
-  #   bind: "[::]:8080"   # default: [::]:8080
-
-# ---------------------------------------------------------------------------
-# MCP tool namespace — scopes MCP tool names to this deployment
-# ---------------------------------------------------------------------------
-# Set this to a short, slug-like identifier for your network or organization.
-# It prefixes all MCP tool names: looking_glass__{network_slug}__show_interfaces_status
-# This prevents name collisions when an MCP client connects to multiple looking glasses.
-#
-# network_slug: "sfmix"   # default: "my_network"
-
-# ---------------------------------------------------------------------------
-# Authentication — OIDC configuration for SSH cert and MCP header identity
-# ---------------------------------------------------------------------------
-# Required for SSH and authenticated MCP access. If omitted, only Telnet
-# (unauthenticated) and anonymous MCP are available.
-#
 # auth:
 #   oidc:
 #     issuer: "https://login.sfmix.org/application/o/looking-glass/"
 #     client_id: "looking-glass"
-#     scopes: ["openid", "profile", "email", "groups"]
-#     group_prefix: "as"                # default: "as"
-#                                       # Groups matching "{prefix}{asn}" grant ASN ownership.
-#                                       # Example: group "as64500" → owns AS64500.
 #     admin_group: "IX Administrators"  # default: "IX Administrators"
 #                                       # Members of this group have full read-only access.
 
@@ -112,20 +78,6 @@ rate_limits:
                               # Anonymous users keyed by IP prefix (/24 IPv4, /56 IPv6).
 
 # ---------------------------------------------------------------------------
-# Frontend limits — connection-level protection
-# ---------------------------------------------------------------------------
-# Protects the looking glass itself from connection floods.
-# Applied to the telnet and SSH frontends (MCP/HTTP is not connection-limited here).
-#
-# frontend_limits:
-#   idle_timeout_secs: 300          # disconnect interactive telnet/SSH sessions after this
-#                                   # long with no keystrokes (default: 300, 0 = disabled).
-#                                   # Keepalives and command run time don't count as input.
-#   max_connections: 50             # global max concurrent connections (default: 50)
-#   max_connections_per_source: 5   # per source IP prefix (default: 5)
-#                                   # Sources grouped by /24 (IPv4) or /56 (IPv6).
-
-# ---------------------------------------------------------------------------
 # Participants — ASN-to-port mapping for per-ASN access control
 # ---------------------------------------------------------------------------
 # Maps ASNs to their physical ports and BGP sessions so the policy engine
@@ -135,11 +87,12 @@ rate_limits:
 #   source: file
 #   file: "/etc/looking-glass/participants.yml"
 #
-# NetBox source (future):
+# NetBox source (production):
 # participants:
 #   source: netbox
-#   url: "https://netbox.sfmix.org/api"
+#   url: "https://netbox.sfmix.org"
 #   token_env: "NETBOX_TOKEN"
+#   refresh_interval_secs: 300
 
 # ---------------------------------------------------------------------------
 # VLAN visibility — controls which VLANs appear in MAC address table output
@@ -161,19 +114,13 @@ vlans:
 # poll_interval_secs: how often the background task fans out to all devices.
 #   Set to 0 (default) to disable caching — all requests open live SSH connections.
 #
-# ttl: per-resource-type max age before falling back to a live fetch.
-#   If any device's data for the requested resource is older than the TTL,
-#   the request falls through to a live SSH fetch for all devices.
-#   Set default to 0 to always serve from cache regardless of age.
+# ttl.default: age after which `show device-cache` reports a device's data as
+#   stale. Once warm, the cache is always served regardless of age.
 #
 device_cache:
   poll_interval_secs: 30
   ttl:
-    default: 60         # seconds; 0 = always serve from cache
-    optics: 15          # optics change more frequently (DOM/thermal)
-    interfaces: 30
-    lldp_neighbors: 120 # topology changes rarely
-    mac_address_table: 30
+    default: 60         # seconds
   # MAC-table store: stamps first-seen/last-seen onto every learned MAC and
   # persists across restarts. While a device is unreachable the last-known
   # entries are served as stale data. Omit mac_table_state_file to keep the

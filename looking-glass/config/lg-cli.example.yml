@@ -1,0 +1,39 @@
+# =============================================================================
+# lg-cli — Example Configuration (telnet + SSH frontends)
+# =============================================================================
+#
+# Copy to /etc/looking-glass/lg-cli.yml. lg-cli has no device access of its
+# own: every command goes to lg-server over RPC.
+
+rpc_url: "http://127.0.0.1:9090"
+rpc_secret_env: "LG_RPC_SECRET"   # default: LG_RPC_SECRET
+
+telnet:
+  enabled: true
+  bind: "[::]:23"                 # one address or a list; default [::]:23
+
+# SSH: anonymous via keyboard-interactive, or authenticated with a
+# certificate signed by ca_key (issued by the `login` command).
+ssh:
+  enabled: true
+  bind: ["192.0.2.10:2222", "[2001:db8::10]:2222"]   # default [::]:2222
+  host_key: "/etc/looking-glass/ssh_host_ed25519_key"
+  ca_key: "/etc/looking-glass/ca_ed25519_key"          # optional
+
+# Connection limits per source (/24 IPv4, /56 IPv6) and overall, and the
+# disconnect after idle_timeout_secs without keystrokes (0 = never).
+frontend_limits:
+  idle_timeout_secs: 300          # default: 300
+  max_connections: 50             # default: 50
+  max_connections_per_source: 5   # default: 5
+
+# OIDC device flow for `login` and the identity in issued SSH certificates.
+# auth:
+#   oidc:
+#     issuer: "https://login.sfmix.org/application/o/looking-glass/"
+#     client_id: "looking-glass"
+#     device_auth_endpoint: "https://login.sfmix.org/application/o/device/"
+#     token_endpoint: "https://login.sfmix.org/application/o/token/"
+#     group_prefix: "as"                # groups "as<ASN>" grant that ASN's ports
+#     admin_group: "IX Administrators"
+#     cert_lifetime_secs: 43200         # default: 12h
