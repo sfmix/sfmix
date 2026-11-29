@@ -256,58 +256,52 @@ fn parse_frame(frame: &[u8], iface: &str) -> Option<Observation> {
             }
             let icmp = Icmpv6Packet::new(ip6.payload())?;
             match icmp.get_icmpv6_type() {
-                // Neighbor Advertisement: the sender owns the target address, and
-                // the Ethernet source is its MAC.
+                // Neighbor Advertisement: the sender owns the target address. Its
+                // target-link-layer-address option normally repeats the Ethernet
+                // source.
                 Icmpv6Types::NeighborAdvert => {
                     let na = NeighborAdvertPacket::new(ip6.payload())?;
-                    let target = na.get_target_addr();
-                    if target.is_unspecified() || is_link_local(&target) {
-                        return None;
-                    }
-                    // A normal NA's target-link-layer-address option repeats the
-                    // sender's own MAC (the Ethernet source). A reflected NA keeps
-                    // the original owner's MAC in that option while the outer source
-                    // is the reflector's — that disagreement is the tell.
-                    let eth_src = eth.get_source();
-                    let mismatched_mac = lladdr_option_mac(&na.get_options(), NdpOptionTypes::TargetLLAddr)
-                        .filter(|opt| *opt != eth_src)
-                        .map(|opt| opt.to_string());
-                    Some(Observation {
-                        ip: target.to_string(),
-                        family: "IPv6".to_string(),
-                        mac: eth_src.to_string(),
-                        iface: iface.to_string(),
-                        mismatched_mac,
-                    })
+                    ndp_observation(na.get_target_addr(), &eth, &na.get_options(), NdpOptionTypes::TargetLLAddr, iface)
                 }
                 // Neighbor Solicitation: the source address (when set) belongs to
-                // the soliciting node; DAD probes use the unspecified source.
+                // the soliciting node, as does its source-link-layer-address
+                // option; DAD probes use the unspecified source.
                 Icmpv6Types::NeighborSolicit => {
-                    let src = ip6.get_source();
-                    if src.is_unspecified() || is_link_local(&src) {
-                        return None;
-                    }
-                    // Same reflection tell as NA, via the source-link-layer-address
-                    // option: a re-flooded NS preserves the soliciting node's own
-                    // MAC there while the outer source is the reflector's.
                     let ns = NeighborSolicitPacket::new(ip6.payload())?;
-                    let eth_src = eth.get_source();
-                    let mismatched_mac = lladdr_option_mac(&ns.get_options(), NdpOptionTypes::SourceLLAddr)
-                        .filter(|opt| *opt != eth_src)
-                        .map(|opt| opt.to_string());
-                    Some(Observation {
-                        ip: src.to_string(),
-                        family: "IPv6".to_string(),
-                        mac: eth_src.to_string(),
-                        iface: iface.to_string(),
-                        mismatched_mac,
-                    })
+                    ndp_observation(ip6.get_source(), &eth, &ns.get_options(), NdpOptionTypes::SourceLLAddr, iface)
                 }
                 _ => None,
             }
         }
         _ => None,
     }
+}
+
+/// An NDP claim of `ip` by the Ethernet source. A reflected NA/NS keeps the
+/// original owner's MAC in its link-layer-address option (`want`) while the
+/// outer source is the reflector's — that disagreement is the tell.
+/// Unspecified and link-local claims are not IX bindings.
+fn ndp_observation(
+    ip: std::net::Ipv6Addr,
+    eth: &EthernetPacket,
+    options: &[NdpOption],
+    want: NdpOptionType,
+    iface: &str,
+) -> Option<Observation> {
+    if ip.is_unspecified() || is_link_local(&ip) {
+        return None;
+    }
+    let eth_src = eth.get_source();
+    let mismatched_mac = lladdr_option_mac(options, want)
+        .filter(|opt| *opt != eth_src)
+        .map(|opt| opt.to_string());
+    Some(Observation {
+        ip: ip.to_string(),
+        family: "IPv6".to_string(),
+        mac: eth_src.to_string(),
+        iface: iface.to_string(),
+        mismatched_mac,
+    })
 }
 
 fn is_link_local(addr: &std::net::Ipv6Addr) -> bool {
@@ -423,6 +417,31 @@ mod tests {
         let obs = parse_frame(&frame, "vlan998").expect("optionless NA parses");
         assert_eq!(obs.mac, "aa:bb:cc:00:00:01");
         assert_eq!(obs.mismatched_mac, None, "no option → no mismatch signal");
+    }
+
+    #[test]
+    fn ndp_claims_the_right_address_and_skips_link_local_and_unspecified() {
+        let mut ll = [0u8; 16];
+        ll[0] = 0xfe;
+        ll[1] = 0x80;
+        ll[15] = 1;
+        // NA claims its target; NS claims its IPv6 source.
+        let obs = parse_frame(&ipv6_frame(OWNER, addr6(1), &na_body(addr6(9), None)), "vlan998").unwrap();
+        assert_eq!((obs.ip.as_str(), obs.family.as_str(), obs.iface.as_str()), ("2001:db8::9", "IPv6", "vlan998"));
+        let obs = parse_frame(&ipv6_frame(OWNER, addr6(1), &ns_body(addr6(9), OWNER)), "vlan998").unwrap();
+        assert_eq!((obs.ip.as_str(), obs.family.as_str()), ("2001:db8::1", "IPv6"));
+        // Link-local / unspecified claims are ignored.
+        assert!(parse_frame(&ipv6_frame(OWNER, addr6(1), &na_body(ll, None)), "vlan998").is_none());
+        assert!(parse_frame(&ipv6_frame(OWNER, addr6(1), &na_body([0; 16], None)), "vlan998").is_none());
+        assert!(parse_frame(&ipv6_frame(OWNER, ll, &ns_body(addr6(9), OWNER)), "vlan998").is_none());
+        assert!(parse_frame(&ipv6_frame(OWNER, [0; 16], &ns_body(addr6(9), OWNER)), "vlan998").is_none(), "DAD probe");
+    }
+
+    #[test]
+    fn arp_from_unspecified_sender_is_ignored() {
+        assert!(parse_frame(&arp_frame(OWNER, OWNER, [0, 0, 0, 0]), "vlan998").is_none());
+        let obs = parse_frame(&arp_frame(OWNER, OWNER, [192, 0, 2, 1]), "vlan998").unwrap();
+        assert_eq!((obs.ip.as_str(), obs.family.as_str()), ("192.0.2.1", "IPv4"));
     }
 
     #[test]

@@ -157,7 +157,7 @@ pub fn classify(frame: &[u8], ctx: &ClassifyCtx) -> Option<Detection> {
     match ethertype {
         0x0806 => classify_arp(payload, ctx),
         0x0800 => classify_ipv4(dst, payload, ctx),
-        0x86dd => classify_ipv6(dst, payload),
+        0x86dd => classify_ipv6(payload),
         0x88cc => det("lldp", lldp_system_name(payload)),
         0x8809 => det("lacp", None),
         0x88bf => det("romon", None),
@@ -288,10 +288,7 @@ fn classify_ipv4(dst_mac: &[u8], p: &[u8], ctx: &ClassifyCtx) -> Option<Detectio
         }
     };
     match proto {
-        89 => det("ospf", ospf_detail(l4)),
-        88 => det("eigrp", None),
-        103 => det("pim", None),
-        112 => det("vrrp", vrrp_detail(l4)),
+        89 | 88 | 103 | 112 => classify_igp(proto, l4),
         2 => {
             if *l4.first()? == 0x11 {
                 det("igmp_query", None)
@@ -322,6 +319,17 @@ fn classify_ipv4(dst_mac: &[u8], p: &[u8], ctx: &ClassifyCtx) -> Option<Detectio
             }
         }
         _ => foreign(ctx),
+    }
+}
+
+/// IGP / first-hop-redundancy protocols carried directly over IPv4 or IPv6.
+fn classify_igp(proto: u8, l4: &[u8]) -> Option<Detection> {
+    match proto {
+        89 => det("ospf", ospf_detail(l4)),
+        88 => det("eigrp", None),
+        103 => det("pim", None),
+        112 => det("vrrp", vrrp_detail(l4)),
+        _ => None,
     }
 }
 
@@ -388,7 +396,7 @@ fn mndp_detail(b: &[u8]) -> Option<String> {
     if parts.is_empty() { None } else { Some(parts.join(" ")) }
 }
 
-fn classify_ipv6(dst_mac: &[u8], p: &[u8]) -> Option<Detection> {
+fn classify_ipv6(p: &[u8]) -> Option<Detection> {
     let mut nh = *p.get(6)?;
     let dst = v6(p, 24)?;
     let mut off = 40usize;
@@ -410,13 +418,9 @@ fn classify_ipv6(dst_mac: &[u8], p: &[u8]) -> Option<Detection> {
             128 if dst == Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1) => det("icmpv6_echo_allnodes", None),
             _ => None,
         },
-        89 => det("ospf", ospf_detail(l4)),
-        88 => det("eigrp", None),
-        103 => det("pim", None),
-        112 => det("vrrp", vrrp_detail(l4)),
+        89 | 88 | 103 | 112 => classify_igp(nh, l4),
         17 => {
             let dport = be16(l4, 2)?;
-            let _ = dst_mac;
             match dport {
                 546 | 547 => det("dhcpv6", None),
                 5353 => det("mdns", None),
@@ -745,7 +749,6 @@ impl Table {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -856,6 +859,22 @@ mod tests {
         assert_eq!(d.detail.as_deref(), Some("vrid 7 prio 100"));
         assert_eq!(key(&eth(m, 0x0800, &ipv4(2, [10, 0, 0, 1], [224, 0, 0, 1], &[0x11, 0, 0, 0, 0, 0, 0, 0]))), Some("igmp_query"));
         assert_eq!(key(&eth(m, 0x0800, &ipv4(2, [10, 0, 0, 1], [224, 0, 0, 22], &[0x22, 0, 0, 0, 0, 0, 0, 0]))), None, "IGMPv3 report is normal");
+    }
+
+    #[test]
+    fn ipv6_routing_and_redundancy_protocols() {
+        let m = mcast_mac_v6(5);
+        let ospf3 = eth(m, 0x86dd, &ipv6(89, ff02(5), &[3, 1, 0, 36, 10, 0, 0, 2, 0, 0, 0, 1]));
+        let d = classify(&ospf3, &ctx()).unwrap();
+        assert_eq!(d.proto.key, "ospf");
+        assert_eq!(d.detail.as_deref(), Some("v3 router-id 10.0.0.2 area 1"));
+        assert_eq!(key(&eth(m, 0x86dd, &ipv6(88, ff02(10), &[0; 20]))), Some("eigrp"));
+        assert_eq!(key(&eth(m, 0x86dd, &ipv6(103, ff02(13), &[0; 8]))), Some("pim"));
+        let vrrp3 = eth(m, 0x86dd, &ipv6(112, ff02(18), &[0x31, 9, 200, 1, 0, 0, 0, 0]));
+        let d = classify(&vrrp3, &ctx()).unwrap();
+        assert_eq!(d.proto.key, "vrrp");
+        assert_eq!(d.detail.as_deref(), Some("vrid 9 prio 200"));
+        assert_eq!(key(&eth(m, 0x86dd, &ipv6(6, ff02(1), &[0; 20]))), None, "other IPv6 protocols are not judged");
     }
 
     #[test]

@@ -118,20 +118,8 @@ impl RawSocket {
         };
         if let Some(t) = mr_type {
             let mreq = PacketMreq { mr_ifindex: ifindex, mr_type: t, mr_alen: 0, mr_address: [0; 8] };
-            // SAFETY: valid fd; pointer/length describe the repr(C) struct.
-            let rc = unsafe {
-                libc::setsockopt(
-                    fd.as_raw_fd(),
-                    SOL_PACKET,
-                    PACKET_ADD_MEMBERSHIP,
-                    &mreq as *const PacketMreq as *const libc::c_void,
-                    std::mem::size_of::<PacketMreq>() as libc::socklen_t,
-                )
-            };
-            if rc != 0 {
-                return Err(std::io::Error::last_os_error())
-                    .with_context(|| format!("PACKET_ADD_MEMBERSHIP({}) on {iface}", mode.as_str()));
-            }
+            setsockopt(&fd, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mreq)
+                .with_context(|| format!("PACKET_ADD_MEMBERSHIP({}) on {iface}", mode.as_str()))?;
         }
 
         // Kernel prefilter.
@@ -140,47 +128,19 @@ impl RawSocket {
             len: prog.len() as libc::c_ushort,
             filter: prog.as_ptr() as *mut libc::sock_filter,
         };
-        // SAFETY: valid fd; `prog` outlives the call (the kernel copies it).
-        let rc = unsafe {
-            libc::setsockopt(
-                fd.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_ATTACH_FILTER,
-                &fprog as *const libc::sock_fprog as *const libc::c_void,
-                std::mem::size_of::<libc::sock_fprog>() as libc::socklen_t,
-            )
-        };
-        if rc != 0 {
-            return Err(std::io::Error::last_os_error()).context("SO_ATTACH_FILTER");
-        }
+        // `prog` outlives the call (the kernel copies it).
+        setsockopt(&fd, libc::SOL_SOCKET, libc::SO_ATTACH_FILTER, &fprog).context("SO_ATTACH_FILTER")?;
 
         // A bigger receive buffer rides out short bursts (a flood) without the
         // kernel dropping; drops are still counted via PACKET_STATISTICS.
+        // Best-effort, like the timeout below.
         let rcvbuf: libc::c_int = 2 * 1024 * 1024;
-        // SAFETY: valid fd; c_int by pointer/size.
-        unsafe {
-            libc::setsockopt(
-                fd.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_RCVBUF,
-                &rcvbuf as *const libc::c_int as *const libc::c_void,
-                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
-            );
-        }
+        let _ = setsockopt(&fd, libc::SOL_SOCKET, libc::SO_RCVBUF, &rcvbuf);
 
         // Wake the blocking recv once a second even on a silent wire so the
         // capture loop can flush its per-second rate samples and stats.
         let tv = libc::timeval { tv_sec: 1, tv_usec: 0 };
-        // SAFETY: valid fd; timeval by pointer/size.
-        unsafe {
-            libc::setsockopt(
-                fd.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_RCVTIMEO,
-                &tv as *const libc::timeval as *const libc::c_void,
-                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-            );
-        }
+        let _ = setsockopt(&fd, libc::SOL_SOCKET, libc::SO_RCVTIMEO, &tv);
 
         Ok(Self { fd, own_mac })
     }
@@ -224,6 +184,24 @@ impl RawSocket {
     pub fn own_mac(&self) -> [u8; 6] {
         self.own_mac
     }
+}
+
+/// `setsockopt(2)` with a by-reference option value of type `T`.
+fn setsockopt<T>(fd: &OwnedFd, level: libc::c_int, name: libc::c_int, value: &T) -> std::io::Result<()> {
+    // SAFETY: valid fd; pointer/length describe `*value`, which outlives the call.
+    let rc = unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            level,
+            name,
+            value as *const T as *const libc::c_void,
+            std::mem::size_of::<T>() as libc::socklen_t,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn if_index(iface: &str) -> Result<libc::c_int> {
