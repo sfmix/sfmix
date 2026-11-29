@@ -45,6 +45,19 @@ fn apply_style(table: &mut tabled::Table, mode: ColorMode) {
     }
 }
 
+/// Render a table: a bold header row, then `rows`, bordered for `mode`, with
+/// a trailing newline.
+fn table<R: IntoIterator<Item = String>>(headers: &[&str], rows: impl IntoIterator<Item = R>, mode: ColorMode) -> String {
+    let mut builder = Builder::default();
+    builder.push_record(headers.iter().map(|h| bold_str(h, mode)));
+    for row in rows {
+        builder.push_record(row);
+    }
+    let mut table = builder.build();
+    apply_style(&mut table, mode);
+    format!("{table}\n")
+}
+
 /// Colorize a link/protocol status string.
 fn color_status(s: &str, mode: ColorMode) -> String {
     if mode == ColorMode::Plain { return s.to_string(); }
@@ -261,20 +274,16 @@ pub fn format_participants(participants: &crate::participants::ParticipantMap, m
         return "No participants configured.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([bold_str("ASN", mode), bold_str("Name", mode)]);
-    for p in &entries {
+    let rows = entries.iter().map(|p| {
         let name = if mode == ColorMode::Rich {
             let emoji = participant_type_emoji(p.participant_type.as_deref());
             format!("{}{}", emoji, p.name)
         } else {
             p.name.clone()
         };
-        builder.push_record([format!("AS{}", p.asn), name]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, mode);
-    format!("{table}\n")
+        [format!("AS{}", p.asn), name]
+    });
+    table(&["ASN", "Name"], rows, mode)
 }
 
 /// Render the IXP peering LANs (NetBox `peering_lan` VLANs) with their prefixes.
@@ -290,24 +299,15 @@ pub fn format_peering_vlans(vlans: &[crate::netbox::IxpVlan], mode: ColorMode) -
     let mut sorted: Vec<_> = vlans.iter().collect();
     sorted.sort_by_key(|v| v.vid);
 
-    let mut builder = Builder::default();
-    builder.push_record([
-        bold_str("VLAN", mode),
-        bold_str("Name", mode),
-        bold_str("IPv4 Prefix", mode),
-        bold_str("IPv6 Prefix", mode),
-    ]);
-    for v in sorted {
-        builder.push_record([
+    let rows = sorted.into_iter().map(|v| {
+        [
             v.vid.to_string(),
             v.name.clone(),
             prefix(&v.ipv4_prefix, v.ipv4_mask_length),
             prefix(&v.ipv6_prefix, v.ipv6_mask_length),
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, mode);
-    format!("{table}\n")
+        ]
+    });
+    table(&["VLAN", "Name", "IPv4 Prefix", "IPv6 Prefix"], rows, mode)
 }
 
 /// Render the flat list of assigned IX IPs with their tenant/ASN.
@@ -337,26 +337,10 @@ pub fn format_ix_ip_assignments(
         return "No IX IP assignments.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([
-        bold_str("IP", mode),
-        bold_str("Family", mode),
-        bold_str("ASN", mode),
-        bold_str("Tenant", mode),
-        bold_str("Status", mode),
-    ]);
-    for (ip, family, asn, name, status) in &rows {
-        builder.push_record([
-            ip.to_string(),
-            family.to_string(),
-            format!("AS{asn}"),
-            name.to_string(),
-            status.to_string(),
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, mode);
-    format!("{table}\n")
+    let rows = rows.iter().map(|(ip, family, asn, name, status)| {
+        [ip.to_string(), family.to_string(), format!("AS{asn}"), name.to_string(), status.to_string()]
+    });
+    table(&["IP", "Family", "ASN", "Tenant", "Status"], rows, mode)
 }
 
 /// Render discovered ARP/NDP neighbors — one row per heard MAC. Conflicts and
@@ -377,14 +361,7 @@ pub fn format_discovered_neighbors(
         return "No discovered neighbors.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([
-        bold_str("IP", mode),
-        bold_str("MAC", mode),
-        bold_str("ASN", mode),
-        bold_str("Last seen", mode),
-        bold_str("Flags", mode),
-    ]);
+    let mut rows = Vec::new();
     for n in &entries {
         // Unassigned IPs carry no ASN; show a dash so the empty cell reads as
         // intentional rather than missing data.
@@ -408,18 +385,10 @@ pub fn format_discovered_neighbors(
             format!("{}", flags.join(" ").red())
         };
         for m in &n.macs {
-            builder.push_record([
-                n.ip.clone(),
-                m.mac.clone(),
-                asn.clone(),
-                m.last_seen.clone(),
-                flag.clone(),
-            ]);
+            rows.push([n.ip.clone(), m.mac.clone(), asn.clone(), m.last_seen.clone(), flag.clone()]);
         }
     }
-    let mut table = builder.build();
-    apply_style(&mut table, mode);
-    format!("{table}\n")
+    table(&["IP", "MAC", "ASN", "Last seen", "Flags"], rows, mode)
 }
 
 /// Render detail for a single participant — ports (including LAG members) and BGP sessions.
@@ -530,18 +499,7 @@ pub fn format_nd_events(events: &[AnomalyEvent], mode: ColorMode) -> String {
         return "No LAN events.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([
-        bold_str("ID", mode),
-        bold_str("Kind", mode),
-        bold_str("Subject", mode),
-        bold_str("MAC", mode),
-        bold_str("ASN", mode),
-        bold_str("Flaps", mode),
-        bold_str("State", mode),
-        bold_str("Last seen", mode),
-    ]);
-    for e in events {
+    let rows = events.iter().map(|e| {
         // For a per-IP event the subject is the IP; for a MAC sweep it is the set
         // of claimed IPs (the MAC is the actor, shown in its own column).
         // For a hygiene event it is the protocol (plus severity).
@@ -572,7 +530,7 @@ pub fn format_nd_events(events: &[AnomalyEvent], mode: ColorMode) -> String {
         } else {
             state
         };
-        builder.push_record([
+        [
             e.id.clone(),
             nd_kind_label(&e.kind).to_string(),
             subject,
@@ -581,11 +539,9 @@ pub fn format_nd_events(events: &[AnomalyEvent], mode: ColorMode) -> String {
             e.flap_count.to_string(),
             state,
             e.last_seen.clone(),
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, mode);
-    format!("{table}\n")
+        ]
+    });
+    table(&["ID", "Kind", "Subject", "MAC", "ASN", "Flaps", "State", "Last seen"], rows, mode)
 }
 
 /// Render full detail for one ND-anomaly event, with evidence metadata inline
@@ -673,24 +629,10 @@ pub fn format_nd_evidence(metas: &[EvidenceMeta], mode: ColorMode) -> String {
     let mut metas: Vec<&EvidenceMeta> = metas.iter().collect();
     metas.sort_by(|a, b| b.created_at.cmp(&a.created_at));
 
-    let mut builder = Builder::default();
-    builder.push_record([
-        bold_str("Evidence ID", mode),
-        bold_str("Frames", mode),
-        bold_str("Size", mode),
-        bold_str("Captured at", mode),
-    ]);
-    for m in &metas {
-        builder.push_record([
-            m.evidence_id.clone(),
-            m.frame_count.to_string(),
-            human_bytes(m.size_bytes),
-            m.created_at.clone(),
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, mode);
-    format!("{table}\n")
+    let rows = metas.iter().map(|m| {
+        [m.evidence_id.clone(), m.frame_count.to_string(), human_bytes(m.size_bytes), m.created_at.clone()]
+    });
+    table(&["Evidence ID", "Frames", "Size", "Captured at"], rows, mode)
 }
 
 /// Render a device header with Unicode box drawing.
@@ -770,13 +712,11 @@ fn render_interfaces_status(entries: &[InterfaceStatus], color: ColorMode) -> St
     // Only show Port-Channel column if any entry has one
     let show_pc_col = entries.iter().any(|e| e.port_channel.is_some());
 
-    let mut builder = Builder::default();
-    let mut header = vec![bold_str("Interface", color), bold_str("Description", color), bold_str("Status", color), bold_str("Speed", color), bold_str("Type", color)];
+    let mut headers = vec!["Interface", "Description", "Status", "Speed", "Type"];
     if show_pc_col {
-        header.push(bold_str("Port-Channel", color));
+        headers.push("Port-Channel");
     }
-    builder.push_record(header);
-    for e in entries {
+    let rows = entries.iter().map(|e| {
         let mut row = vec![
             e.name.clone(),
             e.description.clone(),
@@ -787,11 +727,9 @@ fn render_interfaces_status(entries: &[InterfaceStatus], color: ColorMode) -> St
         if show_pc_col {
             row.push(e.port_channel.clone().unwrap_or_default());
         }
-        builder.push_record(row);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, color);
-    format!("{table}\n")
+        row
+    });
+    table(&headers, rows, color)
 }
 
 // ── Interface Detail ────────────────────────────────────────────────
@@ -832,25 +770,15 @@ fn render_mac_table(entries: &[MacEntry], color: ColorMode) -> String {
         return "No MAC entries found.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([bold_str("VLAN", color), bold_str("MAC Address", color), bold_str("Type", color), bold_str("Interface", color), bold_str("Participant", color)]);
-    for e in entries {
+    let rows = entries.iter().map(|e| {
         let participant = match (e.participant_asn, e.participant_name.as_deref()) {
             (Some(asn), Some(name)) => format!("AS{asn} {name}"),
             (Some(asn), None) => format!("AS{asn}"),
             _ => String::new(),
         };
-        builder.push_record([
-            e.vlan.clone(),
-            e.mac_address.clone(),
-            e.entry_type.clone(),
-            e.interface.clone(),
-            participant,
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, color);
-    format!("{table}\n")
+        [e.vlan.clone(), e.mac_address.clone(), e.entry_type.clone(), e.interface.clone(), participant]
+    });
+    table(&["VLAN", "MAC Address", "Type", "Interface", "Participant"], rows, color)
 }
 
 // ── LLDP Neighbors ──────────────────────────────────────────────────
@@ -860,19 +788,10 @@ fn render_lldp_neighbors(entries: &[LldpNeighbor], color: ColorMode) -> String {
         return "No LLDP neighbors found.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([bold_str("Local Interface", color), bold_str("Neighbor Device", color), bold_str("Neighbor Port", color), bold_str("TTL", color)]);
-    for e in entries {
-        builder.push_record([
-            e.local_interface.clone(),
-            e.neighbor_device.clone(),
-            e.neighbor_port.clone(),
-            e.ttl.clone(),
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, color);
-    format!("{table}\n")
+    let rows = entries
+        .iter()
+        .map(|e| [e.local_interface.clone(), e.neighbor_device.clone(), e.neighbor_port.clone(), e.ttl.clone()]);
+    table(&["Local Interface", "Neighbor Device", "Neighbor Port", "TTL"], rows, color)
 }
 
 // ── Optics (summary view) ───────────────────────────────────────────
@@ -882,9 +801,7 @@ fn render_optics(entries: &[InterfaceOptics], color: ColorMode) -> String {
         return "No optics data found.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([bold_str("Interface", color), bold_str("Description", color), bold_str("Status", color), bold_str("Media", color), bold_str("Temp", color), bold_str("Voltage", color), bold_str("TxPower", color), bold_str("RxPower", color), bold_str("TxBias", color)]);
-
+    let mut rows: Vec<[String; 9]> = Vec::new();
     for e in entries {
         if !e.dom_supported {
             let note = if e.media_type.is_empty() {
@@ -892,7 +809,7 @@ fn render_optics(entries: &[InterfaceOptics], color: ColorMode) -> String {
             } else {
                 e.media_type.clone()
             };
-            builder.push_record([
+            rows.push([
                 e.name.clone(),
                 e.description.clone(),
                 color_status(&e.link_status, color),
@@ -907,7 +824,7 @@ fn render_optics(entries: &[InterfaceOptics], color: ColorMode) -> String {
 
         if e.lanes.len() <= 1 {
             let lane = e.lanes.first();
-            builder.push_record([
+            rows.push([
                 e.name.clone(),
                 e.description.clone(),
                 color_status(&e.link_status, color),
@@ -920,7 +837,7 @@ fn render_optics(entries: &[InterfaceOptics], color: ColorMode) -> String {
             ]);
         } else {
             // Multi-lane: header row
-            builder.push_record([
+            rows.push([
                 e.name.clone(),
                 e.description.clone(),
                 color_status(&e.link_status, color),
@@ -931,7 +848,7 @@ fn render_optics(entries: &[InterfaceOptics], color: ColorMode) -> String {
             ]);
             // Per-lane rows
             for lane in &e.lanes {
-                builder.push_record([
+                rows.push([
                     format!("  Lane {}", lane.lane),
                     String::new(), String::new(), String::new(), String::new(), String::new(),
                     fmt_dbm(lane.tx_power_dbm),
@@ -941,9 +858,8 @@ fn render_optics(entries: &[InterfaceOptics], color: ColorMode) -> String {
             }
         }
     }
-    let mut table = builder.build();
-    apply_style(&mut table, color);
-    format!("{table}\n")
+    let headers = ["Interface", "Description", "Status", "Media", "Temp", "Voltage", "TxPower", "RxPower", "TxBias"];
+    table(&headers, rows, color)
 }
 
 // ── Optics Detail ───────────────────────────────────────────────────
@@ -991,27 +907,11 @@ fn render_optics_inventory(entries: &[OpticsInventoryEntry], color: ColorMode) -
         return "No optics inventory data found.\n".to_string();
     }
 
-    let mut builder = Builder::default();
-    builder.push_record([
-        bold_str("Interface", color),
-        bold_str("Media", color),
-        bold_str("Vendor", color),
-        bold_str("Model", color),
-        bold_str("Serial", color),
-    ]);
-
-    for e in entries {
-        builder.push_record([
-            e.name.clone(),
-            e.media_type.clone(),
-            e.vendor.clone().unwrap_or_else(|| "-".to_string()),
-            e.model.clone().unwrap_or_else(|| "-".to_string()),
-            e.serial_number.clone().unwrap_or_else(|| "-".to_string()),
-        ]);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, color);
-    format!("{table}\n")
+    let or_dash = |v: &Option<String>| v.clone().unwrap_or_else(|| "-".to_string());
+    let rows = entries.iter().map(|e| {
+        [e.name.clone(), e.media_type.clone(), or_dash(&e.vendor), or_dash(&e.model), or_dash(&e.serial_number)]
+    });
+    table(&["Interface", "Media", "Vendor", "Model", "Serial"], rows, color)
 }
 
 // ── ARP / IPv6 Neighbors ────────────────────────────────────────────
@@ -1024,20 +924,13 @@ fn render_arp(entries: &[ArpEntry], color: ColorMode) -> String {
     // Only show VRF column if any entry has a VRF
     let show_vrf = entries.iter().any(|e| e.vrf.is_some());
 
-    let mut builder = Builder::default();
-    let mut header = vec![
-        bold_str("IP Address", color),
-        bold_str("MAC Address", color),
-        bold_str("Interface", color),
-    ];
+    let mut headers = vec!["IP Address", "MAC Address", "Interface"];
     if show_vrf {
-        header.push(bold_str("VRF", color));
+        headers.push("VRF");
     }
-    header.push(bold_str("Type", color));
-    header.push(bold_str("Age(s)", color));
-    builder.push_record(header);
+    headers.extend(["Type", "Age(s)"]);
 
-    for e in entries {
+    let rows = entries.iter().map(|e| {
         let age = e.age_secs.map(|a| a.to_string()).unwrap_or_else(|| "-".to_string());
         let mut row = vec![
             e.ip_address.clone(),
@@ -1049,11 +942,9 @@ fn render_arp(entries: &[ArpEntry], color: ColorMode) -> String {
         }
         row.push(e.entry_type.clone());
         row.push(age);
-        builder.push_record(row);
-    }
-    let mut table = builder.build();
-    apply_style(&mut table, color);
-    format!("{table}\n")
+        row
+    });
+    table(&headers, rows, color)
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
