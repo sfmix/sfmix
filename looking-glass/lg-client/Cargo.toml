@@ -7,7 +7,7 @@ description = "RPC client for the looking glass backend"
 
 [dependencies]
 lg-types = { path = "../lg-types" }
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
 tokio = { workspace = true, features = ["sync", "time"] }
 serde.workspace = true
 serde_json.workspace = true

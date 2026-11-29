@@ -22,7 +22,7 @@
 //! on a pager prompt.
 
 use ansi_to_tui::IntoText;
-use looking_glass::frontend::common::SessionWriter;
+use crate::session::SessionWriter;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::{cursor, queue, terminal as ct};
 use ratatui::layout::Rect;

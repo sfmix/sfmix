@@ -1,5 +1,5 @@
-// Library target exposing modules for use by lg-server, lg-cli, lg-http.
-// During the transition, the binary (main.rs) still works as before.
+// Shared core for lg-server (device access, NetBox/state, policy) plus the
+// parsing/formatting that the lg-cli and lg-http frontends reuse.
 
 pub mod command;
 pub mod grammar;
@@ -20,6 +20,7 @@ pub mod discovered;
 pub mod anomaly;
 pub mod metrics;
 pub mod service;
+pub mod startup;
+pub mod visibility;
 
 pub mod backend;
-pub mod frontend;

@@ -7,16 +7,7 @@ use tracing::info;
 use lg_client::client::RpcClient;
 use looking_glass::oidc::OidcClient;
 
-/// How long a frontend waits for lg-server's RPC listener at startup before
-/// giving up and letting systemd restart it.
-///
-/// lg-server binds RPC in about ten seconds now that the device-cache warm runs
-/// in the background rather than gating the bind, so this is pure headroom for a
-/// slow NetBox fetch on the startup path. It was 30s, which was under the ~3.5min
-/// warm and meant every restart churned the frontends through several failed
-/// starts before lg-server was reachable.
-const RPC_READY_TIMEOUT_SECS: u64 = 120;
-
+mod auth;
 mod mcp;
 mod rest;
 
@@ -75,124 +66,26 @@ async fn main() -> Result<()> {
     let _ = jsonwebtoken::crypto::aws_lc::DEFAULT_PROVIDER.install_default();
 
     let cli = Cli::parse();
-
     info!("Loading configuration from {}", cli.config.display());
-    let contents = std::fs::read_to_string(&cli.config)?;
-    let config: HttpConfig = serde_yaml::from_str(&contents)?;
+    let config: HttpConfig = serde_yaml::from_str(&std::fs::read_to_string(&cli.config)?)?;
 
-    // Connect to lg-server RPC backend
-    info!("Connecting to RPC backend at {}", config.rpc_url);
-    let rpc_secret = std::env::var(&config.rpc_secret_env).unwrap_or_else(|_| {
-        tracing::warn!("RPC secret env var '{}' not set", config.rpc_secret_env);
-        String::new()
-    });
-    let rpc = RpcClient::new(&config.rpc_url, &rpc_secret);
-    let svc_info = rpc.wait_for_ready(RPC_READY_TIMEOUT_SECS).await?;
-    info!(
-        "Connected to {} ({} devices)",
-        svc_info.name, svc_info.device_count
-    );
-
-    // Build OIDC client if configured
-    let oidc_client = config.auth.as_ref().and_then(|auth| {
-        match OidcClient::new(&auth.oidc) {
-            Ok(c) => {
-                info!("OIDC client configured for {}", auth.oidc.issuer);
-                Some(c)
-            }
-            Err(e) => {
-                tracing::warn!("Failed to create OIDC client: {e}");
-                None
-            }
-        }
-    });
-
-    let group_prefix = config
-        .auth
-        .as_ref()
-        .map(|a| a.oidc.group_prefix.clone())
-        .unwrap_or_else(|| "as".to_string());
-
-    let resource_url = config
-        .auth
-        .as_ref()
-        .and_then(|a| a.oidc.resource_url.clone());
-
-    let authorization_endpoint = config
-        .auth
-        .as_ref()
-        .and_then(|a| a.oidc.authorization_endpoint.clone());
-
-    let token_endpoint = config
-        .auth
-        .as_ref()
-        .and_then(|a| a.oidc.token_endpoint.clone());
-
-    let jwks_uri = config
-        .auth
-        .as_ref()
-        .and_then(|a| a.oidc.jwks_uri.clone());
-
-    let mcp_client_id = config
-        .auth
-        .as_ref()
-        .and_then(|a| a.oidc.mcp_client_id.clone());
-
+    let (rpc, _) = RpcClient::connect(&config.rpc_url, &config.rpc_secret_env).await?;
     let state = rest::HttpState {
         rpc,
-        oidc_client,
-        group_prefix,
-        resource_url,
-        authorization_endpoint,
-        token_endpoint,
-        jwks_uri,
-        mcp_client_id,
+        oidc_client: OidcClient::from_auth(config.auth.as_ref()),
+        oidc: config.auth.map(|a| a.oidc),
     };
 
-    // MCP router with its own auth middleware
     let ct = tokio_util::sync::CancellationToken::new();
-    let mcp_rpc = state.rpc.clone();
-    let mcp_oidc = state.oidc_client.clone();
-    let mcp_group_prefix = state.group_prefix.clone();
-
-    let mcp_resource_metadata_url = config
-        .auth
-        .as_ref()
-        .and_then(|a| a.oidc.resource_url.as_ref())
-        .map(|base| format!("{}/.well-known/oauth-protected-resource", base.trim_end_matches('/')));
-
-    // Host headers the MCP transport accepts: loopback plus the public name
-    // from the OAuth resource URL (the name clients connect to).
-    let mut mcp_allowed_hosts: Vec<String> = vec!["localhost".into(), "127.0.0.1".into(), "::1".into()];
-    if let Some(host) = state
-        .resource_url
-        .as_deref()
-        .and_then(|u| u.parse::<axum::http::Uri>().ok())
-        .and_then(|u| u.host().map(str::to_owned))
-    {
-        mcp_allowed_hosts.push(host);
-    }
-
-    let mcp_router = mcp::router(mcp_rpc, ct.clone(), config.network_slug.clone(), mcp_allowed_hosts).layer(
-        axum::middleware::from_fn(move |req, next| {
-            let gp = mcp_group_prefix.clone();
-            let oc = mcp_oidc.clone();
-            let rm = mcp_resource_metadata_url.clone();
-            mcp::auth_middleware(req, next, gp, oc, rm)
-        }),
-    );
-
-    let app = rest::router(state).merge(mcp_router);
+    let app = rest::router(state.clone()).merge(mcp::router(state, ct, config.network_slug));
 
     let listener = tokio::net::TcpListener::bind(&config.bind).await?;
     info!("HTTP server listening on {}", config.bind);
-
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             tokio::signal::ctrl_c().await.ok();
             info!("Shutting down HTTP server");
         })
         .await?;
-
     Ok(())
 }

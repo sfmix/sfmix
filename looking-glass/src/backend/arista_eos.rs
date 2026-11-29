@@ -2,15 +2,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Result;
-use async_trait::async_trait;
 use serde::Deserialize;
 
-use crate::command::{Command, CommandResult, Resource, Verb};
-use crate::config::{DeviceConfig, Platform};
+use crate::command::{Command, Resource, Verb};
+use crate::config::DeviceConfig;
 use crate::structured::*;
 
-use super::driver::DeviceDriver;
-use super::ssh::{ssh_exec_direct, ssh_exec_stream, ConnectionPool};
+use super::ssh::{ssh_exec_direct, ConnectionPool};
 
 /// Arista EOS device driver.
 ///
@@ -510,13 +508,9 @@ impl AristaEosDriver {
 
 }
 
-#[async_trait]
-impl DeviceDriver for AristaEosDriver {
-    fn platform(&self) -> Platform {
-        Platform::AristaEos
-    }
-
-    async fn execute(&self, command: &Command) -> Result<CommandResult> {
+impl AristaEosDriver {
+    /// Run a command and parse its output.
+    pub async fn execute(&self, command: &Command) -> Result<CommandOutput> {
         let output = match (&command.verb, &command.resource) {
             (Verb::Show, Resource::InterfacesStatus) => {
                 let raw: EosInterfaceStatuses =
@@ -576,37 +570,11 @@ impl DeviceDriver for AristaEosDriver {
                 let optics = self.fetch_optics(Some(target)).await?;
                 CommandOutput::OpticsDetail(optics)
             }
-            (Verb::Ping, Resource::NetworkReachability) | (Verb::Traceroute, Resource::NetworkReachability) => {
-                let target = command
-                    .target
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("destination required"))?;
-                let cli_command = match command.verb {
-                    Verb::Ping => format!("ping {target}"),
-                    Verb::Traceroute => format!("traceroute {target}"),
-                    _ => unreachable!(),
-                };
-                let rx = ssh_exec_stream(&self.pool, &self.config, &cli_command).await?;
-                CommandOutput::Stream(rx)
-            }
             _ => anyhow::bail!("unsupported command for Arista EOS"),
         };
 
-        Ok(CommandResult {
-            device: self.config.name.clone(),
-            output,
-            success: true,
-        })
+        Ok(output)
     }
-
-    async fn is_alive(&self) -> bool {
-        false
-    }
-
-    async fn close(&self) -> Result<()> {
-        Ok(())
-    }
-
 }
 
 // ── EOS JSON deserialization types (private) ─────────────────────────

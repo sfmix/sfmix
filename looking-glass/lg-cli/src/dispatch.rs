@@ -1,75 +1,137 @@
-//! RPC-based command dispatch for the CLI frontends.
-//!
-//! This replaces `looking_glass::frontend::common::dispatch_command` with a
-//! version that routes commands through the lg-server RPC endpoint instead of
-//! calling `LookingGlass::execute()` directly.
+//! Command dispatch for the telnet/SSH frontends: session-local commands are
+//! answered here, everything else goes to lg-server over RPC.
 
 use anyhow::Result;
 
 use lg_client::client::{ExecuteEvent, RpcClient};
 use lg_types::rpc::ServiceInfo;
 use looking_glass::command::{ParseError, Resource};
-use looking_glass::format::ColorMode;
-use looking_glass::frontend::common::{CommandAction, SessionWriter, HELP_TEXT, is_quit};
-use looking_glass::grammar::parse_command;
+use looking_glass::format::{self, ColorMode};
+use looking_glass::grammar::{parse_builtin, parse_command};
 use looking_glass::identity::Identity;
-use looking_glass::structured::CommandOutput;
+use looking_glass::ratelimit::ConnectionTracker;
 
-/// How long a frontend waits for lg-server's RPC listener at startup before
-/// giving up and letting systemd restart it.
-///
-/// lg-server binds RPC in about ten seconds now that the device-cache warm runs
-/// in the background rather than gating the bind, so this is pure headroom for a
-/// slow NetBox fetch on the startup path. It was 30s, which was under the ~3.5min
-/// warm and meant every restart churned the frontends through several failed
-/// starts before lg-server was reachable.
-const RPC_READY_TIMEOUT_SECS: u64 = 120;
+use crate::pager::{PagedWriter, Pager};
+use crate::session::SessionWriter;
 
-/// Cached service metadata fetched from lg-server at startup.
+pub const HELP_TEXT: &str = "\
+Available commands:
+  show interfaces status          Interface summary (name, status, speed)
+  show interfaces <asn>           Filter interfaces by participant ASN
+  show optics                     Transceiver DOM levels (all ports)
+  show optics <asn>               Filter optics by participant ASN
+  show optics inventory           Transceiver inventory (vendor/model/serial) [admin]
+  show mac address-table          MAC address table
+  show mac vlan <id>              Filter MAC table by VLAN ID
+  show arp                         ARP table (IPv4 neighbor-to-MAC mapping)
+  show ipv6 neighbors              IPv6 neighbor table (NDP)
+  show lldp neighbors              LLDP neighbor table
+  show participants                IXP participant list
+  show participants <asn>         Detail for a specific participant
+  show netbox                      NetBox cache status
+  ping <destination>               Ping from the looking glass host
+  traceroute <destination>         Traceroute from the looking glass host
+  login                            Authenticate via OIDC (opens browser)
+  whoami                           Show current identity and permissions
+  logout                           Drop authentication (return to public tier)
+  terminal length <n|0|auto>       Pager page length (0 = no paging; auto = window size)
+  help                             Show this help
+  quit / exit                      Disconnect
+
+Device targeting:
+  @<device> anywhere in command   Target a specific device (e.g. show int @switch01)
+                                  Without @device, commands run on all devices
+                                  (ping/traceroute run once, from the looking glass host)
+";
+
+/// Service metadata fetched from lg-server at startup, plus the RPC client.
 pub struct ServiceContext {
     pub info: ServiceInfo,
     pub rpc: RpcClient,
     /// Telnet/SSH connection limits + idle timeout (shared across listeners).
-    pub connections: looking_glass::ratelimit::ConnectionTracker,
+    pub connections: ConnectionTracker,
 }
 
 impl ServiceContext {
-    pub async fn connect(
-        rpc_url: &str,
-        rpc_secret: &str,
-        connections: looking_glass::ratelimit::ConnectionTracker,
-    ) -> Result<Self> {
-        let rpc = RpcClient::new(rpc_url, rpc_secret);
-        let info = rpc.wait_for_ready(RPC_READY_TIMEOUT_SECS).await?;
+    pub async fn connect(rpc_url: &str, secret_env: &str, connections: ConnectionTracker) -> Result<Self> {
+        let (rpc, info) = RpcClient::connect(rpc_url, secret_env).await?;
         Ok(Self { info, rpc, connections })
     }
 
     /// User-idle timeout for interactive sessions (None = disabled).
     pub fn idle_timeout(&self) -> Option<std::time::Duration> {
-        looking_glass::frontend::common::idle_timeout_from_secs(
-            self.connections.idle_timeout.as_secs(),
-        )
+        let idle = self.connections.idle_timeout;
+        (!idle.is_zero()).then_some(idle)
     }
 }
 
-/// RPC-based command dispatch.
+/// What the frontend should do after a command line.
+pub enum CommandAction {
+    /// Command handled, show prompt and continue.
+    Continue,
+    /// User requested quit/exit.
+    Quit,
+    /// User requested login — frontend handles this its own way.
+    Login,
+    /// User requested logout — frontend resets identity to anonymous.
+    Logout,
+}
+
+/// Check if `line` is a quit/exit command (with IOS-style abbreviation).
+pub fn is_quit(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    ("quit".starts_with(&lower) && !lower.is_empty())
+        || ("exit".starts_with(&lower) && lower.starts_with("ex"))
+}
+
+/// Per-session state a command line runs against.
+pub struct Caller<'a> {
+    pub identity: &'a Identity,
+    pub rate_key: &'a str,
+    pub color: ColorMode,
+}
+
+/// Run one command line with its output going through `pager`.
 ///
-/// Same interface as `looking_glass::frontend::common::dispatch_command` but
-/// sends commands to lg-server via RPC instead of calling execute() in-process.
-pub async fn dispatch_command<W: SessionWriter>(
+/// `terminal length` is handled here since it configures the pager itself.
+/// `interactive` is false for SSH exec requests, whose output is never paged.
+pub async fn run_paged<W: SessionWriter>(
     line: &str,
     ctx: &ServiceContext,
-    identity: &Identity,
-    rate_key: &str,
-    color: ColorMode,
+    caller: Caller<'_>,
+    pager: &mut Pager,
+    interactive: bool,
+    writer: &mut W,
+) -> Result<CommandAction> {
+    if let Some(builtin) = parse_builtin(line) {
+        if builtin.name == "terminal_length" {
+            let msg = pager.set_length(builtin.arg.as_deref());
+            writer.write_bytes(msg.as_bytes()).await?;
+            return Ok(CommandAction::Continue);
+        }
+    }
+
+    pager.begin(interactive);
+    let result = {
+        let mut paged = PagedWriter { pager: &mut *pager, inner: &mut *writer };
+        dispatch_command(line, ctx, caller, &mut paged).await
+    };
+    let tail = pager.finish();
+    writer.write_bytes(&tail).await?;
+    result
+}
+
+/// Parse a command line and write its output.
+async fn dispatch_command<W: SessionWriter>(
+    line: &str,
+    ctx: &ServiceContext,
+    Caller { identity, rate_key, color }: Caller<'_>,
     writer: &mut W,
 ) -> Result<CommandAction> {
     let line = line.trim();
-
     if line.is_empty() {
         return Ok(CommandAction::Continue);
     }
-
     if is_quit(line) {
         writer.write_bytes(b"Goodbye.\n").await?;
         return Ok(CommandAction::Quit);
@@ -77,76 +139,53 @@ pub async fn dispatch_command<W: SessionWriter>(
 
     let command = match parse_command(line) {
         Ok(cmd) => cmd,
-        Err(ParseError::Empty) => {
-            return Ok(CommandAction::Continue);
-        }
+        Err(ParseError::Empty) => return Ok(CommandAction::Continue),
         Err(e) => {
-            let msg = format!("{e}\n");
-            writer.write_bytes(msg.as_bytes()).await?;
+            writer.write_bytes(format!("{e}\n").as_bytes()).await?;
             return Ok(CommandAction::Continue);
         }
     };
 
-    // Login — delegate to frontend
-    if command.resource == Resource::Login {
-        return Ok(CommandAction::Login);
-    }
-
-    // Logout — delegate to frontend
-    if command.resource == Resource::Logout {
-        return Ok(CommandAction::Logout);
-    }
-
-    // Whoami — show current identity (local, no RPC needed)
-    if command.resource == Resource::Whoami {
-        if identity.authenticated {
-            let banner = looking_glass::format::format_auth_banner(
-                identity,
-                None,
-                &ctx.info.admin_group,
-            );
-            writer.write_bytes(banner.as_bytes()).await?;
-        } else {
-            writer
-                .write_bytes(b"Not authenticated. Use 'login' to authenticate.\n")
-                .await?;
+    match command.resource {
+        Resource::Login => return Ok(CommandAction::Login),
+        Resource::Logout => return Ok(CommandAction::Logout),
+        Resource::Whoami => {
+            if identity.authenticated {
+                let banner = format::format_auth_banner(identity, None, &ctx.info.admin_group);
+                writer.write_bytes(banner.as_bytes()).await?;
+            } else {
+                writer.write_bytes(b"Not authenticated. Use 'login' to authenticate.\n").await?;
+            }
+            return Ok(CommandAction::Continue);
         }
-        return Ok(CommandAction::Continue);
+        Resource::Help => {
+            writer.write_bytes(HELP_TEXT.as_bytes()).await?;
+            return Ok(CommandAction::Continue);
+        }
+        _ => {}
     }
 
-    // Help
-    if command.resource == Resource::Help {
-        writer.write_bytes(HELP_TEXT.as_bytes()).await?;
-        return Ok(CommandAction::Continue);
-    }
-
-    // Everything else goes through RPC
     let multi_device =
         command.device.is_none() && !command.runs_on_lg_host() && ctx.info.device_count > 1;
     let has_filter = command.filter_asn.is_some() || command.filter_vlan.is_some();
 
-    let mut rx = ctx
-        .rpc
-        .execute(command, identity.clone(), rate_key.to_string())
-        .await?;
+    let mut rx = ctx.rpc.execute(command, identity.clone(), rate_key.to_string()).await?;
 
-    // Track which device is currently streaming (for headers)
+    // Device whose stream lines are currently printing (for headers).
     let mut current_stream_device: Option<String> = None;
 
     while let Some(event) = rx.recv().await {
         match event {
             ExecuteEvent::Result(r) => {
-                let output = CommandOutput::from_rpc(r.output);
+                let output = r.output;
                 if has_filter && output.is_empty() {
                     continue;
                 }
                 if multi_device {
-                    let header =
-                        looking_glass::format::format_device_header(&r.device, color);
-                    writer.write_bytes(header.as_bytes()).await?;
+                    writer.write_bytes(format::format_device_header(&r.device, color).as_bytes()).await?;
                 }
-                let text = looking_glass::format::render(&output, color);
-                if text.is_empty() || text.trim().is_empty() {
+                let text = format::render(&output, color);
+                if text.trim().is_empty() {
                     writer.write_bytes(b"  [No data]\n").await?;
                 } else {
                     writer.write_bytes(text.as_bytes()).await?;
@@ -156,21 +195,14 @@ pub async fn dispatch_command<W: SessionWriter>(
                 }
             }
             ExecuteEvent::StreamLine(sl) => {
-                // Print device header on first stream line for this device
-                if multi_device
-                    && current_stream_device.as_deref() != Some(&sl.device)
-                {
-                    let header =
-                        looking_glass::format::format_device_header(&sl.device, color);
-                    writer.write_bytes(header.as_bytes()).await?;
+                if multi_device && current_stream_device.as_deref() != Some(&sl.device) {
+                    writer.write_bytes(format::format_device_header(&sl.device, color).as_bytes()).await?;
                     current_stream_device = Some(sl.device.clone());
                 }
                 writer.write_bytes(sl.line.as_bytes()).await?;
                 writer.write_bytes(b"\n").await?;
             }
-            ExecuteEvent::StreamEnd(_) => {
-                current_stream_device = None;
-            }
+            ExecuteEvent::StreamEnd(_) => current_stream_device = None,
             ExecuteEvent::Error(e) => {
                 let msg = match e.code.as_str() {
                     "policy_denied" => format!("Denied: {}\n", e.message),
@@ -183,4 +215,19 @@ pub async fn dispatch_command<W: SessionWriter>(
     }
 
     Ok(CommandAction::Continue)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quit_abbreviations() {
+        for yes in ["q", "qu", "quit", "QUIT", "ex", "exi", "exit"] {
+            assert!(is_quit(yes), "{yes}");
+        }
+        for no in ["", "e", "quits", "exits", "show"] {
+            assert!(!is_quit(no), "{no}");
+        }
+    }
 }

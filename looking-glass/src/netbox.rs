@@ -6,7 +6,7 @@ use std::time::Instant;
 use tracing::info;
 
 /// Tracks the status of the NetBox cache for diagnostic display.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct NetboxStatus {
     /// Whether NetBox is configured as the participant source.
     pub configured: bool,
@@ -30,20 +30,6 @@ pub struct NetboxStatus {
 }
 
 impl NetboxStatus {
-    pub fn unconfigured() -> Self {
-        Self {
-            configured: false,
-            participant_count: 0,
-            peering_port_count: 0,
-            core_port_count: 0,
-            port_map_size: 0,
-            last_success: None,
-            last_error: None,
-            refresh_interval_secs: 0,
-            url: None,
-        }
-    }
-
     /// Seconds since the last successful fetch.
     pub fn age_secs(&self) -> Option<u64> {
         self.last_success.map(|t| t.elapsed().as_secs())

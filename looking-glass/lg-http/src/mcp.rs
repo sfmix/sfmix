@@ -21,42 +21,29 @@ use rmcp::{
 };
 use serde_json::json;
 
-use lg_client::client::{ExecuteEvent, RpcClient};
-use looking_glass::command::{AddressFamily, Command, Resource, Verb};
 use looking_glass::identity::Identity;
-use looking_glass::oidc::OidcClient;
-use looking_glass::frontend::auth;
-use looking_glass::metrics::{parse_duration, parse_time, render::render as render_metrics, MAX_POINTS};
+
+use lg_client::client::{ExecuteEvent, RpcClient};
 use lg_types::metrics::{Family, MetricsQuery, MetricsRequest, PeerDirection, Window};
+use looking_glass::command::{Command, Resource, Verb};
+use looking_glass::metrics::{parse_duration, parse_time, render::render as render_metrics, MAX_POINTS};
+
+use crate::auth::{self, Caller};
+use crate::rest::HttpState;
 
 tokio::task_local! {
-    static CURRENT_IDENTITY: Identity;
-    static CURRENT_RATE_KEY: String;
+    static CURRENT_CALLER: Caller;
 }
 
 /// Authentication middleware for MCP requests.
 /// Returns 401 with WWW-Authenticate header if no valid Bearer token is present,
 /// triggering OAuth discovery flow in MCP clients (RFC 9728).
-pub async fn auth_middleware(
-    request: Request,
-    next: Next,
-    group_prefix: String,
-    oidc_client: Option<OidcClient>,
-    resource_metadata_url: Option<String>,
-) -> Response {
-    let (identity, rate_key) = auth::resolve_identity(
-        request.headers(),
-        &oidc_client,
-        &group_prefix,
-        "MCP",
-    )
-    .await;
+async fn auth_middleware(state: HttpState, request: Request, next: Next) -> Response {
+    let caller = auth::resolve_caller(request.headers(), &state.oidc_client, &state.group_prefix(), "MCP").await;
 
-    if !identity.authenticated {
-        let mut response = axum::http::Response::builder()
-            .status(axum::http::StatusCode::UNAUTHORIZED);
-
-        if let Some(ref url) = resource_metadata_url {
+    if !caller.identity.authenticated {
+        let mut response = axum::http::Response::builder().status(axum::http::StatusCode::UNAUTHORIZED);
+        if let Some(base) = state.resource_url() {
             // RFC 6750 §3: a presented-but-rejected token (typically expired)
             // gets error="invalid_token" so clients refresh rather than
             // starting a fresh login; scope= asks for offline_access so the
@@ -64,56 +51,56 @@ pub async fn auth_middleware(
             let had_token = request.headers().contains_key(axum::http::header::AUTHORIZATION);
             let error = if had_token { "error=\"invalid_token\", " } else { "" };
             let header_value = format!(
-                "Bearer {}scope=\"{}\", resource_metadata=\"{}\"",
-                error,
+                "Bearer {error}scope=\"{}\", resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
                 crate::rest::OAUTH_SCOPES.join(" "),
-                url,
+                base.trim_end_matches('/'),
             );
             response = response.header(axum::http::header::WWW_AUTHENTICATE, header_value);
         }
-
         return response.body(axum::body::Body::empty()).unwrap();
     }
 
-    CURRENT_IDENTITY.scope(identity, async {
-        CURRENT_RATE_KEY.scope(rate_key, next.run(request)).await
-    }).await
+    CURRENT_CALLER.scope(caller, next.run(request)).await
 }
 
 /// How long clients may treat list/read results as fresh (SEP-2549).
 const RESULT_TTL_MS: u64 = 60_000;
 
-/// Build the MCP axum router (mounted at `/mcp`).
+/// Build the MCP axum router (mounted at `/mcp`), behind its own auth.
 ///
-/// `allowed_hosts` feeds rmcp's DNS-rebinding guard, which only admits
-/// localhost by default and answers 403 to every other Host header. nginx
-/// passes the public name through, so the public hostname must be listed.
-pub fn router(
-    rpc: RpcClient,
-    ct: tokio_util::sync::CancellationToken,
-    network_slug: String,
-    allowed_hosts: Vec<String>,
-) -> axum::Router {
+/// rmcp's DNS-rebinding guard only admits localhost by default and answers
+/// 403 to every other Host header. nginx passes the public name through, so
+/// the host from the OAuth resource URL (the name clients connect to) is
+/// allowed too.
+pub fn router(state: HttpState, ct: tokio_util::sync::CancellationToken, network_slug: String) -> axum::Router {
+    let mut allowed_hosts: Vec<String> = vec!["localhost".into(), "127.0.0.1".into(), "::1".into()];
+    allowed_hosts.extend(
+        state
+            .resource_url()
+            .and_then(|u| u.parse::<axum::http::Uri>().ok())
+            .and_then(|u| u.host().map(str::to_owned)),
+    );
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_cancellation_token(ct)
         .with_allowed_hosts(allowed_hosts);
 
+    let rpc = state.rpc.clone();
     let service = StreamableHttpService::new(
         move || {
-            let identity = CURRENT_IDENTITY
-                .try_with(|id| id.clone())
-                .unwrap_or_else(|_| Identity::anonymous());
-            let rate_key = CURRENT_RATE_KEY
-                .try_with(|k| k.clone())
-                .unwrap_or_else(|_| "anonymous".to_string());
-            Ok(McpHandler::new(rpc.clone(), identity, rate_key, network_slug.clone()))
+            let caller = CURRENT_CALLER.try_with(Caller::clone).unwrap_or_else(|_| Caller {
+                identity: Identity::anonymous(),
+                rate_key: "anonymous".to_string(),
+            });
+            Ok(McpHandler::new(rpc.clone(), caller, network_slug.clone()))
         },
         LocalSessionManager::default().into(),
         config,
     );
 
-    axum::Router::new().nest_service("/mcp", service)
+    axum::Router::new()
+        .nest_service("/mcp", service)
+        .layer(axum::middleware::from_fn(move |req, next| auth_middleware(state.clone(), req, next)))
 }
 
 // --- Tool parameter types ---
@@ -304,19 +291,17 @@ fn families(f: Option<Vec<MetricFamily>>) -> Vec<Family> {
 #[derive(Clone)]
 struct McpHandler {
     rpc: RpcClient,
-    identity: Identity,
-    rate_key: String,
+    caller: Caller,
     network_slug: String,
     tool_router: ToolRouter<Self>,
 }
 
 #[tool_router]
 impl McpHandler {
-    fn new(rpc: RpcClient, identity: Identity, rate_key: String, network_slug: String) -> Self {
+    fn new(rpc: RpcClient, caller: Caller, network_slug: String) -> Self {
         Self {
             rpc,
-            identity,
-            rate_key,
+            caller,
             network_slug,
             tool_router: Self::tool_router(),
         }
@@ -326,14 +311,13 @@ impl McpHandler {
     /// (the same tables lg-cli prints over telnet), one block per device.
     /// Text tables are several times smaller than pretty-printed JSON, which
     /// matters: MCP clients cap tool results at a few tens of kilobytes.
-    async fn execute_command(&self, command: &Command, include_empty: bool) -> Result<String, McpError> {
+    async fn execute_command(&self, command: Command, include_empty: bool) -> Result<String, McpError> {
+        use lg_types::structured::CommandOutput;
         use looking_glass::format::{render, ColorMode};
-        use looking_glass::structured::CommandOutput as LocalOutput;
-        use lg_types::structured::CommandOutput as RpcOutput;
 
         let mut rx = self
             .rpc
-            .execute(command.clone(), self.identity.clone(), self.rate_key.clone())
+            .execute(command, self.caller.identity.clone(), self.caller.rate_key.clone())
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
@@ -351,14 +335,11 @@ impl McpHandler {
         while let Some(event) = rx.recv().await {
             match event {
                 ExecuteEvent::Result(r) => {
-                    let text = match r.output {
-                        RpcOutput::StreamLines(lines) => lines.join("\n") + "\n",
-                        RpcOutput::Optics(mut entries) if !include_empty => {
-                            entries.retain(|e| e.dom_supported && !e.lanes.is_empty());
-                            render(&LocalOutput::from_rpc(RpcOutput::Optics(entries)), ColorMode::Plain)
-                        }
-                        other => render(&LocalOutput::from_rpc(other), ColorMode::Plain),
-                    };
+                    let mut output = r.output;
+                    if let (CommandOutput::Optics(entries), false) = (&mut output, include_empty) {
+                        entries.retain(|e| e.dom_supported && !e.lanes.is_empty());
+                    }
+                    let text = render(&output, ColorMode::Plain);
                     block(&mut blocks, &r.device).push_str(&text);
                 }
                 ExecuteEvent::StreamLine(sl) => {
@@ -399,27 +380,9 @@ impl McpHandler {
         Ok(out)
     }
 
-    /// Shorthand: build a Show command, execute it, and wrap the output.
-    async fn run_show(
-        &self,
-        resource: Resource,
-        target: Option<String>,
-        af: AddressFamily,
-        device: Option<String>,
-        filter_asn: Option<u32>,
-        include_empty: bool,
-    ) -> Result<CallToolResult, McpError> {
-        let cmd = Command {
-            verb: Verb::Show,
-            resource,
-            target,
-            device,
-            address_family: af,
-            filter_asn,
-            filter_vlan: None,
-            filter_source: None,
-        };
-        let output = self.execute_command(&cmd, include_empty).await?;
+    /// Execute a command and wrap its text output as a tool result.
+    async fn run(&self, command: Command, include_empty: bool) -> Result<CallToolResult, McpError> {
+        let output = self.execute_command(command, include_empty).await?;
         Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
     }
 
@@ -427,8 +390,8 @@ impl McpHandler {
     async fn run_metrics(&self, query: MetricsQuery) -> Result<CallToolResult, McpError> {
         let req = MetricsRequest {
             query,
-            identity: self.identity.clone(),
-            rate_key: self.rate_key.clone(),
+            identity: self.caller.identity.clone(),
+            rate_key: self.caller.rate_key.clone(),
         };
         match self.rpc.metrics(&req).await {
             Ok(Ok(report)) => Ok(CallToolResult::success(vec![ContentBlock::text(render_metrics(&report))])),
@@ -475,7 +438,8 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<FleetParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.run_show(Resource::InterfacesStatus, None, AddressFamily::IPv4, params.device, params.asn, true).await
+        let cmd = Command { device: params.device, filter_asn: params.asn, ..Command::show(Resource::InterfacesStatus) };
+        self.run(cmd, true).await
     }
 
     #[tool(description = "Live counters and status for one interface (device + interface).")]
@@ -483,18 +447,7 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<InterfaceParams>,
     ) -> Result<CallToolResult, McpError> {
-        let cmd = Command {
-            verb: Verb::Show,
-            resource: Resource::InterfaceDetail,
-            target: Some(params.interface),
-            device: Some(params.device),
-            address_family: AddressFamily::IPv4,
-            filter_asn: None,
-            filter_vlan: None,
-            filter_source: None,
-        };
-        let output = self.execute_command(&cmd, true).await?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+        self.run(Command { target: Some(params.interface), device: Some(params.device), ..Command::show(Resource::InterfaceDetail) }, true).await
     }
 
     #[tool(description = "Transceiver optical levels (temperature, voltage, Tx/Rx power, bias) as one row per port. \
@@ -504,7 +457,8 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<OpticsParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.run_show(Resource::Optics, None, AddressFamily::IPv4, params.device, params.asn, params.include_empty.unwrap_or(false)).await
+        let cmd = Command { device: params.device, filter_asn: params.asn, ..Command::show(Resource::Optics) };
+        self.run(cmd, params.include_empty.unwrap_or(false)).await
     }
 
     #[tool(description = "Live transceiver DOM levels for one port (device + interface).")]
@@ -512,18 +466,7 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<InterfaceParams>,
     ) -> Result<CallToolResult, McpError> {
-        let cmd = Command {
-            verb: Verb::Show,
-            resource: Resource::OpticsDetail,
-            target: Some(params.interface),
-            device: Some(params.device),
-            address_family: AddressFamily::IPv4,
-            filter_asn: None,
-            filter_vlan: None,
-            filter_source: None,
-        };
-        let output = self.execute_command(&cmd, true).await?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+        self.run(Command { target: Some(params.interface), device: Some(params.device), ..Command::show(Resource::OpticsDetail) }, true).await
     }
 
     #[tool(description = "LLDP neighbour table (local port, neighbour device, neighbour port). Pass device to limit to one switch.")]
@@ -531,7 +474,7 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<DeviceParams>,
     ) -> Result<CallToolResult, McpError> {
-        self.run_show(Resource::LldpNeighbors, None, AddressFamily::IPv4, params.device, None, true).await
+        self.run(Command { device: params.device, ..Command::show(Resource::LldpNeighbors) }, true).await
     }
 
     #[tool(description = "IXP participants: ASN, name, type and port count.")]
@@ -541,7 +484,7 @@ impl McpHandler {
 
     #[tool(description = "IXP peering LANs: VLAN ID, name and IPv4/IPv6 prefixes.")]
     async fn show_peering_vlans(&self) -> Result<CallToolResult, McpError> {
-        self.run_show(Resource::PeeringVlans, None, AddressFamily::IPv4, None, None, true).await
+        self.run(Command::show(Resource::PeeringVlans), true).await
     }
 
     #[tool(description = "One participant by ASN: its ports (device + interface) and peering IPs. \
@@ -708,18 +651,7 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<DestinationParams>,
     ) -> Result<CallToolResult, McpError> {
-        let cmd = Command {
-            verb: Verb::Ping,
-            resource: Resource::NetworkReachability,
-            target: Some(params.destination),
-            device: None,
-            address_family: AddressFamily::IPv4,
-            filter_asn: None,
-            filter_vlan: None,
-            filter_source: None,
-        };
-        let output = self.execute_command(&cmd, true).await?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+        self.run(Command { target: Some(params.destination), ..Command::new(Verb::Ping, Resource::NetworkReachability) }, true).await
     }
 
     #[tool(description = "Traceroute to a destination from the looking glass vantage point.")]
@@ -727,18 +659,7 @@ impl McpHandler {
         &self,
         Parameters(params): Parameters<DestinationParams>,
     ) -> Result<CallToolResult, McpError> {
-        let cmd = Command {
-            verb: Verb::Traceroute,
-            resource: Resource::NetworkReachability,
-            target: Some(params.destination),
-            device: None,
-            address_family: AddressFamily::IPv4,
-            filter_asn: None,
-            filter_vlan: None,
-            filter_source: None,
-        };
-        let output = self.execute_command(&cmd, true).await?;
-        Ok(CallToolResult::success(vec![ContentBlock::text(output)]))
+        self.run(Command { target: Some(params.destination), ..Command::new(Verb::Traceroute, Resource::NetworkReachability) }, true).await
     }
 }
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::command::{Command, CommandResult};
+use crate::command::Command;
 use crate::identity::Identity;
 
 /// RPC request to execute a command.
@@ -18,16 +18,6 @@ pub struct DeviceResultEvent {
     pub device: String,
     pub success: bool,
     pub output: crate::structured::CommandOutput,
-}
-
-impl From<CommandResult> for DeviceResultEvent {
-    fn from(r: CommandResult) -> Self {
-        Self {
-            device: r.device,
-            success: r.success,
-            output: r.output,
-        }
-    }
 }
 
 /// A single streaming line emitted as an SSE `stream_line` event.
@@ -50,11 +40,6 @@ pub struct ErrorEvent {
     pub message: String,
 }
 
-/// Device info returned by GET /rpc/v1/devices.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct DeviceInfo {
-    pub name: String,
-}
 
 /// Service info returned by GET /rpc/v1/service-info.
 #[derive(Debug, Clone, Serialize, Deserialize)]

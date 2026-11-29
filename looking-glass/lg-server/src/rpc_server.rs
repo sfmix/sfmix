@@ -1,24 +1,24 @@
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use axum::{
-    Router,
-    extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Query, Request, State},
+    http::StatusCode,
+    middleware::{self, Next},
     response::{
         sse::{Event, Sse},
-        IntoResponse, Json,
+        IntoResponse, Json, Response,
     },
     routing::{get, post},
+    Router,
 };
+use futures::stream::{self, Stream, StreamExt};
 use tokio_stream::wrappers::ReceiverStream;
 
-use lg_types::rpc::{
-    DeviceInfo, DeviceResultEvent, ErrorEvent, ExecuteRequest,
-    ServiceInfo, StreamEndEvent, StreamLineEvent,
-};
+use lg_types::rpc::{DeviceResultEvent, ErrorEvent, ExecuteRequest, ServiceInfo, StreamEndEvent, StreamLineEvent};
 use looking_glass::participants::PortClass;
 use looking_glass::service::{self, LookingGlass};
-use looking_glass::structured::CommandOutput;
+use looking_glass::structured::DeviceOutput;
 
 /// Shared state for the RPC server.
 pub struct RpcState {
@@ -28,17 +28,25 @@ pub struct RpcState {
     pub metrics: Option<Arc<looking_glass::metrics::MetricsService>>,
 }
 
-/// Build the axum router for the RPC server.
+type St = State<Arc<RpcState>>;
+
+/// Build the axum router for the RPC server. Every route requires the
+/// `X-RPC-Secret` header.
 pub fn router(state: Arc<RpcState>) -> Router {
-    Router::new()
-        .route("/rpc/v1/execute", post(execute))
-        .route("/rpc/v1/metrics", post(metrics))
-        .route("/rpc/v1/devices", get(list_devices))
-        .route("/rpc/v1/service-info", get(service_info))
-        .route("/rpc/v1/participants", get(participants_list))
+    // The public NetBox exports must never serve the empty pre-fetch snapshot:
+    // a just-restarted lg-server would otherwise hand PeeringDB an IX-F export
+    // with no members, or the website an empty participants/locations page.
+    let netbox_exports = Router::new()
         .route("/rpc/v1/participants.json", get(ixf_member_export))
         .route("/rpc/v1/participants-table", get(participants_table))
         .route("/rpc/v1/sites", get(sites))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_netbox_loaded));
+
+    Router::new()
+        .route("/rpc/v1/execute", post(execute))
+        .route("/rpc/v1/metrics", post(metrics))
+        .route("/rpc/v1/service-info", get(service_info))
+        .route("/rpc/v1/participants", get(participants_list))
         .route("/rpc/v1/peering-vlans", get(peering_vlans))
         .route("/rpc/v1/participants/{asn}", get(participant_detail))
         .route("/rpc/v1/participant-ports", get(participant_ports))
@@ -50,14 +58,24 @@ pub fn router(state: Arc<RpcState>) -> Router {
         .route("/rpc/v1/netbox/status", get(netbox_status))
         .route("/rpc/v1/device-cache/status", get(device_cache_status))
         .route("/rpc/v1/peeringdb-cache", get(peeringdb_cache))
+        .merge(netbox_exports)
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_secret))
         .with_state(state)
 }
 
-/// Check X-RPC-Secret header. Returns Err(response) if invalid.
-fn check_secret(headers: &HeaderMap, expected: &str) -> Result<(), (StatusCode, &'static str)> {
-    match headers.get("X-RPC-Secret") {
-        Some(val) if val.as_bytes() == expected.as_bytes() => Ok(()),
-        _ => Err((StatusCode::UNAUTHORIZED, "invalid or missing X-RPC-Secret")),
+/// Reject requests without the right `X-RPC-Secret` header.
+async fn require_secret(State(state): St, request: Request, next: Next) -> Response {
+    match request.headers().get("X-RPC-Secret") {
+        Some(val) if val.as_bytes() == state.rpc_secret.as_bytes() => next.run(request).await,
+        _ => (StatusCode::UNAUTHORIZED, "invalid or missing X-RPC-Secret").into_response(),
+    }
+}
+
+async fn require_netbox_loaded(State(state): St, request: Request, next: Next) -> Response {
+    if state.lg.netbox_status.load().last_success.is_some() {
+        next.run(request).await
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "NetBox data not loaded yet").into_response()
     }
 }
 
@@ -68,14 +86,10 @@ fn check_secret(headers: &HeaderMap, expected: &str) -> Result<(), (StatusCode, 
 /// Errors are plain text: 403 denied, 400 bad request, 429 rate limited,
 /// 502 Prometheus failure, 503 not configured.
 async fn metrics(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
     Json(req): Json<lg_types::metrics::MetricsRequest>,
 ) -> impl IntoResponse {
     use looking_glass::metrics::MetricsError;
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let Some(svc) = state.metrics.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "metrics are not configured").into_response();
     };
@@ -99,23 +113,20 @@ async fn metrics(
     }
 }
 
-/// POST /rpc/v1/execute — execute a command, streaming results as SSE.
-async fn execute(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
-    Json(req): Json<ExecuteRequest>,
-) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
+/// One SSE event with a JSON payload.
+fn sse(event: &str, data: &impl serde::Serialize) -> Result<Event, Infallible> {
+    Ok(Event::default().event(event).json_data(data).expect("RPC events serialize"))
+}
 
-    let svc_req = service::Request {
-        command: req.command,
-        identity: req.identity,
-        rate_key: req.rate_key,
-    };
+fn done() -> Result<Event, Infallible> {
+    Ok(Event::default().event("done").data("{}"))
+}
 
-    // Execute through the LookingGlass pipeline
+/// POST /rpc/v1/execute — execute a command, streaming results as SSE:
+/// `result` per device (or `stream_line`s then `stream_end` for a live
+/// stream), an `error` if the command was refused, then `done`.
+async fn execute(State(state): St, Json(req): Json<ExecuteRequest>) -> Response {
+    let svc_req = service::Request { command: req.command, identity: req.identity, rate_key: req.rate_key };
     let results = match state.lg.execute(svc_req).await {
         Ok(r) => r,
         Err(e) => {
@@ -125,109 +136,44 @@ async fn execute(
                 service::Error::DeviceError(_) => "device_error",
                 service::Error::BadRequest(_) => "bad_request",
             };
-            let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, std::convert::Infallible>>(2);
-            let err_event = ErrorEvent {
-                code: code.to_string(),
-                message: e.to_string(),
-            };
-            let _ = tx
-                .send(Ok(Event::default()
-                    .event("error")
-                    .json_data(&err_event)
-                    .unwrap()))
-                .await;
-            let _ = tx
-                .send(Ok(Event::default().event("done").data("{}")))
-                .await;
-            drop(tx);
-            return Sse::new(ReceiverStream::new(rx)).into_response();
+            let err = ErrorEvent { code: code.to_string(), message: e.to_string() };
+            return Sse::new(stream::iter([sse("error", &err), done()])).into_response();
         }
     };
 
-    // Stream results as SSE events
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Event, std::convert::Infallible>>(64);
-
+    let (tx, rx) = tokio::sync::mpsc::channel(64);
     tokio::spawn(async move {
         for result in results {
-            match result.output {
-                CommandOutput::Stream(mut stream_rx) => {
-                    while let Some(line) = stream_rx.recv().await {
-                        let ev = StreamLineEvent {
-                            device: result.device.clone(),
-                            line,
-                        };
-                        if tx
-                            .send(Ok(Event::default()
-                                .event("stream_line")
-                                .json_data(&ev)
-                                .unwrap()))
-                            .await
-                            .is_err()
-                        {
-                            return;
-                        }
-                    }
-                    let ev = StreamEndEvent {
-                        device: result.device.clone(),
-                    };
-                    let _ = tx
-                        .send(Ok(Event::default()
-                            .event("stream_end")
-                            .json_data(&ev)
-                            .unwrap()))
-                        .await;
+            let device = result.device;
+            let mut events: std::pin::Pin<Box<dyn Stream<Item = _> + Send>> = match result.output {
+                DeviceOutput::Stream(lines) => {
+                    let end = sse("stream_end", &StreamEndEvent { device: device.clone() });
+                    Box::pin(
+                        ReceiverStream::new(lines)
+                            .map(move |line| sse("stream_line", &StreamLineEvent { device: device.clone(), line }))
+                            .chain(stream::once(async { end })),
+                    )
                 }
-                other => {
-                    let ev = DeviceResultEvent {
-                        device: result.device,
-                        success: result.success,
-                        output: other.into_rpc(),
-                    };
-                    if tx
-                        .send(Ok(Event::default()
-                            .event("result")
-                            .json_data(&ev)
-                            .unwrap()))
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
+                DeviceOutput::Data(output) => {
+                    let ev = DeviceResultEvent { device, success: result.success, output };
+                    Box::pin(stream::once(async move { sse("result", &ev) }))
+                }
+            };
+            while let Some(ev) = events.next().await {
+                if tx.send(ev).await.is_err() {
+                    return; // client went away
                 }
             }
         }
-        let _ = tx
-            .send(Ok(Event::default().event("done").data("{}")))
-            .await;
+        let _ = tx.send(done()).await;
     });
-
     Sse::new(ReceiverStream::new(rx)).into_response()
-}
-
-/// GET /rpc/v1/devices
-async fn list_devices(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
-    let names = state.lg.device_pool.device_names();
-    let devices: Vec<DeviceInfo> = names
-        .into_iter()
-        .map(|n| DeviceInfo { name: n.to_string() })
-        .collect();
-    Json(devices).into_response()
 }
 
 /// GET /rpc/v1/service-info
 async fn service_info(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let info = ServiceInfo {
         name: state.lg.service_name.clone(),
         admin_group: state.lg.admin_group().to_string(),
@@ -238,35 +184,16 @@ async fn service_info(
 
 /// GET /rpc/v1/participants — flat list of NetBox participants
 async fn participants_list(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let nb_participants = state.lg.netbox_participants.load();
     Json(serde_json::to_value(&*nb_participants).unwrap_or_default()).into_response()
 }
 
-/// The public NetBox exports must never serve the empty pre-fetch snapshot:
-/// a just-restarted lg-server would otherwise hand PeeringDB an IX-F export
-/// with no members, or the website an empty participants/locations page.
-fn check_netbox_ready(state: &RpcState) -> Result<(), (StatusCode, &'static str)> {
-    if state.lg.netbox_status.load().last_success.is_some() {
-        Ok(())
-    } else {
-        Err((StatusCode::SERVICE_UNAVAILABLE, "NetBox data not loaded yet"))
-    }
-}
-
 /// GET /rpc/v1/participants.json — IX-F Member Export
 async fn ixf_member_export(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret).and_then(|_| check_netbox_ready(&state)) {
-        return e.into_response();
-    }
     let ixp_data = state.lg.ixp_data.load();
     let nb_participants = state.lg.netbox_participants.load();
     Json(looking_glass::ixf::build_ixf_export(&ixp_data, &nb_participants)).into_response()
@@ -274,12 +201,8 @@ async fn ixf_member_export(
 
 /// GET /rpc/v1/participants-table — per-port participant list (sfmix.org/participants/)
 async fn participants_table(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret).and_then(|_| check_netbox_ready(&state)) {
-        return e.into_response();
-    }
     let ixp_data = state.lg.ixp_data.load();
     let nb_participants = state.lg.netbox_participants.load();
     Json(looking_glass::participants_table::build_participants_table(&ixp_data, &nb_participants)).into_response()
@@ -287,37 +210,25 @@ async fn participants_table(
 
 /// GET /rpc/v1/sites — SFMIX sites (NetBox Sites with a site_id), by site_id
 async fn sites(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret).and_then(|_| check_netbox_ready(&state)) {
-        return e.into_response();
-    }
     let ixp_data = state.lg.ixp_data.load();
     Json(serde_json::json!({ "sites": ixp_data.sites })).into_response()
 }
 
 /// GET /rpc/v1/peering-vlans — IXP peering-LAN VLANs (with dot1q VIDs)
 async fn peering_vlans(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let ixp_data = state.lg.ixp_data.load();
     Json(serde_json::json!({ "vlans": ixp_data.vlans })).into_response()
 }
 
 /// GET /rpc/v1/participants/{asn} — participant detail
 async fn participant_detail(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
     Path(asn): Path<u32>,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let nb_participants = state.lg.netbox_participants.load();
     match nb_participants.iter().find(|p| p.asn == asn) {
         Some(p) => Json(serde_json::to_value(p).unwrap_or_default()).into_response(),
@@ -327,12 +238,8 @@ async fn participant_detail(
 
 /// GET /rpc/v1/participant-ports — all participant (device, interface, asn, name) tuples
 async fn participant_ports(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let port_map = state.lg.port_map.load();
     let participants = state.lg.participants();
     let mut entries: Vec<serde_json::Value> = port_map
@@ -377,13 +284,9 @@ struct AsnFilter {
 /// lg-neighborhood-watch (to know which IPs to solicit) and proxied publicly by
 /// lg-http. `?asn=` narrows to one participant.
 async fn ix_ip_assignments(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
     Query(filter): Query<AsnFilter>,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let nb_participants = state.lg.netbox_participants.load();
     let mut entries: Vec<serde_json::Value> = nb_participants
         .iter()
@@ -411,42 +314,41 @@ async fn ix_ip_assignments(
 /// Accumulated from the lg-neighborhood-watch sensor. `?asn=` narrows to one
 /// participant's IPs.
 async fn discovered_neighbors(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
     Query(filter): Query<AsnFilter>,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let cache = state.lg.discovered.load();
     // `unassigned=true` takes precedence: return only IPs not in the assignment
     // set (a participant mis-bound to an invalid/disallowed address). These have
     // no ASN, so the `?asn=` filter alone could never surface them.
-    if filter.unassigned == Some(true) {
-        let filtered: Vec<_> = cache.neighbors.iter().filter(|n| !n.assigned).cloned().collect();
-        return Json(serde_json::json!({
-            "neighbors": filtered,
-            "fetched_at": cache.fetched_at,
-            "last_error": cache.last_error,
-        }))
-        .into_response();
-    }
-    match filter.asn {
-        Some(asn) => {
-            let filtered: Vec<_> = cache
-                .neighbors
-                .iter()
-                .filter(|n| n.asn == Some(asn))
-                .cloned()
-                .collect();
-            Json(serde_json::json!({
-                "neighbors": filtered,
-                "fetched_at": cache.fetched_at,
-                "last_error": cache.last_error,
-            }))
-            .into_response()
-        }
-        None => Json(serde_json::to_value(&**cache).unwrap_or_default()).into_response(),
+    let keep: Box<dyn Fn(&looking_glass::structured::DiscoveredNeighbor) -> bool> = match (filter.unassigned, filter.asn) {
+        (Some(true), _) => Box::new(|n| !n.assigned),
+        (_, Some(asn)) => Box::new(move |n| n.asn == Some(asn)),
+        _ => return Json(serde_json::to_value(&**cache).unwrap_or_default()).into_response(),
+    };
+    let filtered: Vec<_> = cache.neighbors.iter().filter(|n| keep(n)).cloned().collect();
+    Json(serde_json::json!({
+        "neighbors": filtered,
+        "fetched_at": cache.fetched_at,
+        "last_error": cache.last_error,
+    }))
+    .into_response()
+}
+
+/// Run a SQLite query on the anomaly store off the tokio workers. The store
+/// sits behind a std::sync::Mutex, and a contended/slow query must never stall
+/// a worker (and, in turn, the front-end's ability to accept connections).
+/// `what` labels the error responses.
+async fn blocking<T: Send + 'static>(
+    store: &Arc<looking_glass::anomaly::AnomalyStore>,
+    what: &str,
+    f: impl FnOnce(&looking_glass::anomaly::AnomalyStore) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, Response> {
+    let store = Arc::clone(store);
+    match tokio::task::spawn_blocking(move || f(&store)).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err((StatusCode::INTERNAL_SERVER_ERROR, format!("{what} query failed: {e}")).into_response()),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, format!("{what} task failed: {e}")).into_response()),
     }
 }
 
@@ -469,13 +371,9 @@ struct LanEventFilter {
 /// narrow, `?active=1` keeps only live events; `?limit=`/`?offset=` page
 /// (default 200/0, limit capped at 1000).
 async fn lan_events(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
     Query(filter): Query<LanEventFilter>,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let Some(store) = state.lg.anomaly.as_ref() else {
         // Recording not configured: present an empty, well-formed result.
         return Json(serde_json::json!({ "events": [] })).into_response();
@@ -483,11 +381,7 @@ async fn lan_events(
     let limit = filter.limit.unwrap_or(200).clamp(1, 1000);
     let offset = filter.offset.unwrap_or(0).max(0);
     let active_only = matches!(filter.active.as_deref(), Some("1") | Some("true"));
-    // The SQLite read runs behind a std::sync::Mutex; offload it to a blocking
-    // thread so a contended/slow query never stalls a tokio worker (and, in
-    // turn, the front-end's ability to service new TLS connections).
-    let store = Arc::clone(store);
-    let res = tokio::task::spawn_blocking(move || {
+    let events = blocking(store, "event", move |store| {
         store.list_events(
             &looking_glass::anomaly::EventFilter {
                 asn: filter.asn,
@@ -503,33 +397,21 @@ async fn lan_events(
         )
     })
     .await;
-    match res {
-        Ok(Ok(events)) => Json(serde_json::json!({ "events": events })).into_response(),
-        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, format!("event query failed: {e}")).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("event task failed: {e}")).into_response(),
+    match events {
+        Ok(events) => Json(serde_json::json!({ "events": events })).into_response(),
+        Err(resp) => resp,
     }
 }
 
 /// GET /rpc/v1/lan-events/{id} — one LAN event by UUID.
-async fn lan_event_detail(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
+async fn lan_event_detail(State(state): St, Path(id): Path<String>) -> Response {
     let Some(store) = state.lg.anomaly.as_ref() else {
         return (StatusCode::NOT_FOUND, "anomaly recording not configured").into_response();
     };
-    // Offload the SQLite read off the tokio worker (see `lan_events`).
-    let store = Arc::clone(store);
-    let res = tokio::task::spawn_blocking(move || store.get_event(&id, chrono::Utc::now())).await;
-    match res {
-        Ok(Ok(Some(event))) => Json(event).into_response(),
-        Ok(Ok(None)) => (StatusCode::NOT_FOUND, "event not found").into_response(),
-        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, format!("anomaly query failed: {e}")).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("anomaly task failed: {e}")).into_response(),
+    match blocking(store, "anomaly", move |store| store.get_event(&id, chrono::Utc::now())).await {
+        Ok(Some(event)) => Json(event).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "event not found").into_response(),
+        Err(resp) => resp,
     }
 }
 
@@ -537,33 +419,21 @@ async fn lan_event_detail(
 /// (`bum_protocol`) event carries its small pcap inline and is served from the
 /// store; an ND event resolves its `evidence_id` and proxies (streaming) the
 /// sensor's `GET /evidence/{evidence_id}`.
-async fn lan_event_pcap(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
-    Path(id): Path<String>,
-) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
+async fn lan_event_pcap(State(state): St, Path(id): Path<String>) -> Response {
     let Some(store) = state.lg.anomaly.as_ref() else {
         return (StatusCode::NOT_FOUND, "anomaly recording not configured").into_response();
     };
-    // Offload the SQLite read off the tokio worker (see `lan_events`).
-    let store = Arc::clone(store);
-    let ev = match tokio::task::spawn_blocking(move || store.get_event(&id, chrono::Utc::now())).await {
-        Ok(Ok(Some(ev))) => ev,
-        Ok(Ok(None)) => return (StatusCode::NOT_FOUND, "event not found").into_response(),
-        Ok(Err(e)) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("anomaly query failed: {e}")).into_response(),
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, format!("anomaly task failed: {e}")).into_response(),
+    let ev = match blocking(store, "anomaly", move |store| store.get_event(&id, chrono::Utc::now())).await {
+        Ok(Some(ev)) => ev,
+        Ok(None) => return (StatusCode::NOT_FOUND, "event not found").into_response(),
+        Err(resp) => return resp,
     };
     if ev.has_evidence {
-        let store = Arc::clone(state.lg.anomaly.as_ref().expect("checked above"));
         let id = ev.id.clone();
-        return match tokio::task::spawn_blocking(move || store.evidence_pcap(&id)).await {
-            Ok(Ok(Some(bytes))) => ([("content-type", "application/vnd.tcpdump.pcap")], bytes).into_response(),
-            Ok(Ok(None)) => (StatusCode::NOT_FOUND, "no evidence captured for this event").into_response(),
-            Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, format!("evidence query failed: {e}")).into_response(),
-            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("evidence task failed: {e}")).into_response(),
+        return match blocking(store, "evidence", move |store| store.evidence_pcap(&id)).await {
+            Ok(Some(bytes)) => ([("content-type", "application/vnd.tcpdump.pcap")], bytes).into_response(),
+            Ok(None) => (StatusCode::NOT_FOUND, "no evidence captured for this event").into_response(),
+            Err(resp) => resp,
         };
     }
     let evidence_id = match ev.evidence_id {
@@ -595,12 +465,8 @@ async fn lan_event_pcap(
 
 /// GET /rpc/v1/device-cache/status — per-device background cache freshness
 async fn device_cache_status(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let cache = state.lg.device_state_cache.load();
     let poll_interval_secs = state.lg.device_cache_cfg.poll_interval_secs;
     let mut entries: Vec<serde_json::Value> = cache
@@ -628,24 +494,16 @@ async fn device_cache_status(
 
 /// GET /rpc/v1/peeringdb-cache — PeeringDB network cache
 async fn peeringdb_cache(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let cache = state.lg.peeringdb_cache.load();
     Json(serde_json::to_value(&**cache).unwrap_or_default()).into_response()
 }
 
 /// GET /rpc/v1/netbox/status — NetBox cache health
 async fn netbox_status(
-    State(state): State<Arc<RpcState>>,
-    headers: HeaderMap,
+    State(state): St,
 ) -> impl IntoResponse {
-    if let Err(e) = check_secret(&headers, &state.rpc_secret) {
-        return e.into_response();
-    }
     let status = state.lg.netbox_status.load();
     Json(serde_json::json!({
         "configured": status.configured,

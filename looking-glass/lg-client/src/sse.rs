@@ -13,46 +13,19 @@ pub struct SseEvent {
     pub data: String,
 }
 
-/// Parses a complete SSE text body into a vec of events.
-///
-/// This is for non-streaming use (e.g. collecting the full response).
-/// For streaming, use `SseLineParser`.
-pub fn parse_sse_body(body: &str) -> Vec<SseEvent> {
-    let mut parser = SseLineParser::new();
-    let mut events = Vec::new();
-    for line in body.lines() {
-        if let Some(ev) = parser.feed_line(line) {
-            events.push(ev);
-        }
-    }
-    // Flush any trailing event (SSE spec: dispatch on blank line)
-    if let Some(ev) = parser.flush() {
-        events.push(ev);
-    }
-    events
-}
-
 /// Incremental SSE parser that processes one line at a time.
 ///
 /// Feed lines from the stream; when a blank line is encountered,
 /// the accumulated event is dispatched.
+#[derive(Default)]
 pub struct SseLineParser {
     event_type: Option<String>,
     data_buf: String,
 }
 
-impl Default for SseLineParser {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SseLineParser {
     pub fn new() -> Self {
-        Self {
-            event_type: None,
-            data_buf: String::new(),
-        }
+        Self::default()
     }
 
     /// Feed a single line (without trailing newline). Returns `Some(event)` if
@@ -99,5 +72,35 @@ impl SseLineParser {
             data: std::mem::take(&mut self.data_buf),
         };
         Some(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_all(body: &str) -> Vec<(String, String)> {
+        let mut p = SseLineParser::new();
+        let mut out: Vec<_> = body.lines().filter_map(|l| p.feed_line(l)).collect();
+        out.extend(p.flush());
+        out.into_iter().map(|e| (e.event, e.data)).collect()
+    }
+
+    #[test]
+    fn parses_events_comments_and_multiline_data() {
+        let body = ": keepalive\nevent: result\ndata: {\"a\":1}\n\ndata:one\ndata: two\nid: 7\n\nevent: done\ndata:\n";
+        assert_eq!(
+            parse_all(body),
+            [
+                ("result".into(), "{\"a\":1}".into()),
+                ("message".into(), "one\ntwo".into()),
+                ("done".into(), String::new()),
+            ]
+        );
+    }
+
+    #[test]
+    fn blank_lines_without_fields_dispatch_nothing() {
+        assert!(parse_all("\n\n: only a comment\n\n").is_empty());
     }
 }

@@ -22,7 +22,7 @@ name = "looking-glass"
 version = "0.1.0"
 edition = "2021"
 license = "BSD-2-Clause"
-description = "Multi-purpose IXP looking glass with SSH, Telnet, and MCP interfaces"
+description = "IXP looking glass core: device access, NetBox state, policy (shared by lg-server, lg-cli, lg-http)"
 repository = "https://github.com/sfmix/looking-glass"
 readme = "README.md"
 
@@ -30,28 +30,18 @@ readme = "README.md"
 lg-types = { path = "lg-types" }
 anyhow.workspace = true
 arc-swap = "1"
-clap = { version = "4", features = ["derive"] }
 serde.workspace = true
 serde_yaml.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 russh = "0.65"
-ssh-encoding = "0.2"
-async-trait = "0.1"
 dashmap = "6"
 thiserror = "2"
-rmcp = { version = "3", features = ["server", "transport-streamable-http-server"] }
-axum = "0.8"
-tokio-util = "0.7"
-schemars = "1"
 tabled = { version = "0.20", features = ["ansi"] }
 owo-colors = "4"
 reqwest.workspace = true
 jsonwebtoken.workspace = true
-rand = "0.10"
-regex = "1"
 futures = "0.3"
 chrono.workspace = true
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -69,3 +59,4 @@ serde_yaml = "0.9"
 
 [dev-dependencies]
 tempfile = "3"
+axum = "0.8"

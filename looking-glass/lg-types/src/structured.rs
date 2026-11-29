@@ -94,7 +94,7 @@ pub struct LldpNeighbor {
 
 // ── Optics (Transceiver DOM) ────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InterfaceOptics {
     pub name: String,
     pub description: String,
@@ -130,7 +130,7 @@ pub struct OpticsInventoryEntry {
 
 // ── ARP / IPv6 Neighbor Entry ───────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ArpEntry {
     pub ip_address: String,
     pub mac_address: String,
@@ -450,13 +450,13 @@ pub struct EvidenceMeta {
 
 /// The unified output type for all looking glass commands.
 ///
-/// Each variant carries structured, platform-independent data.
-/// `StreamLines` is used for completed streaming commands (ping, traceroute)
-/// whose output has been collected. Live streaming is handled via SSE events.
+/// Each variant carries structured, platform-independent data. Live streams
+/// (ping, traceroute) are not an output: they travel as SSE `stream_line`
+/// events.
 #[derive(Debug, Serialize, Deserialize)]
 // Central output type matched/constructed across the workspace; boxing the
 // large variant to even out sizes isn't worth the churn for a transient value.
-#[allow(dead_code, clippy::large_enum_variant)]
+#[allow(clippy::large_enum_variant)]
 pub enum CommandOutput {
     InterfacesStatus(Vec<InterfaceStatus>),
     InterfaceDetail(InterfaceDetail),
@@ -467,8 +467,6 @@ pub enum CommandOutput {
     OpticsInventory(Vec<OpticsInventoryEntry>),
     Arp(Vec<ArpEntry>),
     IPv6Neighbors(Vec<ArpEntry>),
-    /// Collected streaming output (ping/traceroute lines).
-    StreamLines(Vec<String>),
     /// Pre-rendered participant list (local resource, no device dispatch).
     Participants(String),
     /// NetBox cache status (local resource, no device dispatch).

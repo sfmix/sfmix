@@ -1,38 +1,27 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use thiserror::Error;
 
-use crate::backend::pool::{DevicePool, filter_output_with_lookup};
+use crate::backend::pool::DevicePool;
 use crate::command::{Command, Resource};
 use crate::config::DeviceCacheConfig;
-use crate::format::ColorMode;
+use crate::format::{self, ColorMode};
 use crate::identity::Identity;
 use crate::netbox::{NetboxIxpData, NetboxStatus};
-use crate::oidc::OidcClient;
-use crate::participants::{ParticipantMap, PortMap, PortClass};
+use crate::participants::{ParticipantMap, PortClass, PortMap};
 use crate::peeringdb::PeeringdbCache;
 use crate::policy::{PolicyDecision, PolicyEngine};
-use crate::ratelimit::{ConnectionTracker, DeviceRateLimiter, RateLimiter};
-use crate::structured::{CommandOutput, DeviceStateCache, EvidenceMeta, InterfaceOptics};
-
-// ---------------------------------------------------------------------------
-// RPC types
-// ---------------------------------------------------------------------------
+use crate::ratelimit::{DeviceRateLimiter, RateLimiter};
+use crate::structured::{self, CommandOutput, DeviceOutput, DeviceResult, DeviceStateCache, EvidenceMeta};
+use crate::visibility::filter_visible;
 
 /// A request to the looking glass service.
 pub struct Request {
     pub command: Command,
     pub identity: Identity,
     pub rate_key: String,
-}
-
-/// A single device's contribution to a response.
-#[derive(Debug)]
-pub struct DeviceResult {
-    pub device: String,
-    pub success: bool,
-    pub output: CommandOutput,
 }
 
 /// Service-level errors returned from `execute()`.
@@ -48,27 +37,16 @@ pub enum Error {
     BadRequest(String),
 }
 
-// ---------------------------------------------------------------------------
-// LookingGlass — the unified service core
-// ---------------------------------------------------------------------------
-
-/// The central looking glass service.
-///
-/// All frontends (CLI, HTTP/REST, HTTP/MCP) call `execute()` to run
-/// commands through the unified policy → rate-limit → device dispatch
-/// → output filter pipeline.
+/// The looking glass service core: every command runs through `execute()`'s
+/// policy → rate-limit → device dispatch → output filter pipeline.
 pub struct LookingGlass {
     pub service_name: String,
     pub policy: PolicyEngine,
     pub rate_limiter: RateLimiter,
     pub device_rate_limiter: DeviceRateLimiter,
-    pub connection_tracker: ConnectionTracker,
     pub participants: ArcSwap<ParticipantMap>,
     pub port_map: ArcSwap<PortMap>,
     pub device_pool: DevicePool,
-    pub group_prefix: String,
-    pub admin_group: String,
-    pub oidc_client: Option<OidcClient>,
     pub public_vlans: Vec<String>,
     pub netbox_status: ArcSwap<NetboxStatus>,
     pub ixp_data: ArcSwap<NetboxIxpData>,
@@ -83,10 +61,15 @@ pub struct LookingGlass {
     pub discovered: ArcSwap<crate::discovered::DiscoveredCache>,
     /// Durable ND-anomaly event store (SQLite). `None` when anomaly recording is
     /// not configured (`discovered.anomaly_db` unset).
-    pub anomaly: Option<std::sync::Arc<crate::anomaly::AnomalyStore>>,
+    pub anomaly: Option<Arc<crate::anomaly::AnomalyStore>>,
     /// Base URL of the lg-neighborhood-watch sensor, for streaming evidence pcaps.
     /// `None` when discovered-neighbor polling is not configured.
     pub anomaly_sensor_url: Option<String>,
+}
+
+/// One synthetic result for a resource answered by lg-server itself.
+fn local(output: CommandOutput) -> Vec<DeviceResult> {
+    vec![DeviceResult { device: "local".to_string(), success: true, output: DeviceOutput::Data(output) }]
 }
 
 impl LookingGlass {
@@ -98,244 +81,27 @@ impl LookingGlass {
         let command = &req.command;
         let identity = &req.identity;
 
-        // Local resources — no device dispatch needed
-        if command.resource == Resource::NetboxCache {
-            let status = self.netbox_status.load();
-            let text = crate::format::format_netbox_status(&status, ColorMode::Plain);
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::NetboxStatus(text),
-            }]);
+        if let Some(output) = self.local_output(command).await? {
+            return Ok(local(output));
         }
 
-        if command.resource == Resource::DeviceCache {
-            let cache = self.device_state_cache.load();
-            let text = crate::format::format_device_cache_status(&cache, &self.device_cache_cfg, ColorMode::Plain);
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::DeviceCacheStatus(text),
-            }]);
+        self.validate_target(command, identity)?;
+
+        if let PolicyDecision::Deny { reason } = self.policy.evaluate(command, identity, &self.participants.load()) {
+            return Err(Error::PolicyDenied(reason));
         }
 
-        if command.resource == Resource::Participants {
-            let pmap = self.participants.load();
-            let text = crate::format::format_participants(&pmap, ColorMode::Plain);
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::IxIpAssignments {
-            let netbox_participants = self.netbox_participants.load();
-            let text = crate::format::format_ix_ip_assignments(
-                &netbox_participants,
-                command.filter_asn,
-                ColorMode::Plain,
-            );
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::PeeringVlans {
-            let ixp_data = self.ixp_data.load();
-            let text = crate::format::format_peering_vlans(&ixp_data.vlans, ColorMode::Plain);
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::DiscoveredNeighbors {
-            let cache = self.discovered.load();
-            let text = crate::format::format_discovered_neighbors(
-                &cache.neighbors,
-                command.filter_asn,
-                ColorMode::Plain,
-            );
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::NdEvents {
-            // `target` (when present) narrows to one IP; otherwise `filter_asn`
-            // narrows to one participant. Mirrors the /rpc/v1/lan-events endpoint.
-            let text = match self.anomaly.as_ref() {
-                None => "LAN event recording is not configured.\n".to_string(),
-                Some(store) => match store.list_events(
-                    &crate::anomaly::EventFilter {
-                        asn: command.filter_asn,
-                        ip: command.target.as_deref(),
-                        limit: 200,
-                        ..Default::default()
-                    },
-                    chrono::Utc::now(),
-                ) {
-                    Ok(events) => crate::format::format_nd_events(&events, ColorMode::Plain),
-                    Err(e) => format!("Error querying LAN events: {e}\n"),
-                },
-            };
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::NdEventDetail {
-            let id = command
-                .target
-                .as_deref()
-                .ok_or_else(|| Error::BadRequest("missing event id".to_string()))?;
-            let text = match self.anomaly.as_ref() {
-                None => "LAN event recording is not configured.\n".to_string(),
-                Some(store) => match store.get_event(id, chrono::Utc::now()) {
-                    Ok(Some(event)) => {
-                        // Resolve the captured-evidence metadata (if any) from the
-                        // sensor so detail shows pcap size/frames/time without bytes.
-                        let evidence = match event.evidence_id.as_deref() {
-                            Some(eid) => self
-                                .fetch_evidence_metas()
-                                .await
-                                .ok()
-                                .and_then(|metas| metas.into_iter().find(|m| m.evidence_id == eid)),
-                            None => None,
-                        };
-                        crate::format::format_nd_event_detail(&event, evidence.as_ref(), ColorMode::Plain)
-                    }
-                    Ok(None) => format!("No LAN event with id {id}.\n"),
-                    Err(e) => format!("Error querying LAN event: {e}\n"),
-                },
-            };
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::NdEvidence {
-            let text = match self.fetch_evidence_metas().await {
-                Ok(metas) => crate::format::format_nd_evidence(&metas, ColorMode::Plain),
-                Err(e) => format!("Evidence metadata unavailable: {e}\n"),
-            };
-            return Ok(vec![DeviceResult {
-                device: "local".to_string(),
-                success: true,
-                output: CommandOutput::Participants(text),
-            }]);
-        }
-
-        if command.resource == Resource::ParticipantDetail {
-            let asn: u32 = command
-                .target
-                .as_deref()
-                .and_then(crate::command::parse_asn)
-                .ok_or_else(|| Error::BadRequest("invalid ASN".to_string()))?;
-            let pmap = self.participants.load();
-            let netbox_participants = self.netbox_participants.load();
-            match pmap.get(asn) {
-                Some(p) => {
-                    let enriched = netbox_participants
-                        .iter()
-                        .find(|np| np.asn == asn)
-                        .map(|np| np.enriched_ports.as_slice())
-                        .unwrap_or(&[]);
-                    let text = crate::format::format_participant_detail(p, enriched, ColorMode::Plain);
-                    return Ok(vec![DeviceResult {
-                        device: "local".to_string(),
-                        success: true,
-                        output: CommandOutput::Participants(text),
-                    }]);
-                }
-                None => return Err(Error::BadRequest(format!("AS{asn} is not a participant"))),
-            }
-        }
-
-        // Validate targets before touching any device
-        if let Some(ref target) = command.target {
-            match command.resource {
-                Resource::NetworkReachability => {
-                    if !is_valid_destination(target) {
-                        return Err(Error::BadRequest(format!(
-                            "invalid destination: {target}"
-                        )));
-                    }
-                }
-                r if r.is_port_scoped() => {
-                    // A port-scoped target is an interface/port name that gets
-                    // interpolated directly into a device CLI command (e.g.
-                    // `show interfaces {t}`, `port {t} transceiver`). Enforce a
-                    // strict charset unconditionally — for every identity and
-                    // even when the port map is empty (cold start) — so neither
-                    // an admin nor a NetBox outage can open a CLI-injection path.
-                    if !is_valid_interface_name(target) {
-                        return Err(Error::BadRequest(format!(
-                            "invalid interface name: {target}"
-                        )));
-                    }
-                    // Existence/ownership gate for the per-port detail views
-                    // (unchanged behavior).
-                    if matches!(
-                        command.resource,
-                        Resource::InterfaceDetail | Resource::OpticsDetail
-                    ) {
-                        let pmap = self.port_map.load();
-                        if !pmap.is_empty()
-                            && !pmap.known_interface(target)
-                            && !identity.is_admin(self.policy.admin_group())
-                        {
-                            return Err(Error::BadRequest(format!(
-                                "unknown interface: {target}"
-                            )));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        // Policy check
-        match self.policy.evaluate(command, identity, &self.participants.load()) {
-            PolicyDecision::Allow => {}
-            PolicyDecision::Deny { reason } => {
-                return Err(Error::PolicyDenied(reason));
-            }
-        }
-
-        // Cache-served resources: if the background poller has populated the cache,
-        // always serve from it. TTL is only used for staleness display in
+        // Cache-served resources: once the background poller has populated the
+        // cache, always serve from it. TTL is only used for staleness display in
         // `show device-cache`, not for live-fetch fallback — TTL < poll_interval
         // would otherwise create a window where every request misses the cache.
-        let cacheable = matches!(
-            command.resource,
-            Resource::InterfacesStatus
-                | Resource::LldpNeighbors
-                | Resource::MacAddressTable
-                | Resource::Optics
-                | Resource::OpticsDetail
-                | Resource::OpticsInventory
-                | Resource::Arp
-                | Resource::IPv6Neighbors
-        );
-        if cacheable {
+        if structured::is_cached(command.resource) {
             let cache = self.device_state_cache.load();
             if !cache.is_empty() {
                 return Ok(self.serve_from_cache(&cache, command, identity));
             }
         }
 
-        // Rate limit
         let _guard = self
             .rate_limiter
             .acquire(&req.rate_key)
@@ -356,50 +122,156 @@ impl LookingGlass {
             return Ok(vec![DeviceResult {
                 device: crate::backend::local::LOCAL_DEVICE_NAME.to_string(),
                 success: true,
-                output: CommandOutput::Stream(rx),
+                output: DeviceOutput::Stream(rx),
             }]);
         }
 
-        // Device dispatch
         let mut rx = self
             .device_pool
-            .execute(
-                command,
-                identity,
-                &self.device_rate_limiter,
-                self.policy.admin_group(),
-                &self.port_map.load(),
-                &self.public_vlans,
-            )
+            .execute(command, &self.device_rate_limiter)
             .await
             .map_err(|e| Error::DeviceError(e.to_string()))?;
 
-        // Collect results, applying post-filters
         let mut results = Vec::new();
         while let Some(mut r) = rx.recv().await {
-            // ASN post-filter
-            if let Some(asn) = command.filter_asn {
-                let pmap = self.port_map.load();
-                r.output = apply_asn_filter(r.output, &r.device, asn, &pmap);
-            }
-            // VLAN post-filter
-            if let Some(ref vlan) = command.filter_vlan {
-                r.output = apply_vlan_filter(r.output, vlan);
-            }
-            r.output = annotate_mac_participants(
-                r.output,
-                &r.device,
-                &self.port_map.load(),
-                &self.participants.load(),
-            );
-            results.push(DeviceResult {
-                device: r.device,
-                success: r.success,
-                output: r.output,
-            });
+            r.output = r.output.map(|o| self.post_process(o, &r.device, command, identity));
+            results.push(r);
         }
-
         Ok(results)
+    }
+
+    /// Resources lg-server answers from its own state, rendered as text.
+    /// `None` for everything that goes to the devices (or their cache).
+    async fn local_output(&self, command: &Command) -> Result<Option<CommandOutput>, Error> {
+        let plain = ColorMode::Plain;
+        let text = match command.resource {
+            Resource::NetboxCache => {
+                return Ok(Some(CommandOutput::NetboxStatus(format::format_netbox_status(&self.netbox_status.load(), plain))));
+            }
+            Resource::DeviceCache => {
+                let cache = self.device_state_cache.load();
+                let text = format::format_device_cache_status(&cache, &self.device_cache_cfg, plain);
+                return Ok(Some(CommandOutput::DeviceCacheStatus(text)));
+            }
+            Resource::Participants => format::format_participants(&self.participants.load(), plain),
+            Resource::IxIpAssignments => {
+                format::format_ix_ip_assignments(&self.netbox_participants.load(), command.filter_asn, plain)
+            }
+            Resource::PeeringVlans => format::format_peering_vlans(&self.ixp_data.load().vlans, plain),
+            Resource::DiscoveredNeighbors => {
+                format::format_discovered_neighbors(&self.discovered.load().neighbors, command.filter_asn, plain)
+            }
+            // `target` (when present) narrows to one IP; otherwise `filter_asn`
+            // narrows to one participant. Mirrors the /rpc/v1/lan-events endpoint.
+            Resource::NdEvents => match self.anomaly.as_ref() {
+                None => "LAN event recording is not configured.\n".to_string(),
+                Some(store) => match store.list_events(
+                    &crate::anomaly::EventFilter {
+                        asn: command.filter_asn,
+                        ip: command.target.as_deref(),
+                        limit: 200,
+                        ..Default::default()
+                    },
+                    chrono::Utc::now(),
+                ) {
+                    Ok(events) => format::format_nd_events(&events, plain),
+                    Err(e) => format!("Error querying LAN events: {e}\n"),
+                },
+            },
+            Resource::NdEventDetail => {
+                let id = command
+                    .target
+                    .as_deref()
+                    .ok_or_else(|| Error::BadRequest("missing event id".to_string()))?;
+                match self.anomaly.as_ref() {
+                    None => "LAN event recording is not configured.\n".to_string(),
+                    Some(store) => match store.get_event(id, chrono::Utc::now()) {
+                        Ok(Some(event)) => {
+                            // Resolve the captured-evidence metadata (if any) from the
+                            // sensor so detail shows pcap size/frames/time without bytes.
+                            let evidence = match event.evidence_id.as_deref() {
+                                Some(eid) => self
+                                    .fetch_evidence_metas()
+                                    .await
+                                    .ok()
+                                    .and_then(|metas| metas.into_iter().find(|m| m.evidence_id == eid)),
+                                None => None,
+                            };
+                            format::format_nd_event_detail(&event, evidence.as_ref(), plain)
+                        }
+                        Ok(None) => format!("No LAN event with id {id}.\n"),
+                        Err(e) => format!("Error querying LAN event: {e}\n"),
+                    },
+                }
+            }
+            Resource::NdEvidence => match self.fetch_evidence_metas().await {
+                Ok(metas) => format::format_nd_evidence(&metas, plain),
+                Err(e) => format!("Evidence metadata unavailable: {e}\n"),
+            },
+            Resource::ParticipantDetail => {
+                let asn = command
+                    .target
+                    .as_deref()
+                    .and_then(crate::command::parse_asn)
+                    .ok_or_else(|| Error::BadRequest("invalid ASN".to_string()))?;
+                let pmap = self.participants.load();
+                let p = pmap.get(asn).ok_or_else(|| Error::BadRequest(format!("AS{asn} is not a participant")))?;
+                let netbox_participants = self.netbox_participants.load();
+                let enriched = netbox_participants
+                    .iter()
+                    .find(|np| np.asn == asn)
+                    .map(|np| np.enriched_ports.as_slice())
+                    .unwrap_or(&[]);
+                format::format_participant_detail(p, enriched, plain)
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(CommandOutput::Participants(text)))
+    }
+
+    /// Validate a command's target before it touches any device.
+    fn validate_target(&self, command: &Command, identity: &Identity) -> Result<(), Error> {
+        let Some(ref target) = command.target else { return Ok(()) };
+        match command.resource {
+            Resource::NetworkReachability if !is_valid_destination(target) => {
+                Err(Error::BadRequest(format!("invalid destination: {target}")))
+            }
+            r if r.is_port_scoped() => {
+                // A port-scoped target is an interface/port name that gets
+                // interpolated directly into a device CLI command (e.g.
+                // `show interfaces {t}`, `port {t} transceiver`). Enforce a
+                // strict charset unconditionally — for every identity and
+                // even when the port map is empty (cold start) — so neither
+                // an admin nor a NetBox outage can open a CLI-injection path.
+                if !is_valid_interface_name(target) {
+                    return Err(Error::BadRequest(format!("invalid interface name: {target}")));
+                }
+                // Existence gate for the per-port detail views.
+                if matches!(r, Resource::InterfaceDetail | Resource::OpticsDetail) {
+                    let pmap = self.port_map.load();
+                    if !pmap.is_empty() && !pmap.known_interface(target) && !identity.is_admin(self.admin_group()) {
+                        return Err(Error::BadRequest(format!("unknown interface: {target}")));
+                    }
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Everything applied to one device's output on its way to the caller:
+    /// per-caller visibility, the command's ASN/VLAN filters, and participant
+    /// annotation of MAC entries.
+    fn post_process(&self, output: CommandOutput, device: &str, command: &Command, identity: &Identity) -> CommandOutput {
+        let pmap = self.port_map.load();
+        let mut output = filter_visible(output, device, identity, &pmap, self.admin_group(), &self.public_vlans);
+        if let Some(asn) = command.filter_asn {
+            output = apply_asn_filter(output, device, asn, &pmap);
+        }
+        if let Some(ref vlan) = command.filter_vlan {
+            output = apply_vlan_filter(output, vlan);
+        }
+        annotate_mac_participants(output, device, &pmap, &self.participants.load())
     }
 
     /// Number of configured devices.
@@ -408,7 +280,7 @@ impl LookingGlass {
     }
 
     /// Load a snapshot of the current participant map.
-    pub fn participants(&self) -> arc_swap::Guard<std::sync::Arc<ParticipantMap>> {
+    pub fn participants(&self) -> arc_swap::Guard<Arc<ParticipantMap>> {
         self.participants.load()
     }
 
@@ -425,8 +297,7 @@ impl LookingGlass {
             return Err("sensor not configured".to_string());
         };
         let endpoint = format!("{}/evidence", url.trim_end_matches('/'));
-        let client = reqwest::Client::new();
-        match client
+        match reqwest::Client::new()
             .get(&endpoint)
             .timeout(std::time::Duration::from_secs(5))
             .send()
@@ -440,123 +311,27 @@ impl LookingGlass {
         }
     }
 
-    // Retained for when cache serving is gated on per-resource TTL freshness;
-    // current logic (see `execute`) serves any non-empty cache unconditionally.
-    #[allow(dead_code)]
-    fn ttl_for_resource(&self, resource: Resource) -> u64 {
-        let cfg = &self.device_cache_cfg.ttl;
-        match resource {
-            Resource::InterfacesStatus => cfg.interfaces.unwrap_or(cfg.default),
-            Resource::LldpNeighbors => cfg.lldp_neighbors.unwrap_or(cfg.default),
-            Resource::MacAddressTable => cfg.mac_address_table.unwrap_or(cfg.default),
-            Resource::Optics | Resource::OpticsDetail | Resource::OpticsInventory => cfg.optics.unwrap_or(cfg.default),
-            Resource::Arp | Resource::IPv6Neighbors => cfg.default,
-            _ => cfg.default,
-        }
-    }
-
+    /// Answer `command` from the background-polled cache, device by device
+    /// (sorted by name), with the same post-processing as live results.
     fn serve_from_cache(
         &self,
         cache: &HashMap<String, DeviceStateCache>,
         command: &Command,
         identity: &Identity,
     ) -> Vec<DeviceResult> {
-        let pmap = self.port_map.load();
-        let participants = self.participants.load();
-        let mut results = Vec::new();
-
-        let mut device_names: Vec<&str> = cache.keys().map(|s| s.as_str()).collect();
-        device_names.sort_unstable();
-
-        for device_name in device_names {
-            let entry = &cache[device_name];
-
-            if let Some(ref target_device) = command.device {
-                if device_name != target_device { continue; }
-            }
-
-            let raw_output = match command.resource {
-                Resource::InterfacesStatus => CommandOutput::InterfacesStatus(entry.interfaces.clone()),
-                Resource::LldpNeighbors    => CommandOutput::LldpNeighbors(entry.lldp_neighbors.clone()),
-                Resource::MacAddressTable  => CommandOutput::MacAddressTable(entry.mac_table.clone()),
-                Resource::Optics           => CommandOutput::Optics(entry.optics.clone()),
-                Resource::OpticsDetail     => {
-                    let target = command.target.as_deref().unwrap_or("");
-                    let filtered: Vec<InterfaceOptics> = entry.optics.iter()
-                        .filter(|o| o.name == target)
-                        .cloned()
-                        .collect();
-                    CommandOutput::OpticsDetail(filtered)
-                }
-                Resource::OpticsInventory  => CommandOutput::OpticsInventory(entry.optics_inventory.clone()),
-                Resource::Arp              => CommandOutput::Arp(entry.arp_table.clone()),
-                Resource::IPv6Neighbors    => CommandOutput::IPv6Neighbors(entry.ipv6_neighbors.clone()),
-                _ => continue,
-            };
-
-            let mut output = filter_output_with_lookup(
-                raw_output,
-                device_name,
-                identity,
-                &pmap,
-                self.policy.admin_group(),
-                &self.public_vlans,
-            );
-
-            if let Some(asn) = command.filter_asn {
-                output = apply_asn_filter(output, device_name, asn, &pmap);
-            }
-            if let Some(ref vlan) = command.filter_vlan {
-                output = apply_vlan_filter(output, vlan);
-            }
-            output = annotate_mac_participants(output, device_name, &pmap, &participants);
-
-            results.push(DeviceResult {
-                device: device_name.to_string(),
-                success: true,
-                output,
-            });
-        }
-        results
+        let mut devices: Vec<(&String, &DeviceStateCache)> = cache
+            .iter()
+            .filter(|(name, _)| command.device.as_ref().is_none_or(|d| d == *name))
+            .collect();
+        devices.sort_unstable_by_key(|(name, _)| name.as_str());
+        devices
+            .into_iter()
+            .filter_map(|(device, entry)| {
+                let output = self.post_process(entry.output_for(command)?, device, command, identity);
+                Some(DeviceResult { device: device.clone(), success: true, output: DeviceOutput::Data(output) })
+            })
+            .collect()
     }
-}
-
-// ---------------------------------------------------------------------------
-// Device state cache helpers
-// ---------------------------------------------------------------------------
-
-/// Returns true if all devices have data for `resource` within `ttl_secs`.
-/// ttl_secs == 0 means always serve from cache regardless of age.
-// Retained alongside `ttl_for_resource` for TTL-gated cache serving (not
-// currently wired — cache is served unconditionally when populated).
-#[allow(dead_code)]
-fn cache_is_fresh(
-    cache: &HashMap<String, DeviceStateCache>,
-    resource: Resource,
-    ttl_secs: u64,
-) -> bool {
-    if ttl_secs == 0 {
-        return true;
-    }
-    let now = std::time::Instant::now();
-    for entry in cache.values() {
-        let at = match resource {
-            Resource::InterfacesStatus => entry.interfaces_at,
-            Resource::LldpNeighbors    => entry.lldp_at,
-            Resource::MacAddressTable  => entry.mac_at,
-            Resource::Optics | Resource::OpticsDetail => entry.optics_at,
-            Resource::OpticsInventory => entry.optics_inventory_at,
-            Resource::Arp => entry.arp_at,
-            Resource::IPv6Neighbors => entry.ipv6_neighbors_at,
-            _ => return false,
-        };
-        match at {
-            None => return false,
-            Some(t) if now.duration_since(t).as_secs() > ttl_secs => return false,
-            _ => {}
-        }
-    }
-    true
 }
 
 // ---------------------------------------------------------------------------
@@ -601,98 +376,63 @@ fn is_valid_interface_name(s: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Post-filters (moved from frontend/common.rs)
+// Command filters
 // ---------------------------------------------------------------------------
 
-/// Filter interfaces/optics output to only ports belonging to the given ASN.
-fn apply_asn_filter(
-    output: CommandOutput,
-    device: &str,
-    asn: u32,
-    pmap: &PortMap,
-) -> CommandOutput {
+/// Filter interfaces/optics output to only ports belonging to the given ASN,
+/// plus the members of that ASN's Port-Channels.
+fn apply_asn_filter(output: CommandOutput, device: &str, asn: u32, pmap: &PortMap) -> CommandOutput {
     let matches_asn = |name: &str| -> bool {
         matches!(pmap.classify(device, name), Some(PortClass::Participant { asn: a }) if *a == asn)
+    };
+    // A Port-Channel name and its base without the .VLAN suffix, so members
+    // naming "Port-Channel114" match a PortMap entry "Port-Channel114.998".
+    let insert_lag = |set: &mut HashSet<String>, name: &str| {
+        set.insert(name.to_string());
+        if let Some(base) = pmap.lag_base(device, name) {
+            set.insert(base.to_string());
+        }
+    };
+    // This ASN's Port-Channels on this device according to the PortMap.
+    let mapped_lags = || {
+        let mut set = HashSet::new();
+        for ((dev, name), class) in pmap.iter() {
+            if dev == device && name.starts_with("Port-Channel") && *class == (PortClass::Participant { asn }) {
+                insert_lag(&mut set, name);
+            }
+        }
+        set
+    };
+    let keep = |lags: &HashSet<String>, name: &str, pc: Option<&String>| {
+        matches_asn(name) || pc.is_some_and(|pc| lags.contains(pc))
     };
 
     match output {
         CommandOutput::InterfacesStatus(mut entries) => {
-            // First pass: find Port-Channels (including subinterfaces) that match the ASN.
-            // Collect both the full name and the base name (without .VLAN suffix) so that
-            // member interfaces referencing "Port-Channel114" are found when the PortMap
-            // entry is "Port-Channel114.998".
-            let mut matched_pcs: std::collections::HashSet<String> =
-                std::collections::HashSet::new();
-            for e in entries.iter() {
+            // LAGs come from the entries themselves (Port-Channel rows).
+            let mut lags = HashSet::new();
+            for e in &entries {
                 if e.name.starts_with("Port-Channel") && matches_asn(&e.name) {
-                    matched_pcs.insert(e.name.clone());
-                    // Also insert base name (strip .VLAN suffix)
-                    if let Some(base) = pmap.lag_base(device, &e.name) {
-                        matched_pcs.insert(base.to_string());
-                    }
+                    insert_lag(&mut lags, &e.name);
                 }
             }
-
-            // Keep entries that match the ASN directly OR are members of a matched PC
-            entries.retain(|e| {
-                matches_asn(&e.name)
-                    || e.port_channel.as_ref().is_some_and(|pc| matched_pcs.contains(pc))
-            });
+            entries.retain(|e| keep(&lags, &e.name, e.port_channel.as_ref()));
             CommandOutput::InterfacesStatus(entries)
         }
         CommandOutput::Optics(mut entries) => {
-            // Same Port-Channel member logic as InterfacesStatus
-            let mut matched_pcs: std::collections::HashSet<String> =
-                std::collections::HashSet::new();
-            for e in entries.iter() {
-                if let Some(ref pc) = e.port_channel {
-                    if matches_asn(pc) {
-                        matched_pcs.insert(pc.clone());
-                        if let Some(base) = pmap.lag_base(device, pc) {
-                            matched_pcs.insert(base.to_string());
-                        }
-                    }
+            // LAGs from the members' port_channel field, plus the PortMap.
+            let mut lags = mapped_lags();
+            for pc in entries.iter().filter_map(|e| e.port_channel.as_deref()) {
+                if matches_asn(pc) {
+                    insert_lag(&mut lags, pc);
                 }
             }
-            // Also check the PortMap directly for Port-Channels belonging to this ASN
-            for (key, class) in pmap.iter() {
-                if key.0 == device {
-                    if let PortClass::Participant { asn: a } = *class {
-                        if a == asn && key.1.starts_with("Port-Channel") {
-                            matched_pcs.insert(key.1.clone());
-                            if let Some(base) = pmap.lag_base(device, &key.1) {
-                                matched_pcs.insert(base.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-            entries.retain(|e| {
-                matches_asn(&e.name)
-                    || e.port_channel.as_ref().is_some_and(|pc| matched_pcs.contains(pc))
-            });
+            entries.retain(|e| keep(&lags, &e.name, e.port_channel.as_ref()));
             CommandOutput::Optics(entries)
         }
         CommandOutput::OpticsDetail(mut entries) => {
-            // Same logic for OpticsDetail
-            let mut matched_pcs: std::collections::HashSet<String> =
-                std::collections::HashSet::new();
-            for (key, class) in pmap.iter() {
-                if key.0 == device {
-                    if let PortClass::Participant { asn: a } = *class {
-                        if a == asn && key.1.starts_with("Port-Channel") {
-                            matched_pcs.insert(key.1.clone());
-                            if let Some(base) = pmap.lag_base(device, &key.1) {
-                                matched_pcs.insert(base.to_string());
-                            }
-                        }
-                    }
-                }
-            }
-            entries.retain(|e| {
-                matches_asn(&e.name)
-                    || e.port_channel.as_ref().is_some_and(|pc| matched_pcs.contains(pc))
-            });
+            let lags = mapped_lags();
+            entries.retain(|e| keep(&lags, &e.name, e.port_channel.as_ref()));
             CommandOutput::OpticsDetail(entries)
         }
         CommandOutput::OpticsInventory(mut entries) => {

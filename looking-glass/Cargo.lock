@@ -1777,6 +1777,7 @@ dependencies = [
  "axum",
  "chrono",
  "clap",
+ "futures",
  "lg-types",
  "looking-glass",
  "reqwest",
@@ -1878,33 +1879,24 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arc-swap",
- "async-trait",
  "axum",
  "chrono",
- "clap",
  "dashmap",
  "futures",
  "jsonwebtoken",
  "lg-types",
  "owo-colors",
- "rand",
- "regex",
  "reqwest",
- "rmcp",
  "rusqlite",
  "russh",
- "schemars",
  "serde",
  "serde_json",
  "serde_yaml",
- "ssh-encoding 0.2.0",
  "tabled",
  "tempfile",
  "thiserror",
  "tokio",
- "tokio-util",
  "tracing",
- "tracing-subscriber",
  "uuid",
 ]
 
@@ -3028,7 +3020,7 @@ dependencies = [
  "sha3",
  "signature 3.0.0",
  "spki",
- "ssh-encoding 0.3.0",
+ "ssh-encoding",
  "ssh-key",
  "subtle",
  "thiserror",
@@ -3046,7 +3038,7 @@ checksum = "3aec6cb630dbe85d72ffd7bcd95f07e1bd69f9f270ee8adfa1afe443a6331438"
 dependencies = [
  "log",
  "nix",
- "ssh-encoding 0.3.0",
+ "ssh-encoding",
  "windows-sys 0.61.2",
 ]
 
@@ -3519,15 +3511,9 @@ dependencies = [
  "ctutils",
  "des",
  "poly1305",
- "ssh-encoding 0.3.0",
+ "ssh-encoding",
  "zeroize",
 ]
-
-[[package]]
-name = "ssh-encoding"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb9242b9ef4108a78e8cd1a2c98e193ef372437f8c22be363075233321dd4a15"
 
 [[package]]
 name = "ssh-encoding"
@@ -3566,7 +3552,7 @@ dependencies = [
  "sha2",
  "signature 3.0.0",
  "ssh-cipher",
- "ssh-encoding 0.3.0",
+ "ssh-encoding",
  "zeroize",
 ]
 

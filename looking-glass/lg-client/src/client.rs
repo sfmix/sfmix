@@ -1,11 +1,21 @@
+use std::time::Duration;
+
 use anyhow::{anyhow, Result};
 use lg_types::command::Command;
 use lg_types::identity::Identity;
-use lg_types::rpc::{DeviceInfo, DeviceResultEvent, ErrorEvent, ExecuteRequest, ServiceInfo, StreamLineEvent, StreamEndEvent};
+use lg_types::metrics::{MetricsReport, MetricsRequest};
+use lg_types::rpc::{DeviceResultEvent, ErrorEvent, ExecuteRequest, ServiceInfo, StreamEndEvent, StreamLineEvent};
+use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::sse::SseLineParser;
+
+/// How long a frontend waits for lg-server's RPC listener at startup before
+/// giving up and letting systemd restart it. lg-server binds RPC in about ten
+/// seconds (the device-cache warm runs in the background), so this is headroom
+/// for a slow NetBox fetch on lg-server's startup path.
+const READY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Event emitted by the RPC client during command execution.
 #[derive(Debug)]
@@ -30,6 +40,16 @@ pub struct RpcClient {
     http: reqwest::Client,
 }
 
+/// Turn a non-2xx response into an error carrying its status and body.
+async fn check(resp: reqwest::Response, what: &str) -> Result<reqwest::Response> {
+    if resp.status().is_success() {
+        return Ok(resp);
+    }
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    Err(anyhow!("RPC {what} failed: {status} {body}"))
+}
+
 impl RpcClient {
     pub fn new(base_url: &str, secret: &str) -> Self {
         // `connect_timeout` bounds only connection establishment, so it is safe
@@ -39,7 +59,7 @@ impl RpcClient {
         // request open indefinitely, since that ties up the TLS front-end's
         // connection slots and starves new handshakes.
         let http = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(5))
+            .connect_timeout(Duration::from_secs(5))
             .build()
             .expect("building reqwest RPC client");
         Self {
@@ -49,9 +69,30 @@ impl RpcClient {
         }
     }
 
+    /// Frontend startup: build a client whose shared secret comes from the
+    /// `secret_env` environment variable, then wait for lg-server to answer.
+    pub async fn connect(base_url: &str, secret_env: &str) -> Result<(Self, ServiceInfo)> {
+        info!("Connecting to RPC backend at {base_url}");
+        let secret = std::env::var(secret_env).unwrap_or_else(|_| {
+            warn!("RPC secret env var '{secret_env}' not set");
+            String::new()
+        });
+        let client = Self::new(base_url, &secret);
+        let info = client.wait_for_ready(READY_TIMEOUT).await?;
+        info!("Connected to {} ({} devices)", info.name, info.device_count);
+        Ok((client, info))
+    }
+
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.http.get(format!("{}{path}", self.base_url)).header("X-RPC-Secret", &self.secret)
+    }
+
+    fn post(&self, path: &str) -> reqwest::RequestBuilder {
+        self.http.post(format!("{}{path}", self.base_url)).header("X-RPC-Secret", &self.secret)
+    }
+
     /// Execute a command, returning a channel of SSE events.
     ///
-    /// The caller receives events as they arrive from the server.
     /// The channel closes when the server sends a `done` event or the
     /// connection drops.
     pub async fn execute(
@@ -60,73 +101,30 @@ impl RpcClient {
         identity: Identity,
         rate_key: String,
     ) -> Result<mpsc::Receiver<ExecuteEvent>> {
-        let req = ExecuteRequest {
-            command,
-            identity,
-            rate_key,
-        };
-
-        let resp = self
-            .http
-            .post(format!("{}/rpc/v1/execute", self.base_url))
-            .header("X-RPC-Secret", &self.secret)
-            .header("Content-Type", "application/json")
-            .json(&req)
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("RPC execute failed: {} {}", status, body));
-        }
+        let req = ExecuteRequest { command, identity, rate_key };
+        let resp = check(self.post("/rpc/v1/execute").json(&req).send().await?, "execute").await?;
 
         let (tx, rx) = mpsc::channel(64);
-
-        // Spawn a task to read the SSE stream and forward events
-        let resp_bytes = resp;
         tokio::spawn(async move {
-            if let Err(e) = read_sse_stream(resp_bytes, tx).await {
+            if let Err(e) = read_sse_stream(resp, tx).await {
                 warn!("SSE stream error: {e}");
             }
         });
-
         Ok(rx)
     }
 
-    /// List available devices.
-    pub async fn list_devices(&self) -> Result<Vec<DeviceInfo>> {
-        let resp = self
-            .http
-            .get(format!("{}/rpc/v1/devices", self.base_url))
-            .header("X-RPC-Secret", &self.secret)
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("RPC list_devices failed: {} {}", status, body));
-        }
-
-        Ok(resp.json().await?)
-    }
-
-    /// Wait until lg-server is ready, retrying with backoff for up to `timeout_secs`.
-    pub async fn wait_for_ready(&self, timeout_secs: u64) -> Result<ServiceInfo> {
-        use std::time::{Duration, Instant};
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    /// Wait until lg-server is ready, retrying with backoff for up to `timeout`.
+    pub async fn wait_for_ready(&self, timeout: Duration) -> Result<ServiceInfo> {
+        let deadline = tokio::time::Instant::now() + timeout;
         let mut delay = Duration::from_millis(200);
         loop {
             match self.service_info().await {
                 Ok(info) => return Ok(info),
+                Err(e) if tokio::time::Instant::now() >= deadline => {
+                    return Err(e.context(format!("lg-server not ready after {}s", timeout.as_secs())));
+                }
                 Err(e) => {
-                    if Instant::now() >= deadline {
-                        return Err(e.context(format!(
-                            "lg-server not ready after {timeout_secs}s"
-                        )));
-                    }
-                    tracing::info!("Waiting for lg-server to be ready: {e}");
+                    info!("Waiting for lg-server to be ready: {e}");
                     tokio::time::sleep(delay).await;
                     delay = (delay * 2).min(Duration::from_secs(5));
                 }
@@ -134,56 +132,31 @@ impl RpcClient {
         }
     }
 
-    /// Get service info.
     pub async fn service_info(&self) -> Result<ServiceInfo> {
-        let resp = self
-            .http
-            .get(format!("{}/rpc/v1/service-info", self.base_url))
-            .header("X-RPC-Secret", &self.secret)
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("RPC service_info failed: {} {}", status, body));
-        }
-
+        let resp = check(self.get("/rpc/v1/service-info").send().await?, "service_info").await?;
         Ok(resp.json().await?)
     }
 
     /// Generic GET that returns raw JSON (for proxying participants, netbox, etc.).
     pub async fn get_json(&self, path: &str) -> Result<serde_json::Value> {
-        let resp = self
-            .http
-            .get(format!("{}{}", self.base_url, path))
-            .header("X-RPC-Secret", &self.secret)
-            .timeout(std::time::Duration::from_secs(15))
-            .send()
-            .await?;
+        let resp = self.get(path).timeout(Duration::from_secs(15)).send().await?;
+        Ok(check(resp, &format!("GET {path}")).await?.json().await?)
+    }
 
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("RPC GET {} failed: {} {}", path, status, body));
-        }
-
-        Ok(resp.json().await?)
+    /// Generic GET returning the raw `reqwest::Response` for streaming binary
+    /// bodies (e.g. evidence pcaps) without buffering them in memory.
+    pub async fn get_raw(&self, path: &str) -> Result<reqwest::Response> {
+        check(self.get(path).send().await?, &format!("GET {path}")).await
     }
 
     /// Query time-series metrics. `Ok(Err((status, message)))` carries an
     /// application error from lg-server (403 denied, 400 bad request, …);
     /// `Err` is a transport failure.
-    pub async fn metrics(
-        &self,
-        req: &lg_types::metrics::MetricsRequest,
-    ) -> Result<std::result::Result<lg_types::metrics::MetricsReport, (u16, String)>> {
+    pub async fn metrics(&self, req: &MetricsRequest) -> Result<std::result::Result<MetricsReport, (u16, String)>> {
         let resp = self
-            .http
-            .post(format!("{}/rpc/v1/metrics", self.base_url))
-            .header("X-RPC-Secret", &self.secret)
+            .post("/rpc/v1/metrics")
             // A multi-port range query fans out to many Prometheus calls.
-            .timeout(std::time::Duration::from_secs(60))
+            .timeout(Duration::from_secs(60))
             .json(req)
             .send()
             .await?;
@@ -193,102 +166,68 @@ impl RpcClient {
         }
         Ok(Err((status.as_u16(), resp.text().await.unwrap_or_default())))
     }
-
-    /// Generic GET returning the raw `reqwest::Response` for streaming binary
-    /// bodies (e.g. evidence pcaps) without buffering them in memory.
-    pub async fn get_raw(&self, path: &str) -> Result<reqwest::Response> {
-        let resp = self
-            .http
-            .get(format!("{}{}", self.base_url, path))
-            .header("X-RPC-Secret", &self.secret)
-            .send()
-            .await?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(anyhow!("RPC GET {} failed: {} {}", path, status, body));
-        }
-        Ok(resp)
-    }
 }
 
-/// Read an SSE response stream, parsing events and forwarding them.
-async fn read_sse_stream(
-    response: reqwest::Response,
-    tx: mpsc::Sender<ExecuteEvent>,
-) -> Result<()> {
+/// Read an SSE response, parsing events and forwarding them until `done`.
+async fn read_sse_stream(response: reqwest::Response, tx: mpsc::Sender<ExecuteEvent>) -> Result<()> {
     let body = response.text().await?;
     let mut parser = SseLineParser::new();
-
-    for line in body.lines() {
-        if let Some(event) = parser.feed_line(line) {
-            match dispatch_sse_event(&event.event, &event.data) {
-                Some(ev) => {
-                    if tx.send(ev).await.is_err() {
-                        break; // receiver dropped
-                    }
-                }
-                None => {
-                    if event.event == "done" {
-                        break;
-                    }
-                }
+    let events = body.lines().filter_map(|line| parser.feed_line(line)).collect::<Vec<_>>();
+    for event in events.into_iter().chain(parser.flush()) {
+        if event.event == "done" {
+            break;
+        }
+        if let Some(ev) = decode_sse_event(&event.event, &event.data) {
+            if tx.send(ev).await.is_err() {
+                break; // receiver dropped
             }
         }
     }
-
-    // Flush any trailing event
-    if let Some(event) = parser.flush() {
-        if let Some(ev) = dispatch_sse_event(&event.event, &event.data) {
-            let _ = tx.send(ev).await;
-        }
-    }
-
     Ok(())
 }
 
-fn dispatch_sse_event(event_type: &str, data: &str) -> Option<ExecuteEvent> {
+fn parse<T: DeserializeOwned>(event_type: &str, data: &str, wrap: fn(T) -> ExecuteEvent) -> Option<ExecuteEvent> {
+    serde_json::from_str(data)
+        .map(wrap)
+        .map_err(|e| warn!("Failed to parse {event_type} event: {e}"))
+        .ok()
+}
+
+fn decode_sse_event(event_type: &str, data: &str) -> Option<ExecuteEvent> {
     match event_type {
-        "result" => {
-            match serde_json::from_str::<DeviceResultEvent>(data) {
-                Ok(r) => Some(ExecuteEvent::Result(r)),
-                Err(e) => {
-                    warn!("Failed to parse result event: {e}");
-                    None
-                }
-            }
-        }
-        "stream_line" => {
-            match serde_json::from_str::<StreamLineEvent>(data) {
-                Ok(r) => Some(ExecuteEvent::StreamLine(r)),
-                Err(e) => {
-                    warn!("Failed to parse stream_line event: {e}");
-                    None
-                }
-            }
-        }
-        "stream_end" => {
-            match serde_json::from_str::<StreamEndEvent>(data) {
-                Ok(r) => Some(ExecuteEvent::StreamEnd(r)),
-                Err(e) => {
-                    warn!("Failed to parse stream_end event: {e}");
-                    None
-                }
-            }
-        }
-        "error" => {
-            match serde_json::from_str::<ErrorEvent>(data) {
-                Ok(r) => Some(ExecuteEvent::Error(r)),
-                Err(e) => {
-                    warn!("Failed to parse error event: {e}");
-                    None
-                }
-            }
-        }
+        "result" => parse(event_type, data, ExecuteEvent::Result),
+        "stream_line" => parse(event_type, data, ExecuteEvent::StreamLine),
+        "stream_end" => parse(event_type, data, ExecuteEvent::StreamEnd),
+        "error" => parse(event_type, data, ExecuteEvent::Error),
         "done" => None,
         _ => {
             warn!("Unknown SSE event type: {event_type}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_each_event_type() {
+        assert!(matches!(
+            decode_sse_event("stream_line", r#"{"device":"d","line":"64 bytes"}"#),
+            Some(ExecuteEvent::StreamLine(StreamLineEvent { ref line, .. })) if line == "64 bytes"
+        ));
+        assert!(matches!(decode_sse_event("stream_end", r#"{"device":"d"}"#), Some(ExecuteEvent::StreamEnd(_))));
+        assert!(matches!(
+            decode_sse_event("error", r#"{"code":"rate_limited","message":"slow down"}"#),
+            Some(ExecuteEvent::Error(ErrorEvent { ref code, .. })) if code == "rate_limited"
+        ));
+        assert!(matches!(
+            decode_sse_event("result", r#"{"device":"d","success":true,"output":{"Participants":"x"}}"#),
+            Some(ExecuteEvent::Result(_))
+        ));
+        assert!(decode_sse_event("done", "").is_none());
+        assert!(decode_sse_event("bogus", "{}").is_none());
+        assert!(decode_sse_event("error", "not json").is_none());
     }
 }

@@ -105,17 +105,6 @@ pub enum AddressFamily {
     IPv6,
 }
 
-/// Result of executing a command against a device.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct CommandResult {
-    /// The device that was queried
-    pub device: String,
-    /// Structured output from the device
-    pub output: crate::structured::CommandOutput,
-    /// Whether the command executed successfully
-    pub success: bool,
-}
-
 /// Whether a resource targets a specific participant port (and thus
 /// requires ownership checks for non-admin authenticated users).
 impl Resource {
@@ -129,12 +118,24 @@ impl Resource {
     }
 }
 
-#[allow(dead_code)]
 impl Command {
-    /// Whether this command requires authentication to access participant ports.
-    /// Core/infrastructure ports are always accessible; participant ports need auth.
-    pub fn requires_auth_for_participant_port(&self) -> bool {
-        self.resource.is_port_scoped() && self.target.is_some()
+    /// A command with no target, device or filters (IPv4).
+    pub fn new(verb: Verb, resource: Resource) -> Self {
+        Self {
+            verb,
+            resource,
+            target: None,
+            device: None,
+            address_family: AddressFamily::IPv4,
+            filter_asn: None,
+            filter_vlan: None,
+            filter_source: None,
+        }
+    }
+
+    /// `show <resource>`, the common case for the API frontends.
+    pub fn show(resource: Resource) -> Self {
+        Self::new(Verb::Show, resource)
     }
 
     /// Whether this command runs once on the looking-glass host instead of on

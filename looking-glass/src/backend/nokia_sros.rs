@@ -1,16 +1,14 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::command::{Command, CommandResult, Resource, Verb};
-use crate::config::{DeviceConfig, Platform};
+use crate::command::{Command, Resource, Verb};
+use crate::config::DeviceConfig;
 use crate::structured::*;
 
-use super::driver::DeviceDriver;
-use super::ssh::{nokia_shell_exec, ssh_exec, ssh_exec_stream, ConnectionPool, NokiaShellPool};
+use super::ssh::{nokia_shell_exec, ssh_exec, ConnectionPool, NokiaShellPool};
 
 /// Nokia SR-OS MD-CLI device driver.
 ///
@@ -544,13 +542,9 @@ impl NokiaSrosDriver {
 
 }
 
-#[async_trait]
-impl DeviceDriver for NokiaSrosDriver {
-    fn platform(&self) -> Platform {
-        Platform::NokiaSros
-    }
-
-    async fn execute(&self, command: &Command) -> Result<CommandResult> {
+impl NokiaSrosDriver {
+    /// Run a command and parse its output.
+    pub async fn execute(&self, command: &Command) -> Result<CommandOutput> {
         let output = match (&command.verb, &command.resource) {
             (Verb::Show, Resource::InterfacesStatus) => {
                 // Base router L3 interfaces
@@ -618,36 +612,10 @@ impl DeviceDriver for NokiaSrosDriver {
                 let val = self.exec_json_value("service vprn * interface * ipv6 neighbor-discovery").await?;
                 CommandOutput::IPv6Neighbors(self.parse_vprn_arp(&val, true))
             }
-            (Verb::Ping, Resource::NetworkReachability) | (Verb::Traceroute, Resource::NetworkReachability) => {
-                let target = command
-                    .target
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("destination required"))?;
-                // Ping/traceroute are streaming commands - output streams directly
-                let cli_command = match command.verb {
-                    Verb::Ping => format!("ping {target}"),
-                    Verb::Traceroute => format!("traceroute {target}"),
-                    _ => unreachable!(),
-                };
-                let rx = ssh_exec_stream(&self.pool, &self.config, &cli_command).await?;
-                CommandOutput::Stream(rx)
-            }
             _ => anyhow::bail!("unsupported command for Nokia SR-OS"),
         };
 
-        Ok(CommandResult {
-            device: self.config.name.clone(),
-            output,
-            success: true,
-        })
-    }
-
-    async fn is_alive(&self) -> bool {
-        false
-    }
-
-    async fn close(&self) -> Result<()> {
-        Ok(())
+        Ok(output)
     }
 }
 

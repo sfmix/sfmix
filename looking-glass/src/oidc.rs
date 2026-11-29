@@ -104,6 +104,22 @@ struct IdTokenClaims {
 }
 
 impl OidcClient {
+    /// Frontend startup: a client for the `auth:` block if there is one.
+    /// A config the client can't be built from is logged and treated as absent.
+    pub fn from_auth(auth: Option<&crate::config::AuthConfig>) -> Option<Self> {
+        let oidc = &auth?.oidc;
+        match Self::new(oidc) {
+            Ok(c) => {
+                info!("OIDC client configured for {}", oidc.issuer);
+                Some(c)
+            }
+            Err(e) => {
+                tracing::warn!("Failed to create OIDC client: {e}");
+                None
+            }
+        }
+    }
+
     pub fn new(config: &OidcConfig) -> Result<Self> {
         let http = Client::builder()
             .timeout(Duration::from_secs(30))

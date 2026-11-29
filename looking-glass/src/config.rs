@@ -2,12 +2,11 @@ use anyhow::Result;
 use serde::Deserialize;
 use std::path::Path;
 
+/// lg-server configuration (`lg-server.yml`).
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct Config {
     pub service: ServiceConfig,
-    pub site: SiteConfig,
-    pub listen: ListenConfig,
+    pub rpc: RpcConfig,
     #[serde(default)]
     pub auth: Option<AuthConfig>,
     #[serde(default)]
@@ -19,14 +18,43 @@ pub struct Config {
     #[serde(default)]
     pub policies: Option<PolicySourceConfig>,
     #[serde(default)]
-    pub frontend_limits: Option<FrontendLimitsConfig>,
-    #[serde(default)]
     pub vlans: VlanVisibilityConfig,
     #[serde(default)]
     pub device_cache: DeviceCacheConfig,
     /// Discovered ARP/NDP neighbor polling (lg-neighborhood-watch sensor).
     #[serde(default)]
     pub discovered: Option<DiscoveredNeighborsConfig>,
+    /// Prometheus source for `/rpc/v1/metrics`; unset disables the endpoint.
+    #[serde(default)]
+    pub metrics: Option<MetricsConfig>,
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        Ok(serde_yaml::from_str(&std::fs::read_to_string(path)?)?)
+    }
+
+    /// The OIDC admin group, or the default when auth isn't configured.
+    pub fn admin_group(&self) -> String {
+        self.auth.as_ref().map_or_else(default_admin_group, |a| a.oidc.admin_group.clone())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RpcConfig {
+    #[serde(default = "default_rpc_bind")]
+    pub bind: String,
+    /// Name of the environment variable holding the shared secret.
+    #[serde(default = "default_rpc_secret_env")]
+    pub secret_env: String,
+}
+
+fn default_rpc_secret_env() -> String {
+    "LG_RPC_SECRET".to_string()
+}
+
+fn default_rpc_bind() -> String {
+    "127.0.0.1:9090".to_string()
 }
 
 /// Prometheus source for the time-series metrics RPC (`/rpc/v1/metrics`).
@@ -130,86 +158,8 @@ pub struct VlanVisibilityConfig {
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 pub struct ServiceConfig {
     pub name: String,
-    #[serde(default)]
-    pub operator: Option<String>,
-    #[serde(default)]
-    pub operator_url: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[allow(dead_code)]
-pub struct SiteConfig {
-    pub name: String,
-    #[serde(default)]
-    pub display_name: Option<String>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct ListenConfig {
-    #[serde(default)]
-    pub telnet: Option<TelnetListenConfig>,
-    #[serde(default)]
-    pub ssh: Option<SshListenConfig>,
-    /// Unified HTTP frontend serving REST API + MCP on a single port.
-    #[serde(default)]
-    pub http: Option<HttpListenConfig>,
-    /// Deprecated: use `http` instead. Kept for backward compatibility.
-    #[serde(default)]
-    pub mcp: Option<McpListenConfig>,
-    /// Deprecated: use `http` instead. Kept for backward compatibility.
-    #[serde(default)]
-    pub rest: Option<RestListenConfig>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct TelnetListenConfig {
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default = "default_telnet_bind")]
-    pub bind: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SshListenConfig {
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default = "default_ssh_bind")]
-    pub bind: String,
-    pub host_key: String,
-    /// Path to the SSH CA private key used for signing user certificates.
-    /// If absent, certificate issuance is disabled (login command won't inject certs).
-    #[serde(default)]
-    pub ca_key: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[allow(dead_code)]
-pub struct McpListenConfig {
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default = "default_mcp_bind")]
-    pub bind: String,
-    #[serde(default = "default_mcp_transport")]
-    pub transport: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct HttpListenConfig {
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default = "default_http_bind")]
-    pub bind: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RestListenConfig {
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    #[serde(default = "default_rest_bind")]
-    pub bind: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -387,6 +337,16 @@ pub struct FrontendLimitsConfig {
     pub max_connections_per_source: u32,
 }
 
+impl Default for FrontendLimitsConfig {
+    fn default() -> Self {
+        Self {
+            idle_timeout_secs: default_idle_timeout_secs(),
+            max_connections: default_max_connections(),
+            max_connections_per_source: default_max_connections_per_source(),
+        }
+    }
+}
+
 fn default_idle_timeout_secs() -> u64 {
     300
 }
@@ -454,28 +414,14 @@ fn default_ssh_probe_interval_secs() -> u64 {
 /// Per-resource-type TTL overrides (seconds). Falls back to `default` when absent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct DeviceCacheTtlConfig {
-    /// Default TTL when no per-resource override is set. 0 = always serve from cache.
+    /// How long cached state counts as fresh, for the cache status display.
     #[serde(default = "default_cache_ttl")]
     pub default: u64,
-    #[serde(default)]
-    pub optics: Option<u64>,
-    #[serde(default)]
-    pub interfaces: Option<u64>,
-    #[serde(default)]
-    pub lldp_neighbors: Option<u64>,
-    #[serde(default)]
-    pub mac_address_table: Option<u64>,
 }
 
 impl Default for DeviceCacheTtlConfig {
     fn default() -> Self {
-        Self {
-            default: default_cache_ttl(),
-            optics: None,
-            interfaces: None,
-            lldp_neighbors: None,
-            mac_address_table: None,
-        }
+        Self { default: default_cache_ttl() }
     }
 }
 
@@ -483,54 +429,22 @@ fn default_cache_ttl() -> u64 {
     60
 }
 
-impl Config {
-    pub fn load(path: &Path) -> Result<Self> {
-        let contents = std::fs::read_to_string(path)?;
-        let config: Config = serde_yaml::from_str(&contents)?;
-        Ok(config)
-    }
-}
-
 fn default_true() -> bool {
     true
 }
 
-fn default_telnet_bind() -> String {
-    "[::]:23".to_string()
-}
-
-fn default_ssh_bind() -> String {
-    "[::]:2222".to_string()
-}
-
-fn default_mcp_bind() -> String {
-    "[::]:8080".to_string()
-}
-
-fn default_mcp_transport() -> String {
-    "sse".to_string()
-}
-
-fn default_http_bind() -> String {
-    "[::]:8080".to_string()
-}
-
-fn default_rest_bind() -> String {
-    "[::]:8081".to_string()
-}
-
-fn default_group_prefix() -> String {
+pub fn default_group_prefix() -> String {
     "as".to_string()
 }
 
 /// Default admin group name used when no OIDC config is present.
 pub const DEFAULT_ADMIN_GROUP: &str = "IX Administrators";
 
-fn default_admin_group() -> String {
+pub fn default_admin_group() -> String {
     DEFAULT_ADMIN_GROUP.to_string()
 }
 
-fn default_cert_lifetime() -> u64 {
+pub fn default_cert_lifetime() -> u64 {
     43200 // 12 hours
 }
 

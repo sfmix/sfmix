@@ -5,8 +5,6 @@ use tabled::builder::Builder;
 use tabled::settings::Style;
 use tabled::settings::style::HorizontalLine;
 
-use tokio::sync::mpsc;
-
 use crate::structured::*;
 
 /// Whether to emit ANSI color codes in rendered output.
@@ -752,7 +750,6 @@ pub fn render(output: &CommandOutput, color: ColorMode) -> String {
         CommandOutput::OpticsInventory(entries) => render_optics_inventory(entries, color),
         CommandOutput::Arp(entries) => render_arp(entries, color),
         CommandOutput::IPv6Neighbors(entries) => render_arp(entries, color),
-        CommandOutput::Stream(_) => String::new(),
         CommandOutput::Participants(s) => s.clone(),
         CommandOutput::NetboxStatus(s) => s.clone(),
         CommandOutput::DeviceCacheStatus(s) => s.clone(),
@@ -1191,18 +1188,6 @@ pub fn format_auth_banner(
     out.push_str(&bot);
     out.push('\n');
     out
-}
-
-/// Drain a streaming command receiver into a single collected string.
-///
-/// Used for `CommandOutput::Stream` (ping, traceroute) where the backend
-/// yields output line-by-line via an mpsc channel.
-pub async fn drain_stream(rx: &mut mpsc::Receiver<String>) -> String {
-    let mut lines = Vec::new();
-    while let Some(line) = rx.recv().await {
-        lines.push(line);
-    }
-    lines.join("\n")
 }
 
 #[cfg(test)]
