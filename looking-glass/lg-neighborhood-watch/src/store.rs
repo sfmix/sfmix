@@ -84,6 +84,38 @@ struct Entry {
     last_mismatched_mac: Option<String>,
 }
 
+/// ip -> (family, mac -> Entry)
+type Map = HashMap<String, (String, HashMap<String, Entry>)>;
+
+/// Fold one observation into the map, then enforce the per-IP MAC cap.
+fn fold(map: &mut Map, obs: Observation, now: DateTime<Utc>) {
+    let now = now.to_rfc3339();
+    let (fam, macs) = map
+        .entry(obs.ip)
+        .or_insert_with(|| (obs.family.clone(), HashMap::new()));
+    *fam = obs.family;
+    let mismatched = obs.mismatched_mac;
+    macs.entry(obs.mac)
+        .and_modify(|e| {
+            e.last_heard = now.clone();
+            e.iface = obs.iface.clone();
+            e.count += 1;
+            if let Some(m) = &mismatched {
+                e.mismatch_count += 1;
+                e.last_mismatched_mac = Some(m.clone());
+            }
+        })
+        .or_insert(Entry {
+            first_heard: now.clone(),
+            last_heard: now,
+            iface: obs.iface,
+            count: 1,
+            mismatch_count: if mismatched.is_some() { 1 } else { 0 },
+            last_mismatched_mac: mismatched,
+        });
+    cap_macs(macs);
+}
+
 /// Drain observations, maintaining the table and republishing on a tick.
 /// When `ttl_secs` is set, entries not re-heard within the TTL are decayed.
 pub async fn run_writer(
@@ -91,8 +123,7 @@ pub async fn run_writer(
     table: Arc<ArcSwap<Snapshot>>,
     ttl_secs: Option<u64>,
 ) {
-    // ip -> (family, mac -> Entry)
-    let mut map: HashMap<String, (String, HashMap<String, Entry>)> = HashMap::new();
+    let mut map = Map::new();
     let mut total: u64 = 0;
     let mut dirty = false;
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -101,32 +132,8 @@ pub async fn run_writer(
         tokio::select! {
             maybe = rx.recv() => {
                 let Some(obs) = maybe else { break };
-                let now = Utc::now().to_rfc3339();
                 total += 1;
-                let (fam, macs) = map
-                    .entry(obs.ip)
-                    .or_insert_with(|| (obs.family.clone(), HashMap::new()));
-                *fam = obs.family;
-                let mismatched = obs.mismatched_mac;
-                macs.entry(obs.mac)
-                    .and_modify(|e| {
-                        e.last_heard = now.clone();
-                        e.iface = obs.iface.clone();
-                        e.count += 1;
-                        if let Some(m) = &mismatched {
-                            e.mismatch_count += 1;
-                            e.last_mismatched_mac = Some(m.clone());
-                        }
-                    })
-                    .or_insert(Entry {
-                        first_heard: now.clone(),
-                        last_heard: now,
-                        iface: obs.iface,
-                        count: 1,
-                        mismatch_count: if mismatched.is_some() { 1 } else { 0 },
-                        last_mismatched_mac: mismatched,
-                    });
-                cap_macs(macs);
+                fold(&mut map, obs, Utc::now());
                 dirty = true;
             }
             _ = tick.tick() => {
@@ -148,11 +155,7 @@ pub async fn run_writer(
 
 /// Drop (ip, mac) entries whose `last_heard` is older than `ttl_secs`, then any
 /// IP left with no MACs. Returns true if anything was removed.
-fn prune_stale(
-    map: &mut HashMap<String, (String, HashMap<String, Entry>)>,
-    ttl_secs: u64,
-    now: DateTime<Utc>,
-) -> bool {
+fn prune_stale(map: &mut Map, ttl_secs: u64, now: DateTime<Utc>) -> bool {
     let cutoff = now - chrono::Duration::seconds(ttl_secs as i64);
     let mut removed = false;
     map.retain(|_ip, (_fam, macs)| {
@@ -194,7 +197,7 @@ fn ts_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-fn build_snapshot(map: &HashMap<String, (String, HashMap<String, Entry>)>, total: u64) -> Snapshot {
+fn build_snapshot(map: &Map, total: u64) -> Snapshot {
     let mut rows = Vec::new();
     let mut conflict_count = 0;
     for (ip, (family, macs)) in map {
@@ -239,50 +242,74 @@ mod tests {
         }
     }
 
+    fn obs(ip: &str, mac: &str, iface: &str, mismatched: Option<&str>) -> Observation {
+        Observation {
+            ip: ip.into(),
+            family: if ip.contains(':') { "IPv6" } else { "IPv4" }.into(),
+            mac: mac.into(),
+            iface: iface.into(),
+            mismatched_mac: mismatched.map(str::to_string),
+        }
+    }
+
     #[test]
     fn mismatch_counters_fold_and_carry_to_the_row() {
-        let obs = |mac: &str, mismatched: Option<&str>| Observation {
-            ip: "2001:db8::1".into(),
-            family: "IPv6".into(),
-            mac: mac.into(),
-            iface: "vlan998".into(),
-            mismatched_mac: mismatched.map(str::to_string),
-        };
         // Two mismatching sightings of the reflector and one clean sighting of the
         // real owner fold into one map; the reflector row carries mismatch_count=2.
-        let mut map: HashMap<String, (String, HashMap<String, Entry>)> = HashMap::new();
-        for o in [
-            obs("0a:00:05:18:9d:49", Some("aa:bb:cc:00:00:01")),
-            obs("0a:00:05:18:9d:49", Some("aa:bb:cc:00:00:01")),
-            obs("aa:bb:cc:00:00:01", None),
-        ] {
-            let now = "2026-06-19T00:00:00Z".to_string();
-            let (_fam, macs) = map.entry(o.ip).or_insert_with(|| (o.family.clone(), HashMap::new()));
-            let mismatched = o.mismatched_mac;
-            macs.entry(o.mac)
-                .and_modify(|e| {
-                    e.count += 1;
-                    if let Some(m) = &mismatched {
-                        e.mismatch_count += 1;
-                        e.last_mismatched_mac = Some(m.clone());
-                    }
-                })
-                .or_insert(Entry {
-                    first_heard: now.clone(),
-                    last_heard: now,
-                    iface: o.iface,
-                    count: 1,
-                    mismatch_count: if mismatched.is_some() { 1 } else { 0 },
-                    last_mismatched_mac: mismatched,
-                });
-        }
+        let mut map = Map::new();
+        let now = at("2026-06-19T00:00:00Z");
+        fold(&mut map, obs("2001:db8::1", "00:00:5e:00:53:49", "vlan998", Some("00:00:5e:00:53:01")), now);
+        fold(&mut map, obs("2001:db8::1", "00:00:5e:00:53:49", "vlan998", Some("00:00:5e:00:53:01")), now);
+        fold(&mut map, obs("2001:db8::1", "00:00:5e:00:53:01", "vlan998", None), now);
         let snap = build_snapshot(&map, 3);
-        let reflector = snap.rows.iter().find(|r| r.mac == "0a:00:05:18:9d:49").unwrap();
+        let reflector = snap.rows.iter().find(|r| r.mac == "00:00:5e:00:53:49").unwrap();
         assert_eq!(reflector.mismatch_count, 2);
-        assert_eq!(reflector.mismatched_mac.as_deref(), Some("aa:bb:cc:00:00:01"));
-        let owner = snap.rows.iter().find(|r| r.mac == "aa:bb:cc:00:00:01").unwrap();
+        assert_eq!(reflector.mismatched_mac.as_deref(), Some("00:00:5e:00:53:01"));
+        let owner = snap.rows.iter().find(|r| r.mac == "00:00:5e:00:53:01").unwrap();
         assert_eq!(owner.mismatch_count, 0, "the clean owner row carries no mismatch");
         assert_eq!(owner.mismatched_mac, None);
+    }
+
+    #[test]
+    fn fold_updates_last_heard_and_iface_and_snapshot_json_is_stable() {
+        let mut map = Map::new();
+        let t0 = at("2026-06-19T00:00:00Z");
+        let t1 = at("2026-06-19T00:00:05.123456789Z");
+        fold(&mut map, obs("192.0.2.1", "00:00:5e:00:53:01", "vlan998", None), t0);
+        fold(&mut map, obs("192.0.2.1", "00:00:5e:00:53:01", "vlan999", Some("00:00:5e:00:53:02")), t1);
+        fold(&mut map, obs("192.0.2.1", "00:00:5e:00:53:03", "vlan998", None), t0);
+        fold(&mut map, obs("2001:db8::1", "00:00:5e:00:53:04", "vlan998", None), t1);
+        let snap = build_snapshot(&map, 4);
+        assert_eq!(
+            serde_json::to_string(&snap).unwrap(),
+            concat!(
+                r#"{"rows":["#,
+                r#"{"ip":"192.0.2.1","family":"IPv4","mac":"00:00:5e:00:53:01","#,
+                r#""first_heard":"2026-06-19T00:00:00+00:00","last_heard":"2026-06-19T00:00:05.123456789+00:00","#,
+                r#""iface":"vlan999","count":2,"mismatch_count":1,"mismatched_mac":"00:00:5e:00:53:02"},"#,
+                r#"{"ip":"192.0.2.1","family":"IPv4","mac":"00:00:5e:00:53:03","#,
+                r#""first_heard":"2026-06-19T00:00:00+00:00","last_heard":"2026-06-19T00:00:00+00:00","#,
+                r#""iface":"vlan998","count":1,"mismatch_count":0},"#,
+                r#"{"ip":"2001:db8::1","family":"IPv6","mac":"00:00:5e:00:53:04","#,
+                r#""first_heard":"2026-06-19T00:00:05.123456789+00:00","last_heard":"2026-06-19T00:00:05.123456789+00:00","#,
+                r#""iface":"vlan998","count":1,"mismatch_count":0}"#,
+                r#"],"ip_count":2,"conflict_count":1,"observation_count":4}"#,
+            )
+        );
+    }
+
+    #[test]
+    fn fold_caps_macs_per_ip_evicting_the_oldest() {
+        let mut map = Map::new();
+        let t0 = at("2026-06-19T00:00:00Z");
+        for i in 0..=MAX_MACS_PER_IP {
+            let mac = format!("00:00:5e:00:53:{i:02x}");
+            fold(&mut map, obs("192.0.2.1", &mac, "vlan998", None), t0 + chrono::Duration::seconds(i as i64));
+        }
+        let macs = &map["192.0.2.1"].1;
+        assert_eq!(macs.len(), MAX_MACS_PER_IP);
+        assert!(!macs.contains_key("00:00:5e:00:53:00"), "oldest evicted");
+        assert!(macs.contains_key("00:00:5e:00:53:01"));
     }
 
     fn at(s: &str) -> DateTime<Utc> {
@@ -291,7 +318,7 @@ mod tests {
 
     #[test]
     fn prune_drops_only_stale_macs_and_empty_ips() {
-        let mut map: HashMap<String, (String, HashMap<String, Entry>)> = HashMap::new();
+        let mut map = Map::new();
         // IP with one fresh + one stale MAC (a migration in progress).
         let mut macs = HashMap::new();
         macs.insert("aa:aa".to_string(), entry("2026-06-18T23:50:00Z")); // stale (40m old)
@@ -315,7 +342,7 @@ mod tests {
 
     #[test]
     fn prune_is_a_noop_when_all_fresh() {
-        let mut map: HashMap<String, (String, HashMap<String, Entry>)> = HashMap::new();
+        let mut map = Map::new();
         let mut macs = HashMap::new();
         macs.insert("aa:aa".to_string(), entry("2026-06-19T00:29:30Z"));
         map.insert("10.0.0.1".to_string(), ("IPv4".to_string(), macs));
