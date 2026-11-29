@@ -19,7 +19,7 @@
 //! [`AnomalyStore::record_bum`]; RPC handlers read via
 //! [`AnomalyStore::list_events`] / [`AnomalyStore::get_event`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -29,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension};
 use tracing::{info, warn};
 
 use crate::structured::AnomalyEvent;
-use lg_types::structured::EVENT_KIND_BUM_PROTOCOL;
+use lg_types::structured::{EVENT_KIND_BUM_PROTOCOL, EVENT_KIND_MAC_SWEEP, EVENT_KIND_NEW_MAC};
 
 /// Build the anomaly store from the discovered-neighbors config, or `None` when
 /// `anomaly_db` is unset (recording disabled) or the DB fails to open (logged).
@@ -65,7 +65,7 @@ struct OpenSweep {
     id: String,
     last_seen: DateTime<Utc>,
     flap_count: u64,
-    ips: std::collections::HashSet<String>,
+    ips: HashSet<String>,
 }
 
 /// Maximum claimed IPs retained per sweep event (bounds row/JSON size against a
@@ -115,7 +115,7 @@ pub struct ConflictRecord {
     /// The event the observation was attributed to.
     pub event_id: String,
     /// True when a brand-new event was opened (vs. a flap rolled into an open
-    /// one). Phase 2 uses this to decide whether to trigger a pcap snapshot.
+    /// one); only new events trigger an evidence snapshot.
     pub is_new: bool,
 }
 
@@ -258,9 +258,9 @@ impl AnomalyStore {
                 if now - last > cooldown {
                     continue; // window already lapsed: leave it closed.
                 }
-                if kind == lg_types::structured::EVENT_KIND_MAC_SWEEP {
+                if kind == EVENT_KIND_MAC_SWEEP {
                     // Keyed on the offending MAC; restore the claimed-IP set.
-                    let ips: std::collections::HashSet<String> = claimed_ips
+                    let ips: HashSet<String> = claimed_ips
                         .as_deref()
                         .and_then(|j| serde_json::from_str(j).ok())
                         .unwrap_or_default();
@@ -321,13 +321,8 @@ impl AnomalyStore {
         count: u64,
         now: DateTime<Utc>,
     ) -> Option<ConflictRecord> {
-        match self.record_bum_inner(mac, protocol, severity, asn, tenant, details, count, now) {
-            Ok(r) => Some(r),
-            Err(e) => {
-                warn!("Failed to record LAN-hygiene event for {mac}/{protocol}: {e}");
-                None
-            }
-        }
+        let r = self.record_bum_inner(mac, protocol, severity, asn, tenant, details, count, now);
+        or_warn(r, || format!("Failed to record LAN-hygiene event for {mac}/{protocol}"))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -382,8 +377,7 @@ impl AnomalyStore {
         }
 
         if let Some(prev) = open_bum.remove(&key) {
-            conn.execute("UPDATE nd_events SET closed = 1 WHERE id = ?1", rusqlite::params![prev.id])
-                .context("closing expired bum event")?;
+            close_event(conn, &prev.id).context("closing expired bum event")?;
         }
         let id = uuid::Uuid::new_v4().to_string();
         let detail_json =
@@ -444,13 +438,8 @@ impl AnomalyStore {
         new_mac: &str,
         now: DateTime<Utc>,
     ) -> Option<ConflictRecord> {
-        match self.record_conflict_inner(ip, family, asn, tenant, old_macs, new_mac, now) {
-            Ok(r) => Some(r),
-            Err(e) => {
-                warn!("Failed to record ND anomaly for {ip} (new MAC {new_mac}): {e}");
-                None
-            }
-        }
+        let r = self.record_conflict_inner(ip, family, asn, tenant, old_macs, new_mac, now);
+        or_warn(r, || format!("Failed to record ND anomaly for {ip} (new MAC {new_mac})"))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -486,16 +475,15 @@ impl AnomalyStore {
         // No open event, or the prior one expired: close the stale one and open a
         // fresh event for this IP.
         if let Some(prev) = open.remove(ip) {
-            conn.execute("UPDATE nd_events SET closed = 1 WHERE id = ?1", rusqlite::params![prev.id])
-                .context("closing expired event")?;
+            close_event(conn, &prev.id).context("closing expired event")?;
         }
         let id = uuid::Uuid::new_v4().to_string();
         let old_macs_json = serde_json::to_string(old_macs).context("serializing old_macs")?;
         conn.execute(
             "INSERT INTO nd_events
                 (id, ip, family, asn, tenant, old_macs, new_mac, opened_at, last_seen, flap_count, evidence_id, closed, kind, claimed_ips)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 1, NULL, 0, 'new_mac_on_ip', NULL)",
-            rusqlite::params![id, ip, family, asn, tenant, old_macs_json, new_mac, now_str],
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 1, NULL, 0, ?9, NULL)",
+            rusqlite::params![id, ip, family, asn, tenant, old_macs_json, new_mac, now_str, EVENT_KIND_NEW_MAC],
         )
         .context("inserting nd_event")?;
         open.insert(ip.to_string(), OpenEvent { id: id.clone(), last_seen: now, flap_count: 1 });
@@ -526,13 +514,8 @@ impl AnomalyStore {
         classification: Option<&str>,
         now: DateTime<Utc>,
     ) -> Option<ConflictRecord> {
-        match self.record_mac_sweep_inner(mac, family, asn, tenant, claimed_ips, classification, now) {
-            Ok(r) => Some(r),
-            Err(e) => {
-                warn!("Failed to record ND MAC-sweep for {mac}: {e}");
-                None
-            }
-        }
+        let r = self.record_mac_sweep_inner(mac, family, asn, tenant, claimed_ips, classification, now);
+        or_warn(r, || format!("Failed to record ND MAC-sweep for {mac}"))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -580,20 +563,16 @@ impl AnomalyStore {
 
         // No open sweep (or it expired): close the stale one and open a fresh one.
         if let Some(prev) = open_sweeps.remove(mac) {
-            conn.execute("UPDATE nd_events SET closed = 1 WHERE id = ?1", rusqlite::params![prev.id])
-                .context("closing expired sweep")?;
+            close_event(conn, &prev.id).context("closing expired sweep")?;
         }
-        let mut ips: std::collections::HashSet<String> = std::collections::HashSet::new();
-        for ip in claimed_ips.iter().take(MAX_CLAIMED_IPS) {
-            ips.insert(ip.clone());
-        }
+        let ips: HashSet<String> = claimed_ips.iter().take(MAX_CLAIMED_IPS).cloned().collect();
         let id = uuid::Uuid::new_v4().to_string();
         let ips_json = serde_json::to_string(&sorted(&ips)).context("serializing claimed_ips")?;
         conn.execute(
             "INSERT INTO nd_events
                 (id, ip, family, asn, tenant, old_macs, new_mac, opened_at, last_seen, flap_count, evidence_id, closed, kind, claimed_ips, classification)
-             VALUES (?1, '', ?2, ?3, ?4, '[]', ?5, ?6, ?6, 1, NULL, 0, 'mac_claims_many_ips', ?7, ?8)",
-            rusqlite::params![id, family, asn, tenant, mac, now_str, ips_json, classification],
+             VALUES (?1, '', ?2, ?3, ?4, '[]', ?5, ?6, ?6, 1, NULL, 0, ?7, ?8, ?9)",
+            rusqlite::params![id, family, asn, tenant, mac, now_str, EVENT_KIND_MAC_SWEEP, ips_json, classification],
         )
         .context("inserting sweep event")?;
         open_sweeps.insert(mac.to_string(), OpenSweep { id: id.clone(), last_seen: now, flap_count: 1, ips });
@@ -636,7 +615,7 @@ impl AnomalyStore {
         }
     }
 
-    /// Attach an evidence (pcap snapshot) id to an event. Used by Phase 2.
+    /// Attach an evidence (pcap snapshot) id to an event.
     pub fn set_evidence(&self, event_id: &str, evidence_id: &str) -> Result<()> {
         let guard = self.inner.lock().unwrap();
         guard
@@ -795,8 +774,18 @@ fn row_to_event(
     })
 }
 
+/// Mark an event row closed (superseded by a fresh event on the same subject).
+fn close_event(conn: &Connection, id: &str) -> rusqlite::Result<usize> {
+    conn.execute("UPDATE nd_events SET closed = 1 WHERE id = ?1", rusqlite::params![id])
+}
+
+/// Log and swallow a recording error: bookkeeping must never break the poll loop.
+fn or_warn<T>(r: Result<T>, what: impl FnOnce() -> String) -> Option<T> {
+    r.map_err(|e| warn!("{}: {e}", what())).ok()
+}
+
 /// A stable, sorted Vec view of a string set (for deterministic JSON storage).
-fn sorted(set: &std::collections::HashSet<String>) -> Vec<String> {
+fn sorted(set: &HashSet<String>) -> Vec<String> {
     let mut v: Vec<String> = set.iter().cloned().collect();
     v.sort();
     v
