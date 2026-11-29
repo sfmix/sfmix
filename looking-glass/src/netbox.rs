@@ -71,6 +71,12 @@ impl NetboxParticipant {
         }
         ports
     }
+
+    /// This member's addresses linked (`participant_lag`) to `port`.
+    pub fn ips_on<'a>(&'a self, port: &EnrichedPort) -> impl Iterator<Item = &'a ParticipantIp> {
+        let id = port.interface_id;
+        self.ip_addresses.iter().filter(move |ip| ip.participant_lag_id == Some(id))
+    }
 }
 
 /// How a tenant belongs to the IXP, from its NetBox tag.
@@ -102,6 +108,13 @@ pub struct EnrichedPort {
     pub enabled: bool,
     /// Physical LAG member interfaces (device, interface) for Port-Channel ports.
     pub member_interfaces: Vec<(String, String)>,
+}
+
+impl EnrichedPort {
+    /// Port speed in bps: the rate limit when set, else the interface speed.
+    pub fn effective_speed_bps(&self) -> Option<u64> {
+        self.rate_limit_bps.or(self.speed.map(|mbps| mbps * 1_000_000))
+    }
 }
 
 /// A participant's IP address from NetBox.
@@ -947,18 +960,24 @@ struct PrefixVlanRef {
 
 // ── Custom deserializers ────────────────────────────────────────────
 
+/// A JSON number or string-encoded number as u64; `None` for any other JSON
+/// type. `invalid` is the error for a number that is not a u64.
+fn json_u64<E: de::Error>(v: &serde_json::Value, invalid: &str) -> Option<Result<u64, E>> {
+    use serde_json::Value;
+    match v {
+        Value::Number(n) => Some(n.as_u64().ok_or_else(|| E::custom(invalid))),
+        Value::String(s) => Some(s.parse::<u64>().map_err(E::custom)),
+        _ => None,
+    }
+}
+
 /// Deserialize a NetBox GraphQL ID field (always a string like "123") into u64.
 fn deserialize_string_id<'de, D>(deserializer: D) -> std::result::Result<u64, D::Error>
 where
     D: Deserializer<'de>,
 {
-    use serde_json::Value;
-    let v = Value::deserialize(deserializer)?;
-    match v {
-        Value::String(s) => s.parse::<u64>().map_err(de::Error::custom),
-        Value::Number(n) => n.as_u64().ok_or_else(|| de::Error::custom("invalid number")),
-        _ => Err(de::Error::custom("expected string or number for ID")),
-    }
+    let v = serde_json::Value::deserialize(deserializer)?;
+    json_u64(&v, "invalid number").unwrap_or_else(|| Err(de::Error::custom("expected string or number for ID")))
 }
 
 /// Deserialize a JSON value that may be a number, string-encoded number, or null.
@@ -966,13 +985,11 @@ fn deserialize_optional_u64<'de, D>(deserializer: D) -> std::result::Result<Opti
 where
     D: Deserializer<'de>,
 {
-    use serde_json::Value;
-    let v = Option::<Value>::deserialize(deserializer)?;
-    match v {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n.as_u64().map(Some).ok_or_else(|| de::Error::custom("invalid number")),
-        Some(Value::String(s)) => s.parse::<u64>().map(Some).map_err(de::Error::custom),
-        _ => Err(de::Error::custom("expected number or null")),
+    match Option::<serde_json::Value>::deserialize(deserializer)? {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => json_u64(&v, "invalid number")
+            .map(|r| r.map(Some))
+            .unwrap_or_else(|| Err(de::Error::custom("expected number or null"))),
     }
 }
 
@@ -1016,47 +1033,97 @@ where
     use serde_json::Value;
     let items = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
     items
-        .into_iter()
+        .iter()
         .map(|v| {
-            let id = match &v {
-                Value::Object(map) => map.get("id").cloned().unwrap_or(Value::Null),
+            let id = match v {
+                Value::Object(map) => map.get("id").unwrap_or(&Value::Null),
                 _ => v,
             };
-            match id {
-                Value::Number(n) => n.as_u64().ok_or_else(|| de::Error::custom("invalid id")),
-                Value::String(s) => s.parse::<u64>().map_err(de::Error::custom),
-                _ => Err(de::Error::custom("expected id, string id, or {\"id\": ...}")),
-            }
+            json_u64(id, "invalid id")
+                .unwrap_or_else(|| Err(de::Error::custom("expected id, string id, or {\"id\": ...}")))
         })
         .collect()
 }
 
 /// Deserialize a NetBox custom field that may be a nested object `{"id": 123}`,
-/// a plain integer, or null.
+/// a plain integer, or null. A nested id that is not a number reads as unset.
 fn deserialize_nested_id<'de, D>(deserializer: D) -> std::result::Result<Option<u64>, D::Error>
 where
     D: Deserializer<'de>,
 {
     use serde_json::Value;
-    let v = Option::<Value>::deserialize(deserializer)?;
-    match v {
+    match Option::<Value>::deserialize(deserializer)? {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n.as_u64().map(Some).ok_or_else(|| de::Error::custom("invalid number")),
-        Some(Value::Object(map)) => {
-            if let Some(Value::Number(n)) = map.get("id") {
-                n.as_u64().map(Some).ok_or_else(|| de::Error::custom("invalid nested id"))
-            } else {
-                Ok(None)
-            }
-        }
-        Some(Value::String(s)) => s.parse::<u64>().map(Some).map_err(de::Error::custom),
-        _ => Err(de::Error::custom("expected object with id, number, or null")),
+        Some(Value::Object(map)) => match map.get("id") {
+            Some(id @ Value::Number(_)) => json_u64(id, "invalid nested id").transpose(),
+            _ => Ok(None),
+        },
+        Some(v) => json_u64(&v, "invalid number")
+            .map(|r| r.map(Some))
+            .unwrap_or_else(|| Err(de::Error::custom("expected object with id, number, or null"))),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every numeric-ID deserializer against the JSON shapes NetBox may send.
+    /// `Err` holds the error message.
+    #[test]
+    fn numeric_id_deserializers() {
+        use serde_json::{json, Value};
+        fn run<T>(f: fn(Value) -> Result<T, serde_json::Error>, v: Value) -> Result<T, String> {
+            f(v).map_err(|e| e.to_string())
+        }
+        const BAD_DIGIT: &str = "invalid digit found in string";
+
+        let id = |v| run(deserialize_string_id, v);
+        assert_eq!(id(json!("123")), Ok(123));
+        assert_eq!(id(json!(123)), Ok(123));
+        assert_eq!(id(json!("x")), Err(BAD_DIGIT.into()));
+        assert_eq!(id(json!(-1)), Err("invalid number".into()));
+        assert_eq!(id(json!(1.5)), Err("invalid number".into()));
+        assert_eq!(id(json!(null)), Err("expected string or number for ID".into()));
+        assert_eq!(id(json!({"id": 1})), Err("expected string or number for ID".into()));
+
+        let opt = |v| run(deserialize_optional_u64, v);
+        assert_eq!(opt(json!(null)), Ok(None));
+        assert_eq!(opt(json!(7)), Ok(Some(7)));
+        assert_eq!(opt(json!("7")), Ok(Some(7)));
+        assert_eq!(opt(json!("")), Err("cannot parse integer from empty string".into()));
+        assert_eq!(opt(json!(-7)), Err("invalid number".into()));
+        assert_eq!(opt(json!({"id": 7})), Err("expected number or null".into()));
+        assert_eq!(opt(json!(true)), Err("expected number or null".into()));
+
+        let opt32 = |v| run(deserialize_optional_u32, v);
+        assert_eq!(opt32(json!(null)), Ok(None));
+        assert_eq!(opt32(json!("4294967295")), Ok(Some(u32::MAX)));
+        assert_eq!(opt32(json!(4294967296u64)), Err("out of range integral type conversion attempted".into()));
+        assert_eq!(opt32(json!([1])), Err("expected number or null".into()));
+
+        let list = |v| run(deserialize_id_list, v);
+        assert_eq!(list(json!(null)), Ok(vec![]));
+        assert_eq!(list(json!([])), Ok(vec![]));
+        assert_eq!(list(json!([3, "4", {"id": 5}, {"id": "6"}])), Ok(vec![3, 4, 5, 6]));
+        assert_eq!(list(json!([{"name": "x"}])), Err(r#"expected id, string id, or {"id": ...}"#.into()));
+        assert_eq!(list(json!([null])), Err(r#"expected id, string id, or {"id": ...}"#.into()));
+        assert_eq!(list(json!([{"id": -1}])), Err("invalid id".into()));
+        assert_eq!(list(json!(["x"])), Err(BAD_DIGIT.into()));
+
+        let nested = |v| run(deserialize_nested_id, v);
+        assert_eq!(nested(json!(null)), Ok(None));
+        assert_eq!(nested(json!(9)), Ok(Some(9)));
+        assert_eq!(nested(json!("9")), Ok(Some(9)));
+        assert_eq!(nested(json!({"id": 9})), Ok(Some(9)));
+        // A string or missing nested id reads as unset, not an error.
+        assert_eq!(nested(json!({"id": "9"})), Ok(None));
+        assert_eq!(nested(json!({})), Ok(None));
+        assert_eq!(nested(json!({"id": -9})), Err("invalid nested id".into()));
+        assert_eq!(nested(json!(-9)), Err("invalid number".into()));
+        assert_eq!(nested(json!("x")), Err(BAD_DIGIT.into()));
+        assert_eq!(nested(json!([9])), Err("expected object with id, number, or null".into()));
+    }
 
     #[test]
     fn participant_type_accepts_string_and_choice_object() {

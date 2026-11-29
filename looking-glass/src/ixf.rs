@@ -113,8 +113,7 @@ fn build_connection_list(p: &NetboxParticipant, ixp_data: &NetboxIxpData) -> Vec
 
     let mut connections = Vec::new();
     for port in p.ip_ports(ixp_data) {
-        // if_speed: rate_limit_bps/1e6 or speed (already Mbps)
-        let if_speed = port.rate_limit_bps.map(|rl| rl / 1_000_000).or(port.speed);
+        let if_speed = port.effective_speed_bps().map(|bps| bps / 1_000_000);
         let mut if_entry = serde_json::json!({ "switch_id": port.device_id });
         if let Some(speed) = if_speed {
             if_entry["if_speed"] = serde_json::json!(speed);
@@ -122,12 +121,7 @@ fn build_connection_list(p: &NetboxParticipant, ixp_data: &NetboxIxpData) -> Vec
 
         // Pair this port's addresses up by family: one vlan_list entry per
         // (IPv4, IPv6) pair, so a second address on the same port isn't lost.
-        let on_port = |family: &str| -> Vec<&ParticipantIp> {
-            p.ip_addresses
-                .iter()
-                .filter(|ip| ip.participant_lag_id == Some(port.interface_id) && ip.family == family)
-                .collect()
-        };
+        let on_port = |family: &str| -> Vec<&ParticipantIp> { p.ips_on(port).filter(|ip| ip.family == family).collect() };
         let (v4, v6) = (on_port("IPv4"), on_port("IPv6"));
         let vlan_list: Vec<serde_json::Value> = (0..v4.len().max(v6.len()))
             .map(|i| {
@@ -247,5 +241,27 @@ mod tests {
         }
         let ts = v["timestamp"].as_str().unwrap();
         assert!(ts.ends_with('Z') && ts.len() == 20, "RFC 3339 UTC timestamp, got {ts}");
+    }
+
+    #[test]
+    fn if_speed_prefers_rate_limit_and_is_omitted_when_unknown() {
+        let mut limited = port(10, 1, 100_000);
+        limited.rate_limit_bps = Some(20_000_000_000);
+        let mut unknown = port(20, 2, 0);
+        unknown.speed = None;
+        let ixp = NetboxIxpData {
+            peering_ports: [limited, unknown].into_iter().map(|p| (p.interface_id, p)).collect(),
+            ..Default::default()
+        };
+        let ps = vec![participant(
+            64512,
+            Some(IxpMembership::Participant),
+            vec![],
+            vec![ip("192.0.2.10", 10), ip("192.0.2.20", 20)],
+        )];
+        let v = build_ixf_export(&ixp, &ps);
+        let conns = &v["member_list"][0]["connection_list"];
+        assert_eq!(conns[0]["if_list"], serde_json::json!([{ "switch_id": 1, "if_speed": 20_000 }]));
+        assert_eq!(conns[1]["if_list"], serde_json::json!([{ "switch_id": 2 }]));
     }
 }

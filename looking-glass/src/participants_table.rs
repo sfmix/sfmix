@@ -67,17 +67,12 @@ pub fn build_participants_table(
 }
 
 fn table_port(ixp_data: &NetboxIxpData, p: &NetboxParticipant, port: &EnrichedPort) -> TablePort {
-    let (speed, speed_bps) = if let Some(rl) = port.rate_limit_bps {
-        (Some(format!("{} Gbit/s", rl / 1_000_000_000)), rl)
-    } else if let Some(mbps) = port.speed {
-        (Some(format!("{} Gbit/s", mbps / 1000)), mbps * 1_000_000)
-    } else {
-        (None, 0)
-    };
+    let speed_bps = port.effective_speed_bps();
+    let speed = speed_bps.map(|bps| format!("{} Gbit/s", bps / 1_000_000_000));
     // Last address of each family linked to this port (participant_lag).
     let mut ipv4 = None;
     let mut ipv6 = None;
-    for ip in p.ip_addresses.iter().filter(|ip| ip.participant_lag_id == Some(port.interface_id)) {
+    for ip in p.ips_on(port) {
         match ip.family.as_str() {
             "IPv4" => ipv4 = Some(ip.address.as_str()),
             "IPv6" => ipv6 = Some(ip.address.as_str()),
@@ -85,7 +80,7 @@ fn table_port(ixp_data: &NetboxIxpData, p: &NetboxParticipant, port: &EnrichedPo
         }
     }
     let location = ixp_data.site(&port.site).map(|s| s.facility.clone()).unwrap_or_default();
-    port_row(speed, speed_bps, location, ipv4, ipv6)
+    port_row(speed, speed_bps.unwrap_or(0), location, ipv4, ipv6)
 }
 
 fn port_row(
@@ -227,5 +222,28 @@ mod tests {
         assert_eq!((port.ipv4.as_str(), port.ipv4_integer), (PENDING, 0));
         assert_eq!((port.ipv6.as_str(), port.ipv6_integer), (PENDING, 0));
         assert_eq!(port.location, "");
+    }
+
+    #[test]
+    fn unknown_speed_is_null_and_sub_gig_rounds_down() {
+        let ixp = NetboxIxpData::default();
+        let mut p = participant(64512, Some(IxpMembership::Participant));
+        for (id, speed) in [(12, None), (13, Some(2_500))] {
+            p.enriched_ports.push(EnrichedPort {
+                device: "switch01.tst01".into(),
+                interface: format!("Ethernet{id}"),
+                device_id: 1,
+                site: "tst01".into(),
+                interface_id: id,
+                speed,
+                rate_limit_bps: None,
+                enabled: true,
+                member_interfaces: Vec::new(),
+            });
+        }
+        let t = build_participants_table(&ixp, &[p]);
+        let ports = &t.participants[0].peering_ports;
+        assert_eq!((ports[0].speed.as_deref(), ports[0].speed_bps), (None, 0));
+        assert_eq!((ports[1].speed.as_deref(), ports[1].speed_bps), (Some("2 Gbit/s"), 2_500_000_000));
     }
 }
