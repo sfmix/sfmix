@@ -57,11 +57,10 @@ pub struct NeighborRow {
     /// Times this (ip, mac) was seen sourced by a frame whose link-layer option
     /// (NDP) or sender-hardware-address (ARP) named a different MAC than the outer
     /// Ethernet source — the reflection fingerprint. Zero for normal traffic.
-    #[serde(default)]
     pub mismatch_count: u64,
     /// The most recent counterpart MAC from those mismatching frames (the original
     /// owner whose frame this MAC re-flooded). `None` when never mismatched.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mismatched_mac: Option<String>,
 }
 
@@ -76,8 +75,8 @@ pub struct Snapshot {
 
 #[derive(Debug, Clone)]
 struct Entry {
-    first_heard: String,
-    last_heard: String,
+    first_heard: DateTime<Utc>,
+    last_heard: DateTime<Utc>,
     iface: String,
     count: u64,
     mismatch_count: u64,
@@ -89,7 +88,6 @@ type Map = HashMap<String, (String, HashMap<String, Entry>)>;
 
 /// Fold one observation into the map, then enforce the per-IP MAC cap.
 fn fold(map: &mut Map, obs: Observation, now: DateTime<Utc>) {
-    let now = now.to_rfc3339();
     let (fam, macs) = map
         .entry(obs.ip)
         .or_insert_with(|| (obs.family.clone(), HashMap::new()));
@@ -97,7 +95,7 @@ fn fold(map: &mut Map, obs: Observation, now: DateTime<Utc>) {
     let mismatched = obs.mismatched_mac;
     macs.entry(obs.mac)
         .and_modify(|e| {
-            e.last_heard = now.clone();
+            e.last_heard = now;
             e.iface = obs.iface.clone();
             e.count += 1;
             if let Some(m) = &mismatched {
@@ -106,7 +104,7 @@ fn fold(map: &mut Map, obs: Observation, now: DateTime<Utc>) {
             }
         })
         .or_insert(Entry {
-            first_heard: now.clone(),
+            first_heard: now,
             last_heard: now,
             iface: obs.iface,
             count: 1,
@@ -160,9 +158,7 @@ fn prune_stale(map: &mut Map, ttl_secs: u64, now: DateTime<Utc>) -> bool {
     let mut removed = false;
     map.retain(|_ip, (_fam, macs)| {
         macs.retain(|_mac, e| {
-            let fresh = DateTime::parse_from_rfc3339(&e.last_heard)
-                .map(|t| t.with_timezone(&Utc) >= cutoff)
-                .unwrap_or(true); // keep unparseable rather than silently drop
+            let fresh = e.last_heard >= cutoff;
             if !fresh {
                 removed = true;
             }
@@ -178,7 +174,7 @@ fn cap_macs(macs: &mut HashMap<String, Entry>) {
     while macs.len() > MAX_MACS_PER_IP {
         let oldest = macs
             .iter()
-            .min_by(|a, b| ts_cmp(&a.1.last_heard, &b.1.last_heard))
+            .min_by_key(|(_, e)| e.last_heard)
             .map(|(k, _)| k.clone());
         match oldest {
             Some(k) => {
@@ -186,14 +182,6 @@ fn cap_macs(macs: &mut HashMap<String, Entry>) {
             }
             None => break,
         }
-    }
-}
-
-/// Order two RFC3339 timestamps (lexical fallback for unparseable input).
-fn ts_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    match (DateTime::parse_from_rfc3339(a), DateTime::parse_from_rfc3339(b)) {
-        (Ok(ta), Ok(tb)) => ta.cmp(&tb),
-        _ => a.cmp(b),
     }
 }
 
@@ -209,8 +197,8 @@ fn build_snapshot(map: &Map, total: u64) -> Snapshot {
                 ip: ip.clone(),
                 family: family.clone(),
                 mac: mac.clone(),
-                first_heard: e.first_heard.clone(),
-                last_heard: e.last_heard.clone(),
+                first_heard: e.first_heard.to_rfc3339(),
+                last_heard: e.last_heard.to_rfc3339(),
                 iface: e.iface.clone(),
                 count: e.count,
                 mismatch_count: e.mismatch_count,
@@ -233,8 +221,8 @@ mod tests {
 
     fn entry(last_heard: &str) -> Entry {
         Entry {
-            first_heard: last_heard.to_string(),
-            last_heard: last_heard.to_string(),
+            first_heard: at(last_heard),
+            last_heard: at(last_heard),
             iface: "vlan998".into(),
             count: 1,
             mismatch_count: 0,
