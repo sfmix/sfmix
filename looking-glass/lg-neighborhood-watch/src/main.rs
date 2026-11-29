@@ -10,7 +10,6 @@
 //! conflict history live in lg-server, which polls this sensor's `/neighbors`.
 
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -61,7 +60,7 @@ async fn main() -> Result<()> {
     let table = Arc::new(ArcSwap::from_pointee(store::Snapshot::default()));
     let targets = Arc::new(ArcSwap::from_pointee(Vec::<String>::new()));
     let last_lg_sync = Arc::new(ArcSwap::from_pointee(None::<String>));
-    let dropped = Arc::new(AtomicU64::new(0));
+    let counters = Arc::new(capture::Counters::default());
 
     // Writer task: drain observations into the published snapshot.
     let (tx, rx) = tokio::sync::mpsc::channel::<store::Observation>(4096);
@@ -107,9 +106,6 @@ async fn main() -> Result<()> {
     // capture threads fold into one bounded table (bum.rs).
     let bum_table = Arc::new(ArcSwap::from_pointee(bum::BumSnapshot::default()));
     let bum_frames: bum::FrameStore = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
-    let bum_dropped = Arc::new(AtomicU64::new(0));
-    let kernel_frames = Arc::new(AtomicU64::new(0));
-    let kernel_drops = Arc::new(AtomicU64::new(0));
     let (bum_tx, bum_rx) = tokio::sync::mpsc::channel::<bum::BumMsg>(4096);
     {
         let (table, frames) = (bum_table.clone(), bum_frames.clone());
@@ -127,10 +123,6 @@ async fn main() -> Result<()> {
             parsed
         })
         .collect();
-    let classify_ctx = Arc::new(ArcSwap::from_pointee(bum::ClassifyCtx {
-        ignore_src_macs: ignore_src_macs.clone(),
-        ..Default::default()
-    }));
     info!(
         "LAN-hygiene classifier enabled ({} mode, ttl {}s, flood {} pps, {} ignored MACs)",
         cfg.capture_mode.as_str(),
@@ -138,6 +130,10 @@ async fn main() -> Result<()> {
         cfg.bum_flood_pps,
         ignore_src_macs.len()
     );
+    let classify_ctx = Arc::new(ArcSwap::from_pointee(bum::ClassifyCtx {
+        ignore_src_macs,
+        ..Default::default()
+    }));
 
     // Capture threads, one per interface.
     let sinks = capture::CaptureSinks {
@@ -146,10 +142,7 @@ async fn main() -> Result<()> {
         bum_tx,
         ctx: classify_ctx.clone(),
         mode: cfg.capture_mode,
-        dropped: dropped.clone(),
-        bum_dropped: bum_dropped.clone(),
-        kernel_frames: kernel_frames.clone(),
-        kernel_drops: kernel_drops.clone(),
+        counters: counters.clone(),
     };
     for iface in &cfg.interfaces {
         capture::spawn_capture(iface.clone(), sinks.clone());
@@ -171,21 +164,18 @@ async fn main() -> Result<()> {
         let last_sync = last_lg_sync.clone();
         let interval = cfg.lg_poll_interval_secs;
         let ctx = classify_ctx.clone();
-        tokio::spawn(async move { lgpoll::run(rpc, targets, last_sync, interval, ctx, ignore_src_macs).await });
+        tokio::spawn(async move { lgpoll::run(rpc, targets, last_sync, interval, ctx).await });
     }
 
     let state = http::AppState {
         table,
         targets,
         last_lg_sync,
-        dropped,
+        counters,
         ifaces: cfg.interfaces.clone(),
         evidence: evidence_store,
         bum: bum_table,
         bum_frames,
-        bum_dropped,
-        kernel_frames,
-        kernel_drops,
         capture_mode: cfg.capture_mode.as_str(),
     };
     let app = http::router(state);

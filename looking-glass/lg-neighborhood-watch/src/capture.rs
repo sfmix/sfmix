@@ -37,6 +37,19 @@ use crate::store::Observation;
 /// Largest frame we read (jumbo frames are truncated; nothing we parse is that deep).
 const RECV_BUF: usize = 2048;
 
+/// Capture-path counters, summed across capture threads and served on `/metrics`.
+#[derive(Debug, Default)]
+pub struct Counters {
+    /// Observations dropped on backpressure (neighbor table channel).
+    pub dropped: AtomicU64,
+    /// Hygiene detections dropped on backpressure.
+    pub bum_dropped: AtomicU64,
+    /// Frames the kernel delivered to our socket (PACKET_STATISTICS).
+    pub kernel_frames: AtomicU64,
+    /// Frames the kernel dropped for lack of socket buffer.
+    pub kernel_drops: AtomicU64,
+}
+
 /// Where a capture thread delivers what it sees. Every send is non-blocking
 /// (drop + count on backpressure).
 #[derive(Clone)]
@@ -46,14 +59,7 @@ pub struct CaptureSinks {
     pub bum_tx: mpsc::Sender<BumMsg>,
     pub ctx: Arc<ArcSwap<ClassifyCtx>>,
     pub mode: RxMode,
-    /// Observations dropped on backpressure (neighbor table channel).
-    pub dropped: Arc<AtomicU64>,
-    /// Hygiene detections dropped on backpressure.
-    pub bum_dropped: Arc<AtomicU64>,
-    /// Frames the kernel delivered to our socket (PACKET_STATISTICS).
-    pub kernel_frames: Arc<AtomicU64>,
-    /// Frames the kernel dropped for lack of socket buffer.
-    pub kernel_drops: Arc<AtomicU64>,
+    pub counters: Arc<Counters>,
 }
 
 /// Spawn a dedicated OS thread capturing on `iface`. Returns immediately.
@@ -97,8 +103,8 @@ fn capture_loop(iface: &str, sinks: &CaptureSinks) -> anyhow::Result<()> {
                 let _ = sinks.bum_tx.try_send(BumMsg::Rates(RateSample { iface: iface.to_string(), counts }));
             }
             if let Ok((pkts, drops)) = sock.stats() {
-                sinks.kernel_frames.fetch_add(pkts, Ordering::Relaxed);
-                sinks.kernel_drops.fetch_add(drops, Ordering::Relaxed);
+                sinks.counters.kernel_frames.fetch_add(pkts, Ordering::Relaxed);
+                sinks.counters.kernel_drops.fetch_add(drops, Ordering::Relaxed);
             }
         }
     }
@@ -145,7 +151,7 @@ fn handle_frame(
                 ts_usec,
             };
             if sinks.bum_tx.try_send(BumMsg::Hit(Box::new(obs))).is_err() {
-                sinks.bum_dropped.fetch_add(1, Ordering::Relaxed);
+                sinks.counters.bum_dropped.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -163,7 +169,7 @@ fn handle_frame(
     if let Some(obs) = parse_frame(frame, iface) {
         // Never block the capture thread: drop and count on backpressure.
         if sinks.obs_tx.try_send(obs).is_err() {
-            sinks.dropped.fetch_add(1, Ordering::Relaxed);
+            sinks.counters.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

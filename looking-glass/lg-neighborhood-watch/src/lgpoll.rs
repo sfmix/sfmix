@@ -7,7 +7,6 @@
 //! `/neighbors` and `/bum`. We talk to lg-server directly over RPC
 //! (X-RPC-Secret) — lg-http is the public edge and not on this path.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
@@ -18,14 +17,14 @@ use tracing::{info, warn};
 use crate::bum::ClassifyCtx;
 
 /// Periodically refresh the solicit target set from `/rpc/v1/ix-ip-assignments`
-/// and the classifier context (IX prefixes) from `/rpc/v1/peering-vlans`.
+/// and the classifier context (IX prefixes) from `/rpc/v1/peering-vlans`. The
+/// context's `ignore_src_macs` (static config) carries over on every refresh.
 pub async fn run(
     rpc: RpcClient,
     targets: Arc<ArcSwap<Vec<String>>>,
     last_sync: Arc<ArcSwap<Option<String>>>,
     interval_secs: u64,
     ctx: Arc<ArcSwap<ClassifyCtx>>,
-    ignore_src_macs: HashSet<[u8; 6]>,
 ) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(interval_secs.max(1)));
     loop {
@@ -42,7 +41,7 @@ pub async fn run(
         match rpc.get_json("/rpc/v1/peering-vlans").await {
             Ok(value) => {
                 let (v4, v6) = extract_prefixes(&value);
-                let mut c = ClassifyCtx { ignore_src_macs: ignore_src_macs.clone(), ..Default::default() };
+                let mut c = ClassifyCtx { ignore_src_macs: ctx.load().ignore_src_macs.clone(), ..Default::default() };
                 c.set_v4(&v4);
                 c.set_v6(&v6);
                 info!("refreshed IX prefixes: {} v4, {} v6", c.ix_v4.len(), c.ix_v6.len());
