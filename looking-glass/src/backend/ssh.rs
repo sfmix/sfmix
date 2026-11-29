@@ -52,13 +52,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// model.
 pub(crate) type ConnectionPool = Pool<client::Handle<ClientHandler>>;
 
-/// A reusable russh client session that executes CLI commands on a device.
-///
-/// Connections are **pooled** ([`ConnectionPool`]): one authenticated session per
-/// device, reused across commands (each command runs on a fresh channel), held
-/// open between uses and verified by a transport keepalive plus an idle CLI probe.
-/// This replaced the previous connect → exec → disconnect-per-command model, which
-/// flooded device logs with auth churn.
+/// russh client callbacks: pins the server host key when a fingerprint is
+/// configured.
 pub(crate) struct ClientHandler {
     /// If set, the server's host key SHA-256 fingerprint (as "SHA256:base64...")
     /// must match this value. Obtained via `ssh-keygen -lf /path/to/key`.
@@ -314,6 +309,32 @@ async fn exec_collect(
     Ok(String::from_utf8_lossy(&output).to_string())
 }
 
+/// PTY pixel size for collect/persistent shells. `request_pty` takes columns and
+/// rows as 0 (server default) and this only as the *pixel* size; pagination is
+/// actually disabled by `| no-more` on each command.
+const PTY_PIXELS_LARGE: u32 = 65535;
+
+/// Open a session channel with an `xterm` PTY (0×0 characters, `pixels`×`pixels`)
+/// and a shell. Any failure means the pooled connection is unusable.
+async fn open_pty_shell(
+    handle: &client::Handle<ClientHandler>,
+    pixels: u32,
+) -> Result<Channel<Msg>, OpError> {
+    let channel = handle
+        .channel_open_session()
+        .await
+        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to open SSH channel: {e}")))?;
+    channel
+        .request_pty(false, "xterm", 0, 0, pixels, pixels, &[])
+        .await
+        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to request PTY: {e}")))?;
+    channel
+        .request_shell(true)
+        .await
+        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to request shell: {e}")))?;
+    Ok(channel)
+}
+
 /// Execute a CLI command via SSH PTY+shell and collect the output.
 ///
 /// Some devices (e.g. Nokia SR-OS) require a PTY. We request a PTY and use shell
@@ -325,22 +346,8 @@ async fn shell_collect(
     cli: &str,
     cmd_timeout: Duration,
 ) -> Result<String, OpError> {
-    let mut channel = handle
-        .channel_open_session()
-        .await
-        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to open SSH channel: {e}")))?;
-
-    // Request PTY - required for Nokia SR-OS and some other devices.
-    // Use large terminal dimensions (65535 rows) to avoid pagination.
-    channel
-        .request_pty(false, "xterm", 0, 0, 65535, 65535, &[])
-        .await
-        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to request PTY: {e}")))?;
-
-    channel
-        .request_shell(true)
-        .await
-        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to request shell: {e}")))?;
+    // PTY required for Nokia SR-OS and some other devices.
+    let mut channel = open_pty_shell(handle, PTY_PIXELS_LARGE).await?;
 
     // Send the command followed by exit.
     let cmd_with_exit = format!("{}\nexit\n", cli);
@@ -411,21 +418,7 @@ async fn open_stream_channel(
     handle: &client::Handle<ClientHandler>,
     cli: &str,
 ) -> Result<Channel<Msg>, OpError> {
-    let channel = handle
-        .channel_open_session()
-        .await
-        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to open SSH channel: {e}")))?;
-
-    channel
-        .request_pty(false, "xterm", 0, 0, 0, 0, &[])
-        .await
-        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to request PTY: {e}")))?;
-
-    channel
-        .request_shell(true)
-        .await
-        .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to request shell: {e}")))?;
-
+    let channel = open_pty_shell(handle, 0).await?;
     let cmd_line = format!("{}\n", cli);
     channel
         .data(cmd_line.as_bytes())
@@ -513,7 +506,7 @@ pub(crate) async fn ssh_exec_stream(
         let mut line_buf = Vec::new();
         let start = tokio::time::Instant::now();
 
-        loop {
+        'stream: loop {
             if start.elapsed() > STREAM_TOTAL_TIMEOUT {
                 let _ = tx
                     .send(format!("[timed out after {}s]", STREAM_TOTAL_TIMEOUT.as_secs()))
@@ -533,29 +526,12 @@ pub(crate) async fn ssh_exec_stream(
                     let _ = tx.send("[timed out waiting for output]".to_string()).await;
                     break;
                 }
-                Ok(Some(ChannelMsg::Data { data, .. })) => {
-                    for &byte in data.iter() {
-                        if byte == b'\n' {
-                            let line = String::from_utf8_lossy(&line_buf).to_string();
-                            let line = line.trim_end_matches('\r').to_string();
-                            if tx.send(line).await.is_err() {
-                                break;
-                            }
-                            line_buf.clear();
-                        } else {
-                            line_buf.push(byte);
-                        }
-                    }
-                }
-                Ok(Some(ChannelMsg::ExtendedData { data, ext: 1 })) => {
-                    for &byte in data.iter() {
-                        if byte == b'\n' {
-                            let line = String::from_utf8_lossy(&line_buf).to_string();
-                            let line = line.trim_end_matches('\r').to_string();
-                            let _ = tx.send(line).await;
-                            line_buf.clear();
-                        } else {
-                            line_buf.push(byte);
+                Ok(Some(ChannelMsg::Data { data }))
+                | Ok(Some(ChannelMsg::ExtendedData { data, ext: 1 })) => {
+                    for line in take_lines(&mut line_buf, &data) {
+                        if tx.send(line).await.is_err() {
+                            // Client went away: stop reading and drop the channel.
+                            break 'stream;
                         }
                     }
                 }
@@ -579,6 +555,21 @@ pub(crate) async fn ssh_exec_stream(
     Ok(rx)
 }
 
+/// Append `data` to `buf` and return each completed line (`\n`-terminated,
+/// trailing `\r` removed); the unterminated remainder stays in `buf`.
+fn take_lines(buf: &mut Vec<u8>, data: &[u8]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for &byte in data {
+        if byte == b'\n' {
+            lines.push(String::from_utf8_lossy(buf).trim_end_matches('\r').to_string());
+            buf.clear();
+        } else {
+            buf.push(byte);
+        }
+    }
+    lines
+}
+
 // ── CLI freshness probe + pool construction ──────────────────────────────────
 
 /// Run a tiny, side-effect-free command over the connection to confirm the device
@@ -588,7 +579,8 @@ async fn probe_command(handle: &client::Handle<ClientHandler>, config: &DeviceCo
     let output = match config.platform {
         // EOS exec mode: one command per channel, clean output.
         Platform::AristaEos => exec_collect(handle, config, "show clock", PROBE_TIMEOUT).await,
-        // SR-OS needs PTY+shell.
+        // SR-OS needs PTY+shell. Its raw connections are single-use and normally
+        // never left pooled; this covers one stranded by a cancelled/panicked op.
         Platform::NokiaSros => shell_collect(handle, config, "show system time", PROBE_TIMEOUT).await,
     }
     .map_err(OpError::into_inner)?;
@@ -617,16 +609,7 @@ pub(crate) fn build_pool(
         Box::new(|h: Arc<client::Handle<ClientHandler>>, cfg: DeviceConfig| {
             Box::pin(async move { probe_command(&h, &cfg).await })
         });
-
-    let pool = Arc::new(ConnectionPool::new(
-        connect,
-        is_closed,
-        probe,
-        probe_interval,
-        max_idle,
-    ));
-    pool.clone().spawn_freshness_task();
-    pool
+    ConnectionPool::start(connect, is_closed, probe, probe_interval, max_idle)
 }
 
 // ── Persistent MD-CLI shell session (Nokia SR-OS) ────────────────────────────
@@ -751,15 +734,9 @@ async fn read_until_settled(
                         return Ok(());
                     }
                 }
-                Ok(Some(ChannelMsg::Data { data, .. })) => {
+                Ok(Some(ChannelMsg::Data { data }))
+                | Ok(Some(ChannelMsg::ExtendedData { data, ext: 1 })) => {
                     trace!(bytes = data.len(), "shell session data");
-                    output.extend_from_slice(&data);
-                    got_data = true;
-                    if sros_prompt_tail(&output) {
-                        return Ok(());
-                    }
-                }
-                Ok(Some(ChannelMsg::ExtendedData { data, ext: 1 })) => {
                     output.extend_from_slice(&data);
                     got_data = true;
                     if sros_prompt_tail(&output) {
@@ -792,20 +769,9 @@ async fn read_until_settled(
 /// command's output is clean.
 pub(crate) async fn ssh_connect_shell(config: &DeviceConfig) -> Result<ShellSession> {
     let handle = ssh_connect(config).await?;
-    let mut channel = handle
-        .channel_open_session()
+    let mut channel = open_pty_shell(&handle, PTY_PIXELS_LARGE)
         .await
-        .context("failed to open SR-OS shell channel")?;
-
-    // Large terminal to avoid pagination; combined with `| no-more` per command.
-    channel
-        .request_pty(false, "xterm", 0, 0, 65535, 65535, &[])
-        .await
-        .context("failed to request PTY for SR-OS shell")?;
-    channel
-        .request_shell(true)
-        .await
-        .context("failed to request SR-OS shell")?;
+        .map_err(|e| anyhow::anyhow!("SR-OS shell: {}", e.into_inner()))?;
 
     // Best-effort: drain the login banner / first prompt. Even if this read
     // doesn't cleanly settle, the first real command reads until *its* prompt and
@@ -824,7 +790,6 @@ pub(crate) async fn ssh_connect_shell(config: &DeviceConfig) -> Result<ShellSess
 /// output. Does **not** send `exit` — the channel stays open for reuse.
 async fn shell_session_exec(
     session: &ShellSession,
-    _config: &DeviceConfig,
     cli: &str,
     cmd_timeout: Duration,
 ) -> Result<String, OpError> {
@@ -840,7 +805,7 @@ async fn shell_session_exec(
 /// CLI freshness probe over the persistent shell (keeps it warm + verifies the
 /// device CLI, not just the transport, is responsive).
 async fn shell_session_probe(session: &ShellSession, config: &DeviceConfig) -> Result<()> {
-    let output = shell_session_exec(session, config, "show system time", PROBE_TIMEOUT)
+    let output = shell_session_exec(session, "show system time", PROBE_TIMEOUT)
         .await
         .map_err(OpError::into_inner)?;
     if output.trim().is_empty() {
@@ -864,7 +829,7 @@ pub(crate) async fn nokia_shell_exec(
     // commands. A Retryable error (timeout / closed shell) evicts the session and
     // reconnects a fresh one, retrying the command once.
     pool.run(config, true, move |session| async move {
-        shell_session_exec(&session, config, cli, cmd_timeout).await
+        shell_session_exec(&session, cli, cmd_timeout).await
     })
     .await
 }
@@ -880,16 +845,7 @@ pub(crate) fn build_shell_pool(
     let probe: ProbeFn<ShellSession> = Box::new(|s: Arc<ShellSession>, cfg: DeviceConfig| {
         Box::pin(async move { shell_session_probe(&s, &cfg).await })
     });
-
-    let pool = Arc::new(NokiaShellPool::new(
-        connect,
-        is_closed,
-        probe,
-        probe_interval,
-        max_idle,
-    ));
-    pool.clone().spawn_freshness_task();
-    pool
+    NokiaShellPool::start(connect, is_closed, probe, probe_interval, max_idle)
 }
 
 #[cfg(test)]
@@ -933,6 +889,20 @@ mod tests {
         assert!(!sros_prompt_tail(b"{\n  \"nokia-state:interface\": []\n}"));
         assert!(!sros_prompt_tail(b""));
         assert!(!sros_prompt_tail(b"some text\nmore text"));
+    }
+
+    #[test]
+    fn take_lines_splits_and_keeps_remainder() {
+        let mut buf = Vec::new();
+        assert_eq!(take_lines(&mut buf, b"PING 192.0.2.1\r\n64 bytes"), ["PING 192.0.2.1"]);
+        assert_eq!(buf, b"64 bytes");
+        assert_eq!(take_lines(&mut buf, b" from 192.0.2.1\n\r\n\nrtt"), ["64 bytes from 192.0.2.1", "", ""]);
+        assert_eq!(buf, b"rtt");
+        assert!(take_lines(&mut buf, b"").is_empty());
+        // All trailing CRs are trimmed.
+        assert_eq!(take_lines(&mut Vec::new(), b"a\r\r\n"), ["a"]);
+        // Invalid UTF-8 is replaced, not dropped.
+        assert_eq!(take_lines(&mut Vec::new(), b"\xffok\n"), ["\u{fffd}ok"]);
     }
 
     #[test]

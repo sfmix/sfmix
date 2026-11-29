@@ -33,7 +33,7 @@
 //! The pool is generic over the connection type `H` with injectable
 //! connect / is-closed / probe behaviours, so the pooling logic is unit-tested with
 //! a fake connection and no real device (see tests). Production wires it to russh in
-//! `ssh.rs` (`ConnectionPool` / `build_pool`).
+//! `ssh.rs` (`ConnectionPool` / `build_pool`, `NokiaShellPool` / `build_shell_pool`).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -125,6 +125,19 @@ impl<H: Send + Sync + 'static> Pool<H> {
         }
     }
 
+    /// Build a pool and start its background freshness task.
+    pub(crate) fn start(
+        connect: ConnectFn<H>,
+        is_closed: IsClosedFn<H>,
+        probe: ProbeFn<H>,
+        probe_interval: Duration,
+        max_idle: Option<Duration>,
+    ) -> Arc<Self> {
+        let pool = Arc::new(Self::new(connect, is_closed, probe, probe_interval, max_idle));
+        pool.clone().spawn_freshness_task();
+        pool
+    }
+
     /// Get-or-insert the per-device slot mutex, **dropping the DashMap shard guard
     /// before returning** so callers never `.await` while holding it (deadlock risk).
     fn slot_for(&self, name: &str) -> Arc<Mutex<Slot<H>>> {
@@ -184,35 +197,7 @@ impl<H: Send + Sync + 'static> Pool<H> {
         let slot_arc = self.slot_for(&config.name);
         let mut slot = slot_arc.lock().await;
 
-        let result = match self.get_or_connect(&mut slot, config).await {
-            Err(e) => Err(e),
-            Ok(handle) => match op(handle).await {
-                Ok(v) => {
-                    Self::touch(&mut slot);
-                    Ok(v)
-                }
-                Err(OpError::Fatal(e)) => {
-                    // The channel opened and we talked to the device; the connection
-                    // itself is fine — keep it warm but surface the command error.
-                    Self::touch(&mut slot);
-                    Err(e)
-                }
-                Err(OpError::Retryable(e)) => {
-                    debug!(device = %config.name, error = %e, "pooled connection failed mid-op; reconnecting and retrying once");
-                    slot.conn = None;
-                    match self.get_or_connect(&mut slot, config).await {
-                        Ok(handle) => match op(handle).await {
-                            Ok(v) => {
-                                Self::touch(&mut slot);
-                                Ok(v)
-                            }
-                            Err(e) => Err(e.into_inner()),
-                        },
-                        Err(e) => Err(e),
-                    }
-                }
-            },
-        };
+        let result = self.run_locked(&mut slot, config, op).await;
 
         if !reuse {
             // Single-use: never pool this connection. Dropping the pool's Arc
@@ -221,6 +206,35 @@ impl<H: Send + Sync + 'static> Pool<H> {
             slot.conn = None;
         }
         result
+    }
+
+    /// Body of [`Pool::run`], with the slot lock held.
+    async fn run_locked<T, F, Fut>(&self, slot: &mut Slot<H>, config: &DeviceConfig, op: F) -> Result<T>
+    where
+        F: Fn(Arc<H>) -> Fut,
+        Fut: Future<Output = Result<T, OpError>>,
+    {
+        let handle = self.get_or_connect(slot, config).await?;
+        match op(handle).await {
+            Ok(v) => {
+                Self::touch(slot);
+                Ok(v)
+            }
+            Err(OpError::Fatal(e)) => {
+                // The channel opened and we talked to the device; the connection
+                // itself is fine — keep it warm but surface the command error.
+                Self::touch(slot);
+                Err(e)
+            }
+            Err(OpError::Retryable(e)) => {
+                debug!(device = %config.name, error = %e, "pooled connection failed mid-op; reconnecting and retrying once");
+                slot.conn = None;
+                let handle = self.get_or_connect(slot, config).await?;
+                let v = op(handle).await.map_err(OpError::into_inner)?;
+                Self::touch(slot);
+                Ok(v)
+            }
+        }
     }
 
     /// Acquire a handle for a long-running stream and **release the slot lock**
@@ -479,6 +493,58 @@ mod tests {
         pool.run(&dev, true, op).await.unwrap();
         assert_eq!(attempts.load(Ordering::SeqCst), 2, "op runs twice");
         assert_eq!(h.connects.load(Ordering::SeqCst), 2, "reconnects once");
+    }
+
+    #[tokio::test]
+    async fn retry_failure_surfaces_error_without_third_attempt() {
+        let h = Harness::default();
+        let pool = build(&h, Duration::ZERO, None);
+        let dev = device("sw1");
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let a = attempts.clone();
+        let op = move |_c: Arc<FakeConn>| {
+            let a = a.clone();
+            async move {
+                a.fetch_add(1, Ordering::SeqCst);
+                Err::<(), OpError>(OpError::Retryable(anyhow::anyhow!("dead channel")))
+            }
+        };
+        let err = pool.run(&dev, true, op).await.unwrap_err();
+        assert_eq!(err.to_string(), "dead channel");
+        assert_eq!(attempts.load(Ordering::SeqCst), 2, "one retry only");
+        assert_eq!(h.connects.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn reconnect_failure_on_retry_is_returned() {
+        let h = Harness::default();
+        let pool = build(&h, Duration::ZERO, None);
+        let dev = device("sw1");
+        let hc = h.clone();
+        let op = move |_c: Arc<FakeConn>| {
+            let hc = hc.clone();
+            async move {
+                // Connection dies and the device is now unreachable.
+                hc.connect_fails.store(true, Ordering::SeqCst);
+                Err::<(), OpError>(OpError::Retryable(anyhow::anyhow!("dead channel")))
+            }
+        };
+        let err = pool.run(&dev, true, op).await.unwrap_err();
+        assert_eq!(err.to_string(), "connect failed (test)");
+        assert!(!slot_has_conn(&pool, "sw1"), "dead conn evicted");
+    }
+
+    #[tokio::test]
+    async fn fatal_error_keeps_connection_pooled() {
+        let h = Harness::default();
+        let pool = build(&h, Duration::ZERO, None);
+        let dev = device("sw1");
+        let fatal = |_c: Arc<FakeConn>| async { Err::<(), OpError>(OpError::Fatal(anyhow::anyhow!("timeout"))) };
+        assert!(pool.run(&dev, true, fatal).await.is_err());
+        assert!(slot_has_conn(&pool, "sw1"));
+        // Single-use still drops it.
+        assert!(pool.run(&dev, false, fatal).await.is_err());
+        assert!(!slot_has_conn(&pool, "sw1"));
     }
 
     #[tokio::test]
