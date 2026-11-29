@@ -11,7 +11,7 @@
 //! truncated trailing record (the current chunk may be mid-append).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use tracing::{debug, warn};
@@ -103,16 +103,16 @@ impl<W: Write> PcapWriter<W> {
     }
 }
 
-/// Invoke `visit(ts_sec, ts_usec, frame_bytes)` for each record in a chunk file
-/// whose record timestamp falls in `[start_sec, end_sec]`. Stops cleanly on a
-/// truncated trailing record (a chunk may be mid-append).
-fn scan_chunk(
+/// Invoke `visit(ts_sec, ts_usec, frame_bytes)` for each record in a pcap file
+/// (ring chunk or evidence) whose record timestamp falls in `[start_sec, end_sec]`.
+/// Stops cleanly on a truncated trailing record (a chunk may be mid-append).
+pub fn scan_pcap(
     path: &Path,
     start_sec: u32,
     end_sec: u32,
     visit: &mut impl FnMut(u32, u32, &[u8]),
 ) -> std::io::Result<()> {
-    let mut f = File::open(path)?;
+    let mut f = BufReader::new(File::open(path)?);
     let mut header = [0u8; GLOBAL_HEADER_LEN];
     if f.read_exact(&mut header).is_err() {
         return Ok(()); // empty/short file
@@ -169,7 +169,7 @@ pub fn scan_window(
     mut visit: impl FnMut(u32, u32, &[u8]),
 ) {
     for chunk in chunk_paths(dir) {
-        if let Err(e) = scan_chunk(&chunk, start_sec, end_sec, &mut visit) {
+        if let Err(e) = scan_pcap(&chunk, start_sec, end_sec, &mut visit) {
             warn!("scanning ring chunk {}: {e}", chunk.display());
         }
     }
@@ -246,7 +246,7 @@ fn prune(cfg: &RingConfig) {
     }
 
     // Byte-cap pruning (oldest-first).
-    let mut remaining: Vec<PathBuf> = chunk_paths(&cfg.dir);
+    let remaining = chunk_paths(&cfg.dir);
     let mut total: u64 = remaining
         .iter()
         .map(|p| fs::metadata(p).map(|m| m.len()).unwrap_or(0))
@@ -259,5 +259,52 @@ fn prune(cfg: &RingConfig) {
         }
         idx += 1;
     }
-    remaining.drain(0..idx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    fn chunk(dir: &Path, name: &str, len: usize, age_secs: u64) -> PathBuf {
+        let p = dir.join(name);
+        let f = File::create(&p).unwrap();
+        f.set_len(len as u64).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(age_secs)).unwrap();
+        p
+    }
+
+    #[test]
+    fn prune_drops_expired_then_oldest_over_the_byte_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        chunk(dir, "chunk-0000000001-000001.pcap", 1000, 7200); // past retain_secs
+        chunk(dir, "chunk-0000000002-000002.pcap", 1000, 40);
+        chunk(dir, "chunk-0000000003-000003.pcap", 1000, 30);
+        let c4 = chunk(dir, "chunk-0000000004-000004.pcap", 1000, 20);
+        let c5 = chunk(dir, "chunk-0000000005-000005.pcap", 1000, 10);
+        let other = chunk(dir, "evidence.pcap", 1000, 7200); // not a ring chunk
+        let cfg = RingConfig { dir: dir.to_path_buf(), retain_secs: 3600, max_bytes: 2500, chunk_max_bytes: 1 << 20 };
+        prune(&cfg);
+        assert_eq!(chunk_paths(dir), vec![c4, c5]);
+        assert!(other.exists(), "non-chunk files are left alone");
+    }
+
+    #[test]
+    fn scan_window_filters_by_time_and_stops_at_a_torn_record() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<CapturedFrame>(8);
+        for (s, b) in [(100u32, 1u8), (200, 2), (300, 3)] {
+            tx.send(CapturedFrame { ts_sec: s, ts_usec: 7, data: vec![b; 20] }).unwrap();
+        }
+        drop(tx);
+        run_ring_writer(rx, RingConfig::new(tmp.path().to_path_buf(), 3600, 100 << 20));
+        let chunk = chunk_paths(tmp.path()).pop().unwrap();
+        let mut f = OpenOptions::new().append(true).open(&chunk).unwrap();
+        f.write_all(&[0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 20, 0, 0, 0, 9, 9]).unwrap();
+
+        let mut seen = Vec::new();
+        scan_window(tmp.path(), 150, 300, |s, us, data| seen.push((s, us, data.to_vec())));
+        assert_eq!(seen, vec![(200, 7, vec![2; 20]), (300, 7, vec![3; 20])]);
+    }
 }

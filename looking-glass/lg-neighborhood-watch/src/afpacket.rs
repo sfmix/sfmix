@@ -414,6 +414,9 @@ mod tests {
     fn parses_and_formats_macs() {
         assert_eq!(parse_mac("02:00:00:00:00:01"), Some(OWN));
         assert_eq!(parse_mac("02:00:00:00:00"), None);
+        assert_eq!(parse_mac("ff:ff:ff:ff:ff:ff"), Some([0xff; 6]));
+        assert_eq!(parse_mac("nope"), None);
+        assert_eq!(parse_mac("00:11:22:33:44:55:66"), None, "too many octets");
         assert_eq!(fmt_mac(&OWN), "02:00:00:00:00:01");
     }
 }

@@ -20,7 +20,8 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 use tracing::warn;
 
-use crate::ringbuf::{scan_window, PcapWriter};
+use crate::afpacket::parse_mac;
+use crate::ringbuf::{scan_pcap, scan_window, PcapWriter};
 
 /// At most this many extractions run at once (disk I/O is the bottleneck).
 const MAX_CONCURRENT_EXTRACTIONS: usize = 1;
@@ -127,37 +128,30 @@ impl EvidenceStore {
             extract(&ring_dir, &mac_set, start_sec, end_sec, &tmp_for_task)
         });
 
-        match tokio::time::timeout(EXTRACTION_DEADLINE, job).await {
-            Ok(Ok(Ok((frames, bytes)))) => {
-                if let Err(e) = std::fs::rename(&tmp, &out) {
-                    warn!("finalizing evidence {event_id}: {e}");
-                    let _ = std::fs::remove_file(&tmp);
-                    return SnapshotOutcome::Busy; // transient; caller may retry
-                }
-                self.prune();
-                SnapshotOutcome::Done(EvidenceMeta {
-                    evidence_id: event_id.to_string(),
-                    frame_count: frames,
-                    size_bytes: bytes,
-                    created_at: Utc::now().to_rfc3339(),
-                })
-            }
-            Ok(Ok(Err(e))) => {
-                warn!("extracting evidence {event_id}: {e}");
+        let finished = match tokio::time::timeout(EXTRACTION_DEADLINE, job).await {
+            Ok(Ok(Ok(counts))) => std::fs::rename(&tmp, &out)
+                .map(|()| counts)
+                .map_err(|e| format!("finalizing evidence {event_id}: {e}")),
+            Ok(Ok(Err(e))) => Err(format!("extracting evidence {event_id}: {e}")),
+            Ok(Err(e)) => Err(format!("evidence extraction task for {event_id} panicked: {e}")),
+            Err(_) => Err(format!("evidence extraction for {event_id} exceeded deadline; abandoning")),
+        };
+        // Every failure is treated as transient: the caller may retry.
+        let (frames, bytes) = match finished {
+            Ok(counts) => counts,
+            Err(msg) => {
+                warn!("{msg}");
                 let _ = std::fs::remove_file(&tmp);
-                SnapshotOutcome::Busy
+                return SnapshotOutcome::Busy;
             }
-            Ok(Err(e)) => {
-                warn!("evidence extraction task for {event_id} panicked: {e}");
-                let _ = std::fs::remove_file(&tmp);
-                SnapshotOutcome::Busy
-            }
-            Err(_) => {
-                warn!("evidence extraction for {event_id} exceeded deadline; abandoning");
-                let _ = std::fs::remove_file(&tmp);
-                SnapshotOutcome::Busy
-            }
-        }
+        };
+        self.prune();
+        SnapshotOutcome::Done(EvidenceMeta {
+            evidence_id: event_id.to_string(),
+            frame_count: frames,
+            size_bytes: bytes,
+            created_at: Utc::now().to_rfc3339(),
+        })
     }
 
     /// Path to a saved evidence pcap, if it exists (for streaming download).
@@ -228,22 +222,10 @@ fn meta_for(path: &std::path::Path) -> Option<EvidenceMeta> {
     })
 }
 
-/// Count records in a pcap (over the whole file).
+/// Count complete records in a pcap (over the whole file).
 fn count_frames(path: &std::path::Path) -> u64 {
     let mut n = 0u64;
-    if let Ok(bytes) = std::fs::read(path) {
-        // global header 24, then 16-byte record headers; walk incl_len.
-        let mut i = 24usize;
-        while i + 16 <= bytes.len() {
-            let incl = u32::from_le_bytes([bytes[i + 8], bytes[i + 9], bytes[i + 10], bytes[i + 11]]) as usize;
-            let next = i + 16 + incl;
-            if next > bytes.len() {
-                break;
-            }
-            n += 1;
-            i = next;
-        }
-    }
+    let _ = scan_pcap(path, 0, u32::MAX, &mut |_, _, _| n += 1);
     n
 }
 
@@ -283,19 +265,6 @@ fn keep_frame(frame: &[u8], macs: &HashSet<[u8; 6]>) -> bool {
     macs.contains(&src) || macs.contains(&dst)
 }
 
-/// Parse "aa:bb:cc:dd:ee:ff" into raw bytes.
-fn parse_mac(s: &str) -> Option<[u8; 6]> {
-    let mut out = [0u8; 6];
-    let mut parts = s.split(':');
-    for b in out.iter_mut() {
-        *b = u8::from_str_radix(parts.next()?, 16).ok()?;
-    }
-    if parts.next().is_some() {
-        return None; // too many octets
-    }
-    Some(out)
-}
-
 /// Evidence ids are UUIDs from lg-server; allow only token chars to block path
 /// traversal in the download handler.
 fn is_safe_id(id: &str) -> bool {
@@ -307,14 +276,6 @@ fn is_safe_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn parses_macs() {
-        assert_eq!(parse_mac("0a:00:05:18:9d:49"), Some([0x0a, 0x00, 0x05, 0x18, 0x9d, 0x49]));
-        assert_eq!(parse_mac("ff:ff:ff:ff:ff:ff"), Some([0xff; 6]));
-        assert_eq!(parse_mac("nope"), None);
-        assert_eq!(parse_mac("00:11:22:33:44:55:66"), None);
-    }
 
     #[test]
     fn keeps_broadcast_multicast_and_matching_macs() {
@@ -341,6 +302,29 @@ mod tests {
         miss.extend_from_slice(&[0x0a, 0, 0, 0, 0, 0x06]);
         miss.extend_from_slice(&[0x08, 0x06]);
         assert!(!keep_frame(&miss, &macs));
+    }
+
+    #[test]
+    fn counts_complete_pcap_records_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("x.pcap");
+        assert_eq!(count_frames(&p), 0, "missing file");
+
+        let mut w = PcapWriter::new(Vec::new()).unwrap();
+        for i in 0..3 {
+            w.write_frame(i, 0, &[0xab; 60]).unwrap();
+        }
+        let mut bytes = w.into_inner();
+        std::fs::write(&p, &bytes[..24]).unwrap();
+        assert_eq!(count_frames(&p), 0, "header only");
+        std::fs::write(&p, &bytes).unwrap();
+        assert_eq!(count_frames(&p), 3);
+
+        // A trailing record header claiming 60 bytes with only 10 present.
+        bytes.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0, 60, 0, 0, 0]);
+        bytes.extend_from_slice(&[0; 10]);
+        std::fs::write(&p, &bytes).unwrap();
+        assert_eq!(count_frames(&p), 3, "truncated trailing record ignored");
     }
 
     #[test]
