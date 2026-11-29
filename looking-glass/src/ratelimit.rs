@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
 use tokio::sync::{Mutex, Semaphore};
@@ -33,6 +33,27 @@ pub fn ip_to_rate_key(ip: IpAddr) -> String {
     }
 }
 
+/// Timestamps of the commands admitted within the last 60 seconds.
+#[derive(Debug, Default)]
+struct SlidingWindow(VecDeque<Instant>);
+
+impl SlidingWindow {
+    const SPAN: Duration = Duration::from_secs(60);
+
+    /// Evict expired timestamps, then admit (record `now`, return true) if
+    /// fewer than `limit` remain in the window.
+    fn try_admit(&mut self, now: Instant, limit: u32) -> bool {
+        while self.0.front().is_some_and(|t| now.duration_since(*t) > Self::SPAN) {
+            self.0.pop_front();
+        }
+        if self.0.len() >= limit as usize {
+            return false;
+        }
+        self.0.push_back(now);
+        true
+    }
+}
+
 /// Multi-dimensional rate limiter protecting network devices from query floods.
 ///
 /// Enforces:
@@ -43,11 +64,11 @@ pub struct RateLimiter {
     /// Global concurrency semaphore
     global_concurrent: Arc<Semaphore>,
     /// Global sliding window of command timestamps
-    global_window: Mutex<VecDeque<Instant>>,
+    global_window: Mutex<SlidingWindow>,
     /// Max commands globally per 60-second window
     global_cpm: u32,
     /// Per-user sliding window of command timestamps
-    user_windows: DashMap<String, Mutex<VecDeque<Instant>>>,
+    user_windows: DashMap<String, Mutex<SlidingWindow>>,
     /// Max commands per user per 60-second window
     per_user_cpm: u32,
 }
@@ -60,7 +81,7 @@ impl RateLimiter {
     ) -> Self {
         Self {
             global_concurrent: Arc::new(Semaphore::new(global_max_concurrent as usize)),
-            global_window: Mutex::new(VecDeque::new()),
+            global_window: Mutex::default(),
             global_cpm,
             user_windows: DashMap::new(),
             per_user_cpm,
@@ -91,50 +112,24 @@ impl RateLimiter {
 
     /// Check and record a command against the global sliding window.
     async fn check_global_cpm(&self) -> Result<(), RateLimitError> {
-        let now = Instant::now();
-        let window = std::time::Duration::from_secs(60);
-        let mut timestamps = self.global_window.lock().await;
-
-        while timestamps.front().is_some_and(|t| now.duration_since(*t) > window) {
-            timestamps.pop_front();
+        if !self.global_window.lock().await.try_admit(Instant::now(), self.global_cpm) {
+            return Err(RateLimitError::GlobalCpm { limit: self.global_cpm });
         }
-
-        if timestamps.len() >= self.global_cpm as usize {
-            return Err(RateLimitError::GlobalCpm {
-                limit: self.global_cpm,
-            });
-        }
-
-        timestamps.push_back(now);
         Ok(())
     }
 
     /// Check and record a command for the user's sliding window.
     fn check_user_cpm(&self, user: &str) -> Result<(), RateLimitError> {
         let now = Instant::now();
-        let window = std::time::Duration::from_secs(60);
-
-        let entry = self
-            .user_windows
-            .entry(user.to_string())
-            .or_insert_with(|| Mutex::new(VecDeque::new()));
+        let entry = self.user_windows.entry(user.to_string()).or_default();
 
         // Use try_lock — contention here means the same user has concurrent
         // requests, which is fine; if we can't lock, just allow it through
         // (the global semaphore still protects the devices).
-        if let Ok(mut timestamps) = entry.value().try_lock() {
-            // Evict timestamps older than the window
-            while timestamps.front().is_some_and(|t| now.duration_since(*t) > window) {
-                timestamps.pop_front();
+        if let Ok(mut window) = entry.value().try_lock() {
+            if !window.try_admit(now, self.per_user_cpm) {
+                return Err(RateLimitError::UserCpm { limit: self.per_user_cpm });
             }
-
-            if timestamps.len() >= self.per_user_cpm as usize {
-                return Err(RateLimitError::UserCpm {
-                    limit: self.per_user_cpm,
-                });
-            }
-
-            timestamps.push_back(now);
         }
 
         Ok(())
@@ -161,9 +156,7 @@ pub struct DeviceRateLimiter {
     /// Per-device concurrency semaphores
     semaphores: DashMap<String, Arc<Semaphore>>,
     /// Per-device sliding window of command timestamps
-    device_windows: DashMap<String, Mutex<VecDeque<Instant>>>,
-    /// Max concurrent commands per device
-    max_concurrent: u32,
+    device_windows: DashMap<String, Mutex<SlidingWindow>>,
     /// Max commands per device per 60-second window
     cpm: u32,
 }
@@ -174,14 +167,9 @@ impl DeviceRateLimiter {
         let device_windows = DashMap::new();
         for name in device_names {
             semaphores.insert(name.to_string(), Arc::new(Semaphore::new(max_concurrent as usize)));
-            device_windows.insert(name.to_string(), Mutex::new(VecDeque::new()));
+            device_windows.insert(name.to_string(), Mutex::default());
         }
-        Self {
-            semaphores,
-            device_windows,
-            max_concurrent,
-            cpm,
-        }
+        Self { semaphores, device_windows, cpm }
     }
 
     /// Try to acquire a permit for a specific device. Rejects immediately if
@@ -210,28 +198,10 @@ impl DeviceRateLimiter {
             .get(device)
             .ok_or_else(|| DeviceRateLimitError::UnknownDevice(device.to_string()))?;
 
-        let now = Instant::now();
-        let window = std::time::Duration::from_secs(60);
-        let mut timestamps = entry.value().lock().await;
-
-        while timestamps.front().is_some_and(|t| now.duration_since(*t) > window) {
-            timestamps.pop_front();
+        if !entry.value().lock().await.try_admit(Instant::now(), self.cpm) {
+            return Err(DeviceRateLimitError::DeviceCpm { device: device.to_string(), limit: self.cpm });
         }
-
-        if timestamps.len() >= self.cpm as usize {
-            return Err(DeviceRateLimitError::DeviceCpm {
-                device: device.to_string(),
-                limit: self.cpm,
-            });
-        }
-
-        timestamps.push_back(now);
         Ok(())
-    }
-
-    #[allow(dead_code)]
-    pub fn max_concurrent(&self) -> u32 {
-        self.max_concurrent
     }
 }
 
@@ -358,6 +328,21 @@ mod tests {
         let a = ip_to_rate_key(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0xabcd, 0xab00, 0, 0, 0, 1)));
         let b = ip_to_rate_key(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0xabcd, 0xac00, 0, 0, 0, 1)));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn test_sliding_window_expires_after_60s() {
+        let t0 = Instant::now();
+        let mut w = SlidingWindow::default();
+        assert!(w.try_admit(t0, 2));
+        assert!(w.try_admit(t0 + Duration::from_secs(1), 2));
+        assert!(!w.try_admit(t0 + Duration::from_secs(2), 2));
+        // Exactly 60 s old still counts; only strictly older entries expire.
+        assert!(!w.try_admit(t0 + Duration::from_secs(60), 2));
+        assert!(w.try_admit(t0 + Duration::from_secs(61), 2));
+        assert_eq!(w.0.len(), 2);
+        // A zero limit never admits.
+        assert!(!SlidingWindow::default().try_admit(t0, 0));
     }
 
     #[tokio::test]
