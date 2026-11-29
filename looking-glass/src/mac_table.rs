@@ -14,12 +14,15 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use tracing::{info, warn};
+use tracing::info;
 
+use crate::jsonfile;
 use crate::structured::{DeviceStateCache, MacEntry};
+
+const LABEL: &str = "MAC-table store";
 
 /// Identity of a learned MAC. Interface is part of the key so a MAC seen on a
 /// new port counts as a new sighting (fresh `first_seen`).
@@ -63,24 +66,14 @@ impl MacTableStore {
     pub fn load(path: Option<PathBuf>, retention_secs: i64) -> Self {
         let mut store = Self { path, retention_secs, entries: HashMap::new() };
         let Some(path) = store.path.clone() else { return store };
-        match std::fs::read_to_string(&path) {
-            Ok(contents) => match serde_json::from_str::<PersistedStore>(&contents) {
-                Ok(persisted) => {
-                    let mut total = 0;
-                    for (device, list) in persisted.entries {
-                        let map: HashMap<MacKey, MacEntry> =
-                            list.into_iter().map(|e| (MacKey::of(&e), e)).collect();
-                        total += map.len();
-                        store.entries.insert(device, map);
-                    }
-                    info!("Loaded MAC-table store from {} ({total} entries)", path.display());
-                }
-                Err(e) => warn!("Failed to parse MAC-table store {}: {e}", path.display()),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                info!("No MAC-table store at {}, starting fresh", path.display());
+        if let Some(persisted) = jsonfile::load::<PersistedStore>(&path, LABEL) {
+            let mut total = 0;
+            for (device, list) in persisted.entries {
+                let map: HashMap<MacKey, MacEntry> = list.into_iter().map(|e| (MacKey::of(&e), e)).collect();
+                total += map.len();
+                store.entries.insert(device, map);
             }
-            Err(e) => warn!("Failed to read MAC-table store {}: {e}", path.display()),
+            info!("Loaded MAC-table store from {} ({total} entries)", path.display());
         }
         store
     }
@@ -141,10 +134,6 @@ impl MacTableStore {
     /// when no path is configured.
     pub fn save(&self) -> Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating MAC-table store directory {}", parent.display()))?;
-        }
         let persisted = PersistedStore {
             entries: self
                 .entries
@@ -152,13 +141,7 @@ impl MacTableStore {
                 .map(|(dev, map)| (dev.clone(), map.values().cloned().collect()))
                 .collect(),
         };
-        let tmp = path.with_extension("tmp");
-        let json = serde_json::to_string_pretty(&persisted).context("serializing MAC-table store")?;
-        std::fs::write(&tmp, &json)
-            .with_context(|| format!("writing temp store file {}", tmp.display()))?;
-        std::fs::rename(&tmp, path)
-            .with_context(|| format!("renaming {} to {}", tmp.display(), path.display()))?;
-        Ok(())
+        jsonfile::save_atomic(path, &persisted, LABEL)
     }
 }
 
@@ -250,6 +233,26 @@ mod tests {
         assert_eq!(table[0].mac_address, "aa:aa");
         assert_eq!(table[0].first_seen, "2026-06-18T00:00:00+00:00");
         assert!(f2["sw1"].mac_at.is_none()); // still flagged stale
+    }
+
+    #[test]
+    fn save_then_load_round_trips_first_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join("mac-table.json");
+        let mut store = MacTableStore::load(Some(path.clone()), 0);
+        let mut f1 = fresh("sw1", polled(vec![mac("998", "00:00:5e:00:53:01", "Et1")]));
+        store.update_at(&mut f1, t("2026-06-18T00:00:00Z"));
+        store.save().unwrap();
+        assert!(!path.with_extension("tmp").exists());
+        let on_disk: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(on_disk["entries"]["sw1"][0]["mac_address"], "00:00:5e:00:53:01");
+
+        // After a restart the device is unreachable: the persisted entry is served.
+        let mut reloaded = MacTableStore::load(Some(path), 0);
+        let mut f2 = fresh("sw1", failed());
+        reloaded.update_at(&mut f2, t("2026-06-18T00:01:00Z"));
+        assert_eq!(f2["sw1"].mac_table.len(), 1);
+        assert_eq!(f2["sw1"].mac_table[0].first_seen, "2026-06-18T00:00:00+00:00");
     }
 
     #[test]

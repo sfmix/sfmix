@@ -5,6 +5,7 @@ pub mod command;
 pub mod grammar;
 pub mod config;
 pub mod identity;
+pub(crate) mod jsonfile;
 pub mod netbox;
 pub mod oidc;
 pub mod participants;

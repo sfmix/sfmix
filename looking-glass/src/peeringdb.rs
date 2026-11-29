@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -6,13 +6,18 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::jsonfile;
+
 const PEERINGDB_API_BASE: &str = "https://www.peeringdb.com/api/net";
 const BATCH_SIZE: usize = 150;
 const INTER_BATCH_DELAY_SECS: u64 = 2;
 const USER_AGENT: &str = "sfmix-looking-glass/0.1";
 
-/// Cached PeeringDB network record (subset of /api/net fields).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Cached PeeringDB network record (subset of /api/net fields). The API
+/// response deserializes straight into this type: every field defaults when
+/// absent (PeeringDB omits or nulls some), and `fetched_at` is stamped on fetch.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PeeringdbNetwork {
     pub asn: u32,
     pub name: String,
@@ -20,82 +25,42 @@ pub struct PeeringdbNetwork {
     pub irr_as_set: String,
     pub info_type: String,
     pub policy_general: String,
+    #[serde(deserialize_with = "null_as_zero")]
     pub info_prefixes4: u32,
+    #[serde(deserialize_with = "null_as_zero")]
     pub info_prefixes6: u32,
-    /// True if the network declares it never peers via route servers.
-    /// `serde(default)` keeps older on-disk caches (written before this field
-    /// existed) loadable; they read back as `false` until the next refresh.
-    #[serde(default)]
+    /// True if the network declares it never peers via route servers. Older
+    /// on-disk caches without the field read back as `false`.
     pub info_never_via_route_servers: bool,
     /// When this entry was fetched (RFC 3339).
     pub fetched_at: String,
 }
 
 /// The full cache: ASN → PeeringdbNetwork, with metadata.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PeeringdbCache {
     /// When the cache was last successfully refreshed (RFC 3339).
     pub last_refresh: Option<String>,
     pub networks: HashMap<u32, PeeringdbNetwork>,
 }
 
-impl PeeringdbCache {
-    pub fn empty() -> Self {
-        Self {
-            last_refresh: None,
-            networks: HashMap::new(),
-        }
-    }
-}
+const LABEL: &str = "PeeringDB cache";
 
-impl Default for PeeringdbCache {
-    fn default() -> Self {
-        Self::empty()
-    }
-}
-
-/// Load a PeeringDB cache from a JSON file. Returns empty cache if file doesn't exist.
+/// Load a PeeringDB cache from a JSON file. Returns empty cache if the file is
+/// missing or unreadable.
 pub fn load_cache(path: &Path) -> PeeringdbCache {
-    match std::fs::read_to_string(path) {
-        Ok(contents) => match serde_json::from_str(&contents) {
-            Ok(cache) => {
-                info!("Loaded PeeringDB cache from {} ({} entries)", path.display(), cache_len(&cache));
-                cache
-            }
-            Err(e) => {
-                warn!("Failed to parse PeeringDB cache {}: {e}", path.display());
-                PeeringdbCache::empty()
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            info!("No PeeringDB cache file at {}, starting fresh", path.display());
-            PeeringdbCache::empty()
-        }
-        Err(e) => {
-            warn!("Failed to read PeeringDB cache {}: {e}", path.display());
-            PeeringdbCache::empty()
-        }
-    }
+    let Some(cache) = jsonfile::load::<PeeringdbCache>(path, LABEL) else {
+        return PeeringdbCache::default();
+    };
+    info!("Loaded PeeringDB cache from {} ({} entries)", path.display(), cache.networks.len());
+    cache
 }
 
-fn cache_len(cache: &PeeringdbCache) -> usize {
-    cache.networks.len()
-}
-
-/// Save a PeeringDB cache to a JSON file (atomic write via temp file + rename).
-fn save_cache(cache: &PeeringdbCache, path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating cache directory {}", parent.display()))?;
+/// Save the cache, logging (not returning) a failure.
+fn save_cache(cache: &PeeringdbCache, path: &Path) {
+    if let Err(e) = jsonfile::save_atomic(path, cache, LABEL) {
+        warn!("Failed to save PeeringDB cache: {e}");
     }
-    let tmp = path.with_extension("tmp");
-    let json = serde_json::to_string_pretty(cache)
-        .context("serializing PeeringDB cache")?;
-    std::fs::write(&tmp, &json)
-        .with_context(|| format!("writing temp cache file {}", tmp.display()))?;
-    std::fs::rename(&tmp, path)
-        .with_context(|| format!("renaming {} to {}", tmp.display(), path.display()))?;
-    Ok(())
 }
 
 /// Refresh the PeeringDB cache: fetch missing/stale entries, prune departed ASNs.
@@ -127,18 +92,17 @@ pub async fn refresh_cache(
         .copied()
         .collect();
 
+    let asn_set: HashSet<u32> = participant_asns.iter().copied().collect();
+
     if stale_asns.is_empty() {
         // Prune only — no fetch needed
         let mut cache = current.clone();
         let before = cache.networks.len();
-        let asn_set: std::collections::HashSet<u32> = participant_asns.iter().copied().collect();
         cache.networks.retain(|asn, _| asn_set.contains(asn));
         if cache.networks.len() < before {
             info!("PeeringDB: pruned {} departed ASNs", before - cache.networks.len());
         }
-        if let Err(e) = save_cache(&cache, cache_file) {
-            warn!("Failed to save PeeringDB cache: {e}");
-        }
+        save_cache(&cache, cache_file);
         return cache;
     }
 
@@ -153,7 +117,7 @@ pub async fn refresh_cache(
 
     let mut merged = current.clone();
     let now_str = now.to_rfc3339();
-    let mut fetched_asns = std::collections::HashSet::new();
+    let mut fetched_asns = HashSet::new();
 
     for (i, chunk) in stale_asns.chunks(BATCH_SIZE).enumerate() {
         if i > 0 {
@@ -167,18 +131,7 @@ pub async fn refresh_cache(
             Ok(networks) => {
                 for net in networks {
                     fetched_asns.insert(net.asn);
-                    merged.networks.insert(net.asn, PeeringdbNetwork {
-                        asn: net.asn,
-                        name: net.name,
-                        website: net.website,
-                        irr_as_set: net.irr_as_set,
-                        info_type: net.info_type,
-                        policy_general: net.policy_general,
-                        info_prefixes4: net.info_prefixes4,
-                        info_prefixes6: net.info_prefixes6,
-                        info_never_via_route_servers: net.info_never_via_route_servers,
-                        fetched_at: now_str.clone(),
-                    });
+                    merged.networks.insert(net.asn, PeeringdbNetwork { fetched_at: now_str.clone(), ..net });
                 }
             }
             Err(e) => {
@@ -192,23 +145,11 @@ pub async fn refresh_cache(
     // Store tombstones for ASNs not returned by PeeringDB (private networks)
     for &asn in &stale_asns {
         if !fetched_asns.contains(&asn) && !merged.networks.contains_key(&asn) {
-            merged.networks.insert(asn, PeeringdbNetwork {
-                asn,
-                name: String::new(),
-                website: String::new(),
-                irr_as_set: String::new(),
-                info_type: String::new(),
-                policy_general: String::new(),
-                info_prefixes4: 0,
-                info_prefixes6: 0,
-                info_never_via_route_servers: false,
-                fetched_at: now_str.clone(),
-            });
+            merged.networks.insert(asn, PeeringdbNetwork { asn, fetched_at: now_str.clone(), ..Default::default() });
         }
     }
 
     // Prune ASNs no longer in participant list
-    let asn_set: std::collections::HashSet<u32> = participant_asns.iter().copied().collect();
     merged.networks.retain(|asn, _| asn_set.contains(asn));
 
     merged.last_refresh = Some(now_str);
@@ -216,9 +157,7 @@ pub async fn refresh_cache(
     info!("PeeringDB: cache now has {} entries (fetched {}, total participants {})",
         merged.networks.len(), fetched_asns.len(), participant_asns.len());
 
-    if let Err(e) = save_cache(&merged, cache_file) {
-        warn!("Failed to save PeeringDB cache: {e}");
-    }
+    save_cache(&merged, cache_file);
 
     merged
 }
@@ -226,37 +165,14 @@ pub async fn refresh_cache(
 /// PeeringDB API response wrapper.
 #[derive(Debug, Deserialize)]
 struct PeeringdbApiResponse {
-    data: Vec<PeeringdbApiNetwork>,
-}
-
-/// A single network record from the PeeringDB API.
-#[derive(Debug, Deserialize)]
-struct PeeringdbApiNetwork {
-    #[serde(default)]
-    asn: u32,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    website: String,
-    #[serde(default)]
-    irr_as_set: String,
-    #[serde(default)]
-    info_type: String,
-    #[serde(default)]
-    policy_general: String,
-    #[serde(default, deserialize_with = "null_as_zero")]
-    info_prefixes4: u32,
-    #[serde(default, deserialize_with = "null_as_zero")]
-    info_prefixes6: u32,
-    #[serde(default)]
-    info_never_via_route_servers: bool,
+    data: Vec<PeeringdbNetwork>,
 }
 
 fn null_as_zero<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     Option::<u32>::deserialize(d).map(|o| o.unwrap_or(0))
 }
 
-async fn fetch_batch(client: &reqwest::Client, url: &str) -> Result<Vec<PeeringdbApiNetwork>> {
+async fn fetch_batch(client: &reqwest::Client, url: &str) -> Result<Vec<PeeringdbNetwork>> {
     let resp = client
         .get(url)
         .send()
@@ -281,35 +197,11 @@ mod tests {
 
     #[test]
     fn empty_cache_roundtrip() {
-        let cache = PeeringdbCache::empty();
+        let cache = PeeringdbCache::default();
         let json = serde_json::to_string(&cache).unwrap();
         let parsed: PeeringdbCache = serde_json::from_str(&json).unwrap();
         assert!(parsed.networks.is_empty());
         assert!(parsed.last_refresh.is_none());
-    }
-
-    #[test]
-    fn cache_with_entries_roundtrip() {
-        let mut cache = PeeringdbCache::empty();
-        cache.networks.insert(6939, PeeringdbNetwork {
-            asn: 6939,
-            name: "Hurricane Electric".to_string(),
-            website: "https://he.net".to_string(),
-            irr_as_set: "AS-HURRICANE".to_string(),
-            info_type: "NSP".to_string(),
-            policy_general: "Open".to_string(),
-            info_prefixes4: 200000,
-            info_prefixes6: 100000,
-            info_never_via_route_servers: true,
-            fetched_at: "2026-06-08T00:00:00+00:00".to_string(),
-        });
-        cache.last_refresh = Some("2026-06-08T00:00:00+00:00".to_string());
-
-        let json = serde_json::to_string(&cache).unwrap();
-        let parsed: PeeringdbCache = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed.networks.len(), 1);
-        assert_eq!(parsed.networks[&6939].website, "https://he.net");
-        assert!(parsed.networks[&6939].info_never_via_route_servers);
     }
 
     #[test]
@@ -319,8 +211,8 @@ mod tests {
         let json = r#"{
             "last_refresh": null,
             "networks": {
-                "6939": {
-                    "asn": 6939, "name": "HE", "website": "", "irr_as_set": "",
+                "64496": {
+                    "asn": 64496, "name": "Example Net", "website": "", "irr_as_set": "",
                     "info_type": "", "policy_general": "",
                     "info_prefixes4": 0, "info_prefixes6": 0,
                     "fetched_at": "2026-06-08T00:00:00+00:00"
@@ -328,7 +220,65 @@ mod tests {
             }
         }"#;
         let parsed: PeeringdbCache = serde_json::from_str(json).unwrap();
-        assert!(!parsed.networks[&6939].info_never_via_route_servers);
+        assert!(!parsed.networks[&64496].info_never_via_route_servers);
+    }
+
+    #[test]
+    fn on_disk_format_is_stable() {
+        let mut cache = PeeringdbCache::default();
+        cache.networks.insert(64496, PeeringdbNetwork {
+            asn: 64496,
+            name: "Example Net".to_string(),
+            website: "https://example.net".to_string(),
+            irr_as_set: "AS-EXAMPLE".to_string(),
+            info_type: "NSP".to_string(),
+            policy_general: "Open".to_string(),
+            info_prefixes4: 10,
+            info_prefixes6: 5,
+            info_never_via_route_servers: true,
+            fetched_at: "2026-06-08T00:00:00+00:00".to_string(),
+        });
+        cache.last_refresh = Some("2026-06-08T00:00:00+00:00".to_string());
+        let expected = r#"{
+  "last_refresh": "2026-06-08T00:00:00+00:00",
+  "networks": {
+    "64496": {
+      "asn": 64496,
+      "name": "Example Net",
+      "website": "https://example.net",
+      "irr_as_set": "AS-EXAMPLE",
+      "info_type": "NSP",
+      "policy_general": "Open",
+      "info_prefixes4": 10,
+      "info_prefixes6": 5,
+      "info_never_via_route_servers": true,
+      "fetched_at": "2026-06-08T00:00:00+00:00"
+    }
+  }
+}"#;
+        assert_eq!(serde_json::to_string_pretty(&cache).unwrap(), expected);
+        let parsed: PeeringdbCache = serde_json::from_str(expected).unwrap();
+        assert!(parsed.networks[&64496].info_never_via_route_servers);
+        assert_eq!(parsed.networks[&64496].website, "https://example.net");
+    }
+
+    #[test]
+    fn api_response_tolerates_nulls_and_missing_fields() {
+        let body = r#"{"data": [
+            {"asn": 64496, "name": "Example Net", "website": "https://example.net",
+             "irr_as_set": "AS-EXAMPLE", "info_type": "NSP", "policy_general": "Open",
+             "info_prefixes4": null, "info_prefixes6": 7,
+             "info_never_via_route_servers": true, "id": 1, "status": "ok"},
+            {"asn": 64497}
+        ]}"#;
+        let parsed: PeeringdbApiResponse = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed.data.len(), 2);
+        let a = &parsed.data[0];
+        assert_eq!((a.asn, a.name.as_str(), a.info_prefixes4, a.info_prefixes6), (64496, "Example Net", 0, 7));
+        assert!(a.info_never_via_route_servers);
+        let b = &parsed.data[1];
+        assert_eq!((b.asn, b.name.as_str(), b.info_prefixes4), (64497, "", 0));
+        assert!(!b.info_never_via_route_servers);
     }
 
     #[test]
@@ -342,63 +292,42 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("peeringdb-cache.json");
 
-        let mut cache = PeeringdbCache::empty();
-        cache.networks.insert(13335, PeeringdbNetwork {
-            asn: 13335,
-            name: "Cloudflare".to_string(),
-            website: "https://cloudflare.com".to_string(),
-            irr_as_set: "AS-CLOUDFLARE".to_string(),
-            info_type: "Content".to_string(),
-            policy_general: "Open".to_string(),
-            info_prefixes4: 3000,
-            info_prefixes6: 1000,
-            info_never_via_route_servers: false,
+        let mut cache = PeeringdbCache::default();
+        cache.networks.insert(64497, PeeringdbNetwork {
+            asn: 64497,
+            name: "Example Content".to_string(),
             fetched_at: "2026-06-08T12:00:00+00:00".to_string(),
+            ..Default::default()
         });
         cache.last_refresh = Some("2026-06-08T12:00:00+00:00".to_string());
 
-        save_cache(&cache, &path).unwrap();
+        save_cache(&cache, &path);
         let loaded = load_cache(&path);
         assert_eq!(loaded.networks.len(), 1);
-        assert_eq!(loaded.networks[&13335].name, "Cloudflare");
+        assert_eq!(loaded.networks[&64497].name, "Example Content");
     }
 
     #[tokio::test]
     async fn refresh_prunes_departed_asns() {
-        let mut cache = PeeringdbCache::empty();
+        let fresh = |asn, name: &str| PeeringdbNetwork {
+            asn,
+            name: name.to_string(),
+            fetched_at: Utc::now().to_rfc3339(),
+            ..Default::default()
+        };
+        let mut cache = PeeringdbCache::default();
         // Entry for ASN that's no longer a participant
-        cache.networks.insert(99999, PeeringdbNetwork {
-            asn: 99999,
-            name: "Gone Network".to_string(),
-            website: String::new(),
-            irr_as_set: String::new(),
-            info_type: String::new(),
-            policy_general: String::new(),
-            info_prefixes4: 0,
-            info_prefixes6: 0,
-            info_never_via_route_servers: false,
-            fetched_at: Utc::now().to_rfc3339(),
-        });
+        cache.networks.insert(64511, fresh(64511, "Gone Network"));
         // Fresh entry for current participant
-        cache.networks.insert(6939, PeeringdbNetwork {
-            asn: 6939,
-            name: "Hurricane Electric".to_string(),
-            website: "https://he.net".to_string(),
-            irr_as_set: String::new(),
-            info_type: String::new(),
-            policy_general: String::new(),
-            info_prefixes4: 0,
-            info_prefixes6: 0,
-            info_never_via_route_servers: false,
-            fetched_at: Utc::now().to_rfc3339(),
-        });
+        cache.networks.insert(64496, fresh(64496, "Example Net"));
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test-cache.json");
 
-        // Only 6939 is still a participant
-        let result = refresh_cache(&cache, &[6939], 86400, &path).await;
-        assert!(result.networks.contains_key(&6939));
-        assert!(!result.networks.contains_key(&99999));
+        // Only 64496 is still a participant
+        let result = refresh_cache(&cache, &[64496], 86400, &path).await;
+        assert!(result.networks.contains_key(&64496));
+        assert!(!result.networks.contains_key(&64511));
+        assert_eq!(load_cache(&path).networks.len(), 1, "prune-only path persists");
     }
 }

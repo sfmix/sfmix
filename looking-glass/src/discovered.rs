@@ -20,7 +20,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::jsonfile;
 use crate::structured::{DiscoveredMac, DiscoveredNeighbor};
+
+const LABEL: &str = "discovered-neighbor store";
 
 /// Maximum distinct MACs retained per IP. A legitimate IP has one (a real
 /// conflict a handful); this is generous headroom for flapping/history while
@@ -233,33 +236,19 @@ impl DiscoveredNeighborStore {
             max_ips_per_mac: 8,
         };
         let Some(path) = store.path.clone() else { return store };
-        match std::fs::read_to_string(&path) {
-            Ok(contents) => match serde_json::from_str::<DiscoveredCache>(&contents) {
-                Ok(cache) => {
-                    for n in cache.neighbors {
-                        let macs = n
-                            .macs
-                            .into_iter()
-                            .map(|m| (m.mac, MacTimes { first_seen: m.first_seen, last_seen: m.last_seen }))
-                            .collect();
-                        store.records.insert(
-                            n.ip,
-                            IpRecord { family: n.family, asn: n.asn, tenant: n.tenant, macs },
-                        );
-                    }
-                    store.fetched_at = cache.fetched_at;
-                    info!(
-                        "Loaded discovered-neighbor store from {} ({} IPs)",
-                        path.display(),
-                        store.records.len()
-                    );
-                }
-                Err(e) => warn!("Failed to parse discovered-neighbor store {}: {e}", path.display()),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                info!("No discovered-neighbor store at {}, starting fresh", path.display());
+        if let Some(cache) = jsonfile::load::<DiscoveredCache>(&path, LABEL) {
+            for n in cache.neighbors {
+                let macs = n
+                    .macs
+                    .into_iter()
+                    .map(|m| (m.mac, MacTimes { first_seen: m.first_seen, last_seen: m.last_seen }))
+                    .collect();
+                store
+                    .records
+                    .insert(n.ip, IpRecord { family: n.family, asn: n.asn, tenant: n.tenant, macs });
             }
-            Err(e) => warn!("Failed to read discovered-neighbor store {}: {e}", path.display()),
+            store.fetched_at = cache.fetched_at;
+            info!("Loaded discovered-neighbor store from {} ({} IPs)", path.display(), store.records.len());
         }
         store
     }
@@ -585,7 +574,6 @@ impl DiscoveredNeighborStore {
         );
     }
 
-    /// Record a failed sensor poll without disturbing the retained data.
     /// The participant a MAC belongs to, from its sightings on NetBox-assigned
     /// IPs (any record whose assignment is known and whose MAC set contains it).
     pub fn owner_of_mac(&self, mac: &str) -> (Option<u32>, Option<String>) {
@@ -598,6 +586,7 @@ impl DiscoveredNeighborStore {
             .unwrap_or((None, None))
     }
 
+    /// Record a failed sensor poll without disturbing the retained data.
     pub fn set_error(&mut self, err: impl Into<String>) {
         self.last_error = Some(err.into());
     }
@@ -664,18 +653,7 @@ impl DiscoveredNeighborStore {
     /// when no path is configured.
     pub fn save(&self) -> Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating discovered-neighbor store directory {}", parent.display()))?;
-        }
-        let tmp = path.with_extension("tmp");
-        let json = serde_json::to_string_pretty(&self.snapshot())
-            .context("serializing discovered-neighbor store")?;
-        std::fs::write(&tmp, &json)
-            .with_context(|| format!("writing temp store file {}", tmp.display()))?;
-        std::fs::rename(&tmp, path)
-            .with_context(|| format!("renaming {} to {}", tmp.display(), path.display()))?;
-        Ok(())
+        jsonfile::save_atomic(path, &self.snapshot(), LABEL)
     }
 }
 
@@ -892,22 +870,17 @@ pub fn assignments_from_participants(
 
 /// Fetch current observations from the sensor's `GET /neighbors`.
 pub async fn fetch_sensor(base_url: &str) -> Result<Vec<SensorObservation>> {
-    let url = format!("{}/neighbors", base_url.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .context("building HTTP client")?;
-    let resp = client.get(&url).send().await.with_context(|| format!("GET {url}"))?;
-    if !resp.status().is_success() {
-        anyhow::bail!("sensor returned {} for {url}", resp.status());
-    }
-    let observations: Vec<SensorObservation> = resp.json().await.context("decoding sensor response")?;
-    Ok(observations)
+    get_sensor_json(base_url, "neighbors", "decoding sensor response").await
 }
 
 /// Fetch current LAN-hygiene detections from the sensor's `GET /bum`.
 pub async fn fetch_bum(base_url: &str) -> Result<Vec<SensorBumRow>> {
-    let url = format!("{}/bum", base_url.trim_end_matches('/'));
+    get_sensor_json(base_url, "bum", "decoding sensor /bum response").await
+}
+
+/// `GET {base_url}/{path}` and decode the JSON body (15 s timeout).
+async fn get_sensor_json<T: serde::de::DeserializeOwned>(base_url: &str, path: &str, decode_ctx: &'static str) -> Result<T> {
+    let url = format!("{}/{path}", base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -916,8 +889,7 @@ pub async fn fetch_bum(base_url: &str) -> Result<Vec<SensorBumRow>> {
     if !resp.status().is_success() {
         anyhow::bail!("sensor returned {} for {url}", resp.status());
     }
-    let rows: Vec<SensorBumRow> = resp.json().await.context("decoding sensor /bum response")?;
-    Ok(rows)
+    resp.json().await.context(decode_ctx)
 }
 
 /// Evict oldest-by-last_seen MACs until the per-IP cap is satisfied.
@@ -1219,6 +1191,34 @@ mod tests {
         assert_eq!(n.asn, Some(64500));
         assert_eq!(n.macs.len(), 2);
         assert!(n.conflict, "two MACs for one IP must flag a conflict");
+    }
+
+    #[tokio::test]
+    async fn fetch_bum_parses_rows_and_reports_http_errors() {
+        use axum::{http::StatusCode, routing::get, Json, Router};
+
+        let payload = serde_json::json!([
+            {"src_mac": "00:00:5e:00:53:01", "protocol": "stp", "severity": "warn",
+             "count": 3, "details": ["bpdu"], "frame_count": 2}
+        ]);
+        let app = Router::new()
+            .route("/bum", get(move || {
+                let p = payload.clone();
+                async move { Json(p) }
+            }))
+            .route("/neighbors", get(|| async { StatusCode::SERVICE_UNAVAILABLE }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        // A trailing slash on the base URL is tolerated.
+        let rows = fetch_bum(&format!("http://{addr}/")).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].protocol.as_str(), rows[0].count, rows[0].frame_count), ("stp", 3, 2));
+        assert!(rows[0].first_seen.is_empty());
+
+        let err = fetch_sensor(&format!("http://{addr}")).await.unwrap_err().to_string();
+        assert_eq!(err, format!("sensor returned 503 Service Unavailable for http://{addr}/neighbors"));
     }
 
     #[test]
@@ -1692,6 +1692,48 @@ mod tests {
         let snap = store.snapshot();
         assert_eq!(snap.neighbors.len(), 1);
         assert_eq!(snap.last_error.as_deref(), Some("connection refused"));
+    }
+
+    #[test]
+    fn save_then_load_round_trips_the_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join("discovered.json");
+        let mut store = DiscoveredNeighborStore::load(Some(path.clone()));
+        store.update_at(
+            &[
+                obs("192.0.2.10", "00:00:5e:00:53:01", "2026-06-18T00:00:00Z", "2026-06-18T00:05:00Z"),
+                obs("192.0.2.10", "00:00:5e:00:53:02", "2026-06-18T00:01:00Z", "2026-06-18T00:04:00Z"),
+                obs("192.0.2.99", "00:00:5e:00:53:03", "2026-06-18T00:02:00Z", "2026-06-18T00:03:00Z"),
+            ],
+            &[assign("192.0.2.10", 64496, "Example Net A")],
+            None,
+            at("2026-06-18T00:06:00Z"),
+        );
+        store.set_error("sensor timeout");
+        store.save().unwrap();
+        assert!(!path.with_extension("tmp").exists());
+
+        // The file is exactly the pretty-printed snapshot.
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(on_disk, serde_json::to_string_pretty(&store.snapshot()).unwrap());
+
+        // Reloading restores records and fetched_at, but not the transient error.
+        let reloaded = DiscoveredNeighborStore::load(Some(path)).snapshot();
+        let mut expected = store.snapshot();
+        expected.last_error = None;
+        assert_eq!(serde_json::to_value(&reloaded).unwrap(), serde_json::to_value(&expected).unwrap());
+        assert_eq!(reloaded.fetched_at.as_deref(), Some("2026-06-18T00:06:00+00:00"));
+        assert!(neighbor(&reloaded, "192.0.2.10").conflict);
+        assert!(!neighbor(&reloaded, "192.0.2.99").assigned);
+    }
+
+    #[test]
+    fn load_of_missing_or_corrupt_file_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("discovered.json");
+        assert!(DiscoveredNeighborStore::load(Some(path.clone())).snapshot().neighbors.is_empty());
+        std::fs::write(&path, "not json").unwrap();
+        assert!(DiscoveredNeighborStore::load(Some(path)).snapshot().neighbors.is_empty());
     }
 
     #[test]
