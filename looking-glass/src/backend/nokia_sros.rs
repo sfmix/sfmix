@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::command::{Command, Resource, Verb};
 use crate::config::DeviceConfig;
 use crate::structured::*;
 
-use super::ssh::{nokia_shell_exec, ssh_exec, ConnectionPool, NokiaShellPool};
+use super::ssh::{nokia_shell_exec, ssh_exec, strip_ansi, ConnectionPool, NokiaShellPool};
 
 /// Nokia SR-OS MD-CLI device driver.
 ///
@@ -47,20 +46,7 @@ impl NokiaSrosDriver {
         }
     }
 
-    /// Execute `info json /state <path>` and parse the JSON response.
-    /// The `| no-more` pipe disables pagination.
-    #[allow(dead_code)]
-    async fn exec_json<T: for<'de> Deserialize<'de>>(&self, state_path: &str) -> Result<T> {
-        let cli_command = format!("info json /state {state_path} | no-more");
-        let raw = self.exec_cli(&cli_command).await?;
-        let clean = extract_sros_json(&raw);
-        serde_json::from_str(&clean)
-            .map_err(|e| anyhow::anyhow!("failed to parse SR-OS JSON for '/state {state_path}': {e}"))
-    }
-
-    /// Execute `info json /state <path>` and return raw Value for
-    /// commands where the schema varies or is deeply nested.
-    /// Note: Uses PTY mode for Nokia SR-OS compatibility.
+    /// Execute `info json /state <path>` and return the parsed JSON.
     /// The `| no-more` pipe disables pagination.
     async fn exec_json_value(&self, state_path: &str) -> Result<Value> {
         let cli_command = format!("info json /state {state_path} | no-more");
@@ -91,467 +77,7 @@ impl NokiaSrosDriver {
         let val = self.exec_json_value("port * transceiver").await?;
         Ok(parse_optics_inventory(&val))
     }
-}
 
-fn parse_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
-    let mut result = Vec::new();
-
-    // SR-OS JSON from "info json /state router interface *" has structure:
-    // { "nokia-state:interface": [ { "interface-name": "...", ... }, ... ] }
-    // Note: JSON pointer can't handle colons, so use direct key access
-    let interface_list = if let Some(arr) = val.get("nokia-state:interface").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(arr) = val.get("interface").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else {
-        // Try top-level array
-        val.as_array().cloned().unwrap_or_default()
-    };
-
-    for interface_entry in &interface_list {
-        let name = json_str(interface_entry, "interface-name");
-        let oper_state = json_str(interface_entry, "oper-state");
-        let protocol = json_str(interface_entry, "protocol");
-        let mtu = interface_entry.get("oper-ip-mtu")
-            .and_then(|v| v.as_u64())
-            .map(|m| m.to_string())
-            .unwrap_or_default();
-
-        result.push(InterfaceStatus {
-            name,
-            description: String::new(), // description is config-only in SR-OS
-            link_status: oper_state,
-            protocol_status: protocol,
-            speed: mtu, // Using MTU as "speed" field for router interfaces
-            interface_type: String::from("router-interface"),
-            vlan: String::new(),
-            auto_negotiate: false,
-            member_interfaces: vec![],
-            port_channel: None,
-        });
-    }
-    result.sort_by(|a, b| a.name.cmp(&b.name));
-    result
-}
-
-/// Parse physical port status from `info json /state port *` output.
-fn parse_ports_status(val: &Value) -> Vec<InterfaceStatus> {
-    let port_list = if let Some(arr) = val.get("nokia-state:port").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(arr) = val.pointer("/port").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(obj) = val.pointer("/port").and_then(|v| v.as_object()) {
-        vec![Value::Object(obj.clone())]
-    } else {
-        Vec::new()
-    };
-
-    let mut result = Vec::new();
-    for port in &port_list {
-        let name = json_str(port, "port-id");
-        if name.is_empty() {
-            continue;
-        }
-        let description = json_str(port, "description");
-        let link_status = json_str(port, "oper-state");
-        let protocol_status = json_str(port, "admin-state");
-        let speed = port.pointer("/ethernet/oper-speed")
-            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
-            .unwrap_or_default();
-        let port_channel = port.get("lag-id")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-
-        result.push(InterfaceStatus {
-            name,
-            description,
-            link_status,
-            protocol_status,
-            speed,
-            interface_type: "physical-port".to_string(),
-            vlan: String::new(),
-            auto_negotiate: false,
-            member_interfaces: vec![],
-            port_channel,
-        });
-    }
-    result.sort_by(|a, b| a.name.cmp(&b.name));
-    result
-}
-
-/// Parse VPRN service interface status from `info json /state service vprn * interface *`.
-fn parse_vprn_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
-    let vprn_list = if let Some(arr) = val.get("nokia-state:vprn").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(arr) = val.pointer("/vprn").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else {
-        Vec::new()
-    };
-
-    let mut result = Vec::new();
-    for vprn in &vprn_list {
-        let service_name = json_str(vprn, "service-name");
-        let interface_type = if service_name.is_empty() {
-            "vprn-interface".to_string()
-        } else {
-            format!("vprn:{service_name}")
-        };
-
-        let interface_list = vprn.get("interface")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-
-        for iface in &interface_list {
-            let name = json_str(iface, "interface-name");
-            if name.is_empty() {
-                continue;
-            }
-            let mtu = iface.get("oper-ip-mtu")
-                .and_then(|v| v.as_u64())
-                .map(|m| m.to_string())
-                .unwrap_or_default();
-            result.push(InterfaceStatus {
-                name,
-                description: String::new(),
-                link_status: json_str(iface, "oper-state"),
-                protocol_status: json_str(iface, "protocol"),
-                speed: mtu,
-                interface_type: interface_type.clone(),
-                vlan: String::new(),
-                auto_negotiate: false,
-                member_interfaces: vec![],
-                port_channel: None,
-            });
-        }
-    }
-    result.sort_by(|a, b| a.name.cmp(&b.name));
-    result
-}
-
-fn parse_interface_detail(val: &Value) -> Result<InterfaceDetail> {
-    let port = val.pointer("/port")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
-        .or(val.pointer("/port").filter(|v| v.is_object()))
-        .ok_or_else(|| anyhow::anyhow!("no port in response"))?;
-
-    let counters = port.pointer("/statistics/ethernet")
-        .or(port.pointer("/statistics"));
-
-    Ok(InterfaceDetail {
-        name: json_str(port, "port-id"),
-        description: json_str(port, "description"),
-        link_status: json_str(port, "oper-state"),
-        protocol_status: json_str(port, "admin-state"),
-        hardware_type: port.pointer("/ethernet/oper-speed")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-        mac_address: json_str(port, "hardware-mac-address"),
-        mtu: port.get("oper-mtu")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32,
-        speed: json_str(port, "oper-speed"),
-        bandwidth: json_str(port, "oper-speed"),
-        counters: InterfaceCounters {
-            in_octets: json_u64(counters, "in-octets"),
-            in_unicast_packets: json_u64(counters, "in-unicast-packets"),
-            in_multicast_packets: json_u64(counters, "in-multicast-packets"),
-            in_broadcast_packets: json_u64(counters, "in-broadcast-packets"),
-            in_discards: json_u64(counters, "in-discards"),
-            in_errors: json_u64(counters, "in-errors"),
-            out_octets: json_u64(counters, "out-octets"),
-            out_unicast_packets: json_u64(counters, "out-unicast-packets"),
-            out_multicast_packets: json_u64(counters, "out-multicast-packets"),
-            out_broadcast_packets: json_u64(counters, "out-broadcast-packets"),
-            out_discards: json_u64(counters, "out-discards"),
-            out_errors: json_u64(counters, "out-errors"),
-        },
-        member_interfaces: vec![],
-    })
-}
-
-// Staged for Nokia MAC address-table support (not yet dispatched to).
-#[allow(dead_code)]
-fn parse_mac_table(val: &Value) -> Vec<MacEntry> {
-    let entries = val.pointer("/fdb/mac")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-
-    let mut result: Vec<MacEntry> = entries.iter().map(|e| MacEntry {
-        vlan: json_str(e, "service-id"),
-        mac_address: json_str(e, "address"),
-        entry_type: json_str(e, "type"),
-        interface: json_str(e, "sap"),
-        ..Default::default()
-    }).collect();
-    result.sort_by(|a, b| a.mac_address.cmp(&b.mac_address));
-    result
-}
-
-fn parse_lldp_neighbors(val: &Value) -> Vec<LldpNeighbor> {
-    let neighbors = val.pointer("/system/lldp/remote-system")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-
-    let mut result: Vec<LldpNeighbor> = neighbors.iter().map(|n| LldpNeighbor {
-        local_interface: json_str(n, "local-port"),
-        neighbor_device: json_str(n, "system-name"),
-        neighbor_port: json_str(n, "remote-port-description"),
-        ttl: n.get("remaining-life-time")
-            .and_then(|v| v.as_u64())
-            .map(|t| t.to_string())
-            .unwrap_or_default(),
-    }).collect();
-    result.sort_by(|a, b| a.local_interface.cmp(&b.local_interface));
-    result
-}
-
-/// Parse ARP or IPv6 neighbor entries from VPRN neighbor-discovery JSON.
-///
-/// `ipv6`: if true, parse `ipv6.neighbor-discovery.neighbor[]`; otherwise
-///         parse `ipv4.neighbor-discovery.neighbor[]`.
-fn parse_vprn_arp(val: &Value, ipv6: bool) -> Vec<ArpEntry> {
-    let vprn_list = if let Some(arr) = val.get("nokia-state:vprn").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(arr) = val.pointer("/vprn").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else {
-        Vec::new()
-    };
-
-    let mut result = Vec::new();
-    for vprn in &vprn_list {
-        let service_name = json_str(vprn, "service-name");
-        let interface_list = vprn.get("interface")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-
-        for iface in &interface_list {
-            let interface_name = json_str(iface, "interface-name");
-            if interface_name.is_empty() {
-                continue;
-            }
-
-            let neighbor_arr = if ipv6 {
-                iface.pointer("/ipv6/neighbor-discovery/neighbor")
-            } else {
-                iface.pointer("/ipv4/neighbor-discovery/neighbor")
-            };
-
-            let neighbors = neighbor_arr
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-
-            for neighbor in &neighbors {
-                let ip_address = if ipv6 {
-                    json_str(neighbor, "ipv6-address")
-                } else {
-                    json_str(neighbor, "ipv4-address")
-                };
-                if ip_address.is_empty() {
-                    continue;
-                }
-                let mac_address = json_str(neighbor, "mac-address");
-                let entry_type = json_str(neighbor, "type");
-                let age_secs = neighbor.get("timer")
-                    .and_then(|v| v.as_u64());
-
-                result.push(ArpEntry {
-                    ip_address,
-                    mac_address,
-                    interface: interface_name.clone(),
-                    vrf: if service_name.is_empty() { None } else { Some(service_name.clone()) },
-                    entry_type,
-                    age_secs,
-                });
-            }
-        }
-    }
-    result.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
-    result
-}
-
-/// Per-port DOM from `info json /state port <ports> transceiver`.
-fn parse_optics(val: &Value) -> Vec<InterfaceOptics> {
-    let port_list = if let Some(arr) = val.get("nokia-state:port").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(arr) = val.pointer("/port").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(obj) = val.pointer("/port").and_then(|v| v.as_object()) {
-        vec![Value::Object(obj.clone())]
-    } else {
-        Vec::new()
-    };
-
-    let mut result = Vec::new();
-    for port in &port_list {
-        let name = json_str(port, "port-id");
-        let description = json_str(port, "description");
-        let link_status = json_str(port, "oper-state");
-
-        let transceiver = port.pointer("/transceiver");
-
-        // Skip ports with no equipped transceiver
-        let equipped = transceiver
-            .and_then(|t| t.get("equipped"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        if !equipped {
-            continue;
-        }
-
-        let media_type = transceiver
-            .and_then(|x| x.get("type"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        let temperature = transceiver
-            .and_then(|x| x.get("temperature"))
-            .and_then(|v| v.as_f64());
-        let voltage = transceiver
-            .and_then(|x| x.get("supply-voltage"))
-            .and_then(|v| v.as_f64());
-
-        // Parse per-lane data from transceiver/channel or digital-diagnostic-monitoring
-        let diagnostic_monitoring = transceiver.and_then(|x| x.get("digital-diagnostic-monitoring"));
-        let lanes_arr = diagnostic_monitoring
-            .and_then(|d| d.get("lane"))
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-
-        let lanes: Vec<OpticalLane> = if lanes_arr.is_empty() {
-            // Single-lane: check top-level diagnostic monitoring
-            let tx_power = diagnostic_monitoring.and_then(|d| d.get("tx-output-power")).and_then(|v| v.as_f64());
-            let rx_power = diagnostic_monitoring.and_then(|d| d.get("rx-optical-power")).and_then(|v| v.as_f64());
-            let tx_bias = diagnostic_monitoring.and_then(|d| d.get("tx-bias-current")).and_then(|v| v.as_f64());
-            if tx_power.is_some() || rx_power.is_some() || tx_bias.is_some() {
-                vec![OpticalLane {
-                    lane: 1,
-                    tx_power_dbm: tx_power,
-                    rx_power_dbm: rx_power,
-                    tx_bias_ma: tx_bias,
-                }]
-            } else {
-                vec![]
-            }
-        } else {
-            lanes_arr.iter().enumerate().map(|(i, l)| {
-                OpticalLane {
-                    lane: l.get("lane-id")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(i as u64 + 1) as u8,
-                    tx_power_dbm: l.get("tx-output-power").and_then(|v| v.as_f64()),
-                    rx_power_dbm: l.get("rx-optical-power").and_then(|v| v.as_f64()),
-                    tx_bias_ma: l.get("tx-bias-current").and_then(|v| v.as_f64()),
-                }
-            }).collect()
-        };
-
-        let dom_supported = !lanes.is_empty()
-            && lanes.iter().any(|l| {
-                l.tx_power_dbm.is_some()
-                    || l.rx_power_dbm.is_some()
-                    || l.tx_bias_ma.is_some()
-            });
-
-        result.push(InterfaceOptics {
-            name,
-            description,
-            link_status,
-            media_type,
-            temperature_c: temperature,
-            voltage_v: voltage,
-            lanes,
-            dom_supported,
-            port_channel: None, // Nokia SR-OS LAG membership not yet implemented
-        });
-    }
-
-    result.sort_by(|a, b| a.name.cmp(&b.name));
-    result
-}
-
-/// Transceiver vendor/model/serial from `info json /state port * transceiver`.
-fn parse_optics_inventory(val: &Value) -> Vec<OpticsInventoryEntry> {
-    // JSON wrapper may be "nokia-state:port" or "port" depending on context
-    let port_list = if let Some(arr) = val.get("nokia-state:port").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(arr) = val.pointer("/port").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else if let Some(obj) = val.pointer("/port").and_then(|v| v.as_object()) {
-        vec![Value::Object(obj.clone())]
-    } else {
-        Vec::new()
-    };
-
-    let mut result = Vec::new();
-    for port in &port_list {
-        let name = json_str(port, "port-id");
-        let transceiver = port.get("transceiver");
-
-        // Skip unequipped ports
-        let equipped = transceiver
-            .and_then(|t| t.get("equipped"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
-        if !equipped {
-            continue;
-        }
-
-        let model = transceiver
-            .and_then(|t| t.get("vendor-part-number"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        let serial_number = transceiver
-            .and_then(|t| t.get("vendor-serial-number"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        let media_type = transceiver
-            .and_then(|t| t.get("optical-compliance-extension"))
-            .and_then(|v| v.as_u64())
-            .map(sff8024_media_type)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("")
-            .to_string();
-
-        let vendor = transceiver
-            .and_then(|t| t.get("vendor-name"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        result.push(OpticsInventoryEntry {
-            name,
-            media_type,
-            vendor,
-            model,
-            serial_number,
-        });
-    }
-
-    result.sort_by(|a, b| a.name.cmp(&b.name));
-    result
-}
-
-
-impl NokiaSrosDriver {
     /// Run a command and parse its output.
     pub async fn execute(&self, command: &Command) -> Result<CommandOutput> {
         let output = match (&command.verb, &command.resource) {
@@ -628,34 +154,341 @@ impl NokiaSrosDriver {
     }
 }
 
-// ── SR-OS JSON helpers ──────────────────────────────────────────────
+fn parse_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
+    let mut result = Vec::new();
 
-/// Strip ANSI escape codes from a string.
-fn strip_ansi(s: &str) -> String {
-    // Match ANSI escape sequences: ESC [ ... (letter or ~)
-    let mut result = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            // Skip ESC and following sequence
-            if chars.peek() == Some(&'[') {
-                chars.next(); // consume '['
-                // Skip until we hit a letter or ~
-                while let Some(&next) = chars.peek() {
-                    chars.next();
-                    if next.is_ascii_alphabetic() || next == '~' {
-                        break;
-                    }
-                }
-            }
-        } else if c == '\r' {
-            // Skip carriage returns
-        } else {
-            result.push(c);
-        }
+    // SR-OS JSON from "info json /state router interface *" has structure:
+    // { "nokia-state:interface": [ { "interface-name": "...", ... }, ... ] }
+    // Fall back to a bare top-level array.
+    let interface_list = state_list(val, "interface")
+        .or_else(|| val.as_array().map(Vec::as_slice))
+        .unwrap_or_default();
+
+    for interface_entry in interface_list {
+        let name = json_str(interface_entry, "interface-name");
+        let oper_state = json_str(interface_entry, "oper-state");
+        let protocol = json_str(interface_entry, "protocol");
+        let mtu = json_u64_str(interface_entry, "oper-ip-mtu");
+
+        result.push(InterfaceStatus {
+            name,
+            description: String::new(), // description is config-only in SR-OS
+            link_status: oper_state,
+            protocol_status: protocol,
+            speed: mtu, // Using MTU as "speed" field for router interfaces
+            interface_type: String::from("router-interface"),
+            vlan: String::new(),
+            auto_negotiate: false,
+            member_interfaces: vec![],
+            port_channel: None,
+        });
     }
+    result.sort_by(|a, b| a.name.cmp(&b.name));
     result
 }
+
+/// Parse physical port status from `info json /state port *` output.
+fn parse_ports_status(val: &Value) -> Vec<InterfaceStatus> {
+    let port_list = port_list(val);
+
+    let mut result = Vec::new();
+    for port in port_list {
+        let name = json_str(port, "port-id");
+        if name.is_empty() {
+            continue;
+        }
+        let description = json_str(port, "description");
+        let link_status = json_str(port, "oper-state");
+        let protocol_status = json_str(port, "admin-state");
+        let speed = port.pointer("/ethernet/oper-speed")
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+            .unwrap_or_default();
+        let port_channel = port.get("lag-id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        result.push(InterfaceStatus {
+            name,
+            description,
+            link_status,
+            protocol_status,
+            speed,
+            interface_type: "physical-port".to_string(),
+            vlan: String::new(),
+            auto_negotiate: false,
+            member_interfaces: vec![],
+            port_channel,
+        });
+    }
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result
+}
+
+/// Parse VPRN service interface status from `info json /state service vprn * interface *`.
+fn parse_vprn_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
+    let vprn_list = state_list(val, "vprn").unwrap_or_default();
+
+    let mut result = Vec::new();
+    for vprn in vprn_list {
+        let service_name = json_str(vprn, "service-name");
+        let interface_type = if service_name.is_empty() {
+            "vprn-interface".to_string()
+        } else {
+            format!("vprn:{service_name}")
+        };
+
+        let interface_list = json_array(vprn.get("interface"));
+
+        for iface in interface_list {
+            let name = json_str(iface, "interface-name");
+            if name.is_empty() {
+                continue;
+            }
+            let mtu = json_u64_str(iface, "oper-ip-mtu");
+            result.push(InterfaceStatus {
+                name,
+                description: String::new(),
+                link_status: json_str(iface, "oper-state"),
+                protocol_status: json_str(iface, "protocol"),
+                speed: mtu,
+                interface_type: interface_type.clone(),
+                vlan: String::new(),
+                auto_negotiate: false,
+                member_interfaces: vec![],
+                port_channel: None,
+            });
+        }
+    }
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result
+}
+
+fn parse_interface_detail(val: &Value) -> Result<InterfaceDetail> {
+    let port = val.pointer("/port")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .or(val.pointer("/port").filter(|v| v.is_object()))
+        .ok_or_else(|| anyhow::anyhow!("no port in response"))?;
+
+    let counters = port.pointer("/statistics/ethernet")
+        .or(port.pointer("/statistics"));
+
+    Ok(InterfaceDetail {
+        name: json_str(port, "port-id"),
+        description: json_str(port, "description"),
+        link_status: json_str(port, "oper-state"),
+        protocol_status: json_str(port, "admin-state"),
+        hardware_type: port.pointer("/ethernet/oper-speed")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        mac_address: json_str(port, "hardware-mac-address"),
+        mtu: port.get("oper-mtu")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as u32,
+        speed: json_str(port, "oper-speed"),
+        bandwidth: json_str(port, "oper-speed"),
+        counters: InterfaceCounters {
+            in_octets: json_u64(counters, "in-octets"),
+            in_unicast_packets: json_u64(counters, "in-unicast-packets"),
+            in_multicast_packets: json_u64(counters, "in-multicast-packets"),
+            in_broadcast_packets: json_u64(counters, "in-broadcast-packets"),
+            in_discards: json_u64(counters, "in-discards"),
+            in_errors: json_u64(counters, "in-errors"),
+            out_octets: json_u64(counters, "out-octets"),
+            out_unicast_packets: json_u64(counters, "out-unicast-packets"),
+            out_multicast_packets: json_u64(counters, "out-multicast-packets"),
+            out_broadcast_packets: json_u64(counters, "out-broadcast-packets"),
+            out_discards: json_u64(counters, "out-discards"),
+            out_errors: json_u64(counters, "out-errors"),
+        },
+        member_interfaces: vec![],
+    })
+}
+
+fn parse_lldp_neighbors(val: &Value) -> Vec<LldpNeighbor> {
+    let neighbors = json_array(val.pointer("/system/lldp/remote-system"));
+
+    let mut result: Vec<LldpNeighbor> = neighbors.iter().map(|n| LldpNeighbor {
+        local_interface: json_str(n, "local-port"),
+        neighbor_device: json_str(n, "system-name"),
+        neighbor_port: json_str(n, "remote-port-description"),
+        ttl: n.get("remaining-life-time")
+            .and_then(|v| v.as_u64())
+            .map(|t| t.to_string())
+            .unwrap_or_default(),
+    }).collect();
+    result.sort_by(|a, b| a.local_interface.cmp(&b.local_interface));
+    result
+}
+
+/// Parse ARP or IPv6 neighbor entries from VPRN neighbor-discovery JSON.
+///
+/// `ipv6`: if true, parse `ipv6.neighbor-discovery.neighbor[]`; otherwise
+///         parse `ipv4.neighbor-discovery.neighbor[]`.
+fn parse_vprn_arp(val: &Value, ipv6: bool) -> Vec<ArpEntry> {
+    let vprn_list = state_list(val, "vprn").unwrap_or_default();
+
+    let mut result = Vec::new();
+    for vprn in vprn_list {
+        let service_name = json_str(vprn, "service-name");
+        let interface_list = json_array(vprn.get("interface"));
+
+        for iface in interface_list {
+            let interface_name = json_str(iface, "interface-name");
+            if interface_name.is_empty() {
+                continue;
+            }
+
+            let neighbors = json_array(if ipv6 {
+                iface.pointer("/ipv6/neighbor-discovery/neighbor")
+            } else {
+                iface.pointer("/ipv4/neighbor-discovery/neighbor")
+            });
+
+            for neighbor in neighbors {
+                let ip_address = if ipv6 {
+                    json_str(neighbor, "ipv6-address")
+                } else {
+                    json_str(neighbor, "ipv4-address")
+                };
+                if ip_address.is_empty() {
+                    continue;
+                }
+                let mac_address = json_str(neighbor, "mac-address");
+                let entry_type = json_str(neighbor, "type");
+                let age_secs = neighbor.get("timer")
+                    .and_then(|v| v.as_u64());
+
+                result.push(ArpEntry {
+                    ip_address,
+                    mac_address,
+                    interface: interface_name.clone(),
+                    vrf: if service_name.is_empty() { None } else { Some(service_name.clone()) },
+                    entry_type,
+                    age_secs,
+                });
+            }
+        }
+    }
+    result.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
+    result
+}
+
+/// Per-port DOM from `info json /state port <ports> transceiver`.
+fn parse_optics(val: &Value) -> Vec<InterfaceOptics> {
+    let port_list = port_list(val);
+
+    let mut result = Vec::new();
+    for port in port_list {
+        let name = json_str(port, "port-id");
+        let description = json_str(port, "description");
+        let link_status = json_str(port, "oper-state");
+
+        let Some(transceiver) = equipped_transceiver(port) else {
+            continue;
+        };
+
+        let media_type = transceiver.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+
+        let temperature = json_f64(Some(transceiver), "temperature");
+        let voltage = json_f64(Some(transceiver), "supply-voltage");
+
+        // Parse per-lane data from transceiver/channel or digital-diagnostic-monitoring
+        let diagnostic_monitoring = transceiver.get("digital-diagnostic-monitoring");
+        let lanes_arr = json_array(diagnostic_monitoring.and_then(|d| d.get("lane")));
+
+        let lanes: Vec<OpticalLane> = if lanes_arr.is_empty() {
+            // Single-lane: check top-level diagnostic monitoring
+            let tx_power = json_f64(diagnostic_monitoring, "tx-output-power");
+            let rx_power = json_f64(diagnostic_monitoring, "rx-optical-power");
+            let tx_bias = json_f64(diagnostic_monitoring, "tx-bias-current");
+            if tx_power.is_some() || rx_power.is_some() || tx_bias.is_some() {
+                vec![OpticalLane {
+                    lane: 1,
+                    tx_power_dbm: tx_power,
+                    rx_power_dbm: rx_power,
+                    tx_bias_ma: tx_bias,
+                }]
+            } else {
+                vec![]
+            }
+        } else {
+            lanes_arr.iter().enumerate().map(|(i, l)| {
+                OpticalLane {
+                    lane: l.get("lane-id")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(i as u64 + 1) as u8,
+                    tx_power_dbm: json_f64(Some(l), "tx-output-power"),
+                    rx_power_dbm: json_f64(Some(l), "rx-optical-power"),
+                    tx_bias_ma: json_f64(Some(l), "tx-bias-current"),
+                }
+            }).collect()
+        };
+
+        let dom_supported = !lanes.is_empty()
+            && lanes.iter().any(|l| {
+                l.tx_power_dbm.is_some()
+                    || l.rx_power_dbm.is_some()
+                    || l.tx_bias_ma.is_some()
+            });
+
+        result.push(InterfaceOptics {
+            name,
+            description,
+            link_status,
+            media_type,
+            temperature_c: temperature,
+            voltage_v: voltage,
+            lanes,
+            dom_supported,
+            port_channel: None, // Nokia SR-OS LAG membership not yet implemented
+        });
+    }
+
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result
+}
+
+/// Transceiver vendor/model/serial from `info json /state port * transceiver`.
+fn parse_optics_inventory(val: &Value) -> Vec<OpticsInventoryEntry> {
+    let port_list = port_list(val);
+
+    let mut result = Vec::new();
+    for port in port_list {
+        let name = json_str(port, "port-id");
+        let Some(transceiver) = equipped_transceiver(port) else {
+            continue;
+        };
+
+        let model = json_trimmed(transceiver, "vendor-part-number");
+        let serial_number = json_trimmed(transceiver, "vendor-serial-number");
+
+        let media_type = transceiver
+            .get("optical-compliance-extension")
+            .and_then(Value::as_u64)
+            .map(sff8024_media_type)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string();
+
+        let vendor = json_trimmed(transceiver, "vendor-name");
+
+        result.push(OpticsInventoryEntry {
+            name,
+            media_type,
+            vendor,
+            model,
+            serial_number,
+        });
+    }
+
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+    result
+}
+
+// ── SR-OS JSON helpers ──────────────────────────────────────────────
 
 /// Extract JSON from SR-OS SSH output.
 /// SR-OS MD-CLI `info json` may include leading/trailing text around the JSON.
@@ -702,9 +535,8 @@ fn extract_sros_json(raw: &str) -> String {
         match start {
             Some(s) => {
                 let abs_pos = search_start + s;
-                let ch = trimmed.chars().nth(abs_pos).unwrap();
                 // Skip `[/]` and `[context]` prompts
-                if ch == '[' {
+                if trimmed.as_bytes()[abs_pos] == b'[' {
                     if let Some(close) = trimmed[abs_pos..].find(']') {
                         let bracket_content = &trimmed[abs_pos + 1..abs_pos + close];
                         // If it looks like a prompt (short, contains / or letters only), skip it
@@ -731,6 +563,34 @@ fn extract_sros_json(raw: &str) -> String {
     trimmed.to_string()
 }
 
+/// The list under `nokia-state:<key>` or `<key>` (the wrapper depends on context).
+fn state_list<'a>(val: &'a Value, key: &str) -> Option<&'a [Value]> {
+    val.get(format!("nokia-state:{key}"))
+        .and_then(Value::as_array)
+        .or_else(|| val.get(key).and_then(Value::as_array))
+        .map(Vec::as_slice)
+}
+
+/// Ports from `info json /state port ...`: a state list, or a single object
+/// under `port`.
+fn port_list(val: &Value) -> Vec<&Value> {
+    match state_list(val, "port") {
+        Some(ports) => ports.iter().collect(),
+        None => val.get("port").filter(|v| v.is_object()).into_iter().collect(),
+    }
+}
+
+/// The port's transceiver subtree, if one is equipped.
+fn equipped_transceiver(port: &Value) -> Option<&Value> {
+    port.get("transceiver")
+        .filter(|t| t.get("equipped").and_then(Value::as_bool).unwrap_or(false))
+}
+
+/// The array at `val`, or empty.
+fn json_array(val: Option<&Value>) -> &[Value] {
+    val.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
 /// Extract a string value from a JSON object by key.
 fn json_str(val: &Value, key: &str) -> String {
     val.get(key)
@@ -740,6 +600,25 @@ fn json_str(val: &Value, key: &str) -> String {
             _ => v.as_str().map(|s| s.to_string()),
         })
         .unwrap_or_default()
+}
+
+/// A u64 field rendered as a string, or empty.
+fn json_u64_str(val: &Value, key: &str) -> String {
+    val.get(key).and_then(Value::as_u64).map(|n| n.to_string()).unwrap_or_default()
+}
+
+/// An f64 field of an optional JSON object.
+fn json_f64(val: Option<&Value>, key: &str) -> Option<f64> {
+    val.and_then(|v| v.get(key)).and_then(Value::as_f64)
+}
+
+/// A trimmed, non-empty string field.
+fn json_trimmed(val: &Value, key: &str) -> Option<String> {
+    val.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 /// Extract a u64 value from an optional JSON object by key.
@@ -808,6 +687,14 @@ mod tests {
         assert_eq!(extract_sros_json(raw), "[\n    {\"a\": 1}\n]");
         // No JSON: trimmed input comes back unchanged.
         assert_eq!(extract_sros_json("  \x1b[1mno json here\r\n"), "no json here");
+    }
+
+    #[test]
+    fn extract_json_fallback_handles_non_ascii_prefix() {
+        // Byte offsets from `find` index the string as bytes, so multi-byte
+        // text before the JSON must neither panic nor misplace the start.
+        assert_eq!(extract_sros_json("ééééé{}"), "{}");
+        assert_eq!(extract_sros_json("é [/] {\"a\":1}"), "{\"a\":1}");
     }
 
     #[test]

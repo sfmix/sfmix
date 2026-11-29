@@ -693,26 +693,7 @@ fn sros_prompt_tail(buf: &[u8]) -> bool {
     // into U+FFFD noise in an earlier line, which the last-line check ignores.
     let s = String::from_utf8_lossy(tail);
     // Strip ANSI escapes / carriage returns so the trailing prompt is visible.
-    let clean: String = {
-        let mut out = String::with_capacity(s.len());
-        let mut chars = s.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c == '\x1b' {
-                if chars.peek() == Some(&'[') {
-                    chars.next();
-                    while let Some(&n) = chars.peek() {
-                        chars.next();
-                        if n.is_ascii_alphabetic() || n == '~' {
-                            break;
-                        }
-                    }
-                }
-            } else if c != '\r' {
-                out.push(c);
-            }
-        }
-        out
-    };
+    let clean = strip_ansi(&s);
     let Some(last) = clean.lines().rfind(|l| !l.trim().is_empty()) else {
         return false;
     };
@@ -722,6 +703,29 @@ fn sros_prompt_tail(buf: &[u8]) -> bool {
         && last.contains('@')
         && last.contains(':')
         && last.len() < 80
+}
+
+/// Strip CSI escape sequences (`ESC [ … letter|~`) and carriage returns from
+/// PTY output. A lone ESC not followed by `[` is dropped by itself.
+pub(super) fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                while let Some(&n) = chars.peek() {
+                    chars.next();
+                    if n.is_ascii_alphabetic() || n == '~' {
+                        break;
+                    }
+                }
+            }
+        } else if c != '\r' {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Read from a persistent shell channel until the device settles back at its
@@ -929,6 +933,16 @@ mod tests {
         assert!(!sros_prompt_tail(b"{\n  \"nokia-state:interface\": []\n}"));
         assert!(!sros_prompt_tail(b""));
         assert!(!sros_prompt_tail(b"some text\nmore text"));
+    }
+
+    #[test]
+    fn strip_ansi_removes_csi_and_cr_only() {
+        assert_eq!(strip_ansi("\x1b[1m[/]\x1b[0m\r\nA:lg@cr1#\x1b[2K "), "[/]\nA:lg@cr1# ");
+        assert_eq!(strip_ansi("a\x1b[?25lb\x1b[3~c"), "abc");
+        // A non-CSI escape drops only the ESC byte.
+        assert_eq!(strip_ansi("x\x1b]0;title\x07y"), "x]0;title\x07y");
+        // Unterminated CSI swallows the rest.
+        assert_eq!(strip_ansi("ok\x1b[12"), "ok");
     }
 
     #[test]
