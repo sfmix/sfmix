@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -34,19 +34,112 @@ impl AristaEosDriver {
         serde_json::from_str(raw.trim())
             .map_err(|e| anyhow::anyhow!("failed to parse EOS JSON for '{cli}': {e}"))
     }
+
+    /// Port-Channel → member interfaces. Best-effort: empty on any failure.
+    async fn port_channel_members(&self) -> HashMap<String, Vec<String>> {
+        match self.exec_json::<EosPortChannelSummary>("show port-channel dense").await {
+            Ok(summary) => summary.into_member_map(),
+            Err(_) => HashMap::new(),
+        }
+    }
+
+    /// Fetch optics data by combining transceiver dom + interface status.
+    ///
+    /// Uses `show interfaces transceiver dom` which provides per-lane
+    /// Tx/Rx power, bias, plus aggregate temperature and voltage.
+    async fn fetch_optics(&self, target: Option<&str>) -> Result<Vec<InterfaceOptics>> {
+        let status_raw: EosInterfaceStatuses = self.exec_json("show interfaces status").await?;
+        let transceiver_dom_command = match target {
+            Some(t) => format!("show interfaces {t} transceiver dom"),
+            None => "show interfaces transceiver dom".to_string(),
+        };
+        let transceiver_dom: EosTransceiverDom = self.exec_json(&transceiver_dom_command).await?;
+        let port_channel_members = self.port_channel_members().await;
+        Ok(build_optics(&status_raw, &transceiver_dom, &port_channel_members, target.is_none()))
+    }
+
+    /// Fetch transceiver hardware inventory (vendor/model/serial); see
+    /// [`build_optics_inventory`].
+    async fn fetch_optics_inventory(&self) -> Result<Vec<OpticsInventoryEntry>> {
+        let inventory: EosInventory = self.exec_json("show inventory").await?;
+        let transceiver_info: EosTransceiverInfo =
+            self.exec_json("show interfaces transceiver").await?;
+        Ok(build_optics_inventory(&inventory, &transceiver_info))
+    }
+
+    /// Run a command and parse its output.
+    pub async fn execute(&self, command: &Command) -> Result<CommandOutput> {
+        let output = match (&command.verb, &command.resource) {
+            (Verb::Show, Resource::InterfacesStatus) => {
+                let raw: EosInterfaceStatuses =
+                    self.exec_json("show interfaces status").await?;
+                let port_channel_members = self.port_channel_members().await;
+                CommandOutput::InterfacesStatus(parse_interfaces_status(raw, &port_channel_members))
+            }
+            (Verb::Show, Resource::InterfaceDetail) => {
+                let target = command
+                    .target
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("interface name required"))?;
+                let raw: EosInterfaceDetail =
+                    self.exec_json(&format!("show interfaces {target}")).await?;
+                CommandOutput::InterfaceDetail(parse_interface_detail(raw)?)
+            }
+            (Verb::Show, Resource::MacAddressTable) => {
+                let cli_command = match &command.target {
+                    Some(interface) => format!("show mac address-table interface {interface}"),
+                    None => "show mac address-table".to_string(),
+                };
+                let raw: EosMacTable = self.exec_json(&cli_command).await?;
+                CommandOutput::MacAddressTable(parse_mac_table(raw))
+            }
+            (Verb::Show, Resource::LldpNeighbors) => {
+                let raw: EosLldpNeighbors =
+                    self.exec_json("show lldp neighbors").await?;
+                CommandOutput::LldpNeighbors(parse_lldp_neighbors(raw))
+            }
+            (Verb::Show, Resource::Arp) => {
+                let raw: EosArpTable = self.exec_json("show arp").await?;
+                CommandOutput::Arp(parse_neighbors(raw.neighbors))
+            }
+            (Verb::Show, Resource::IPv6Neighbors) => {
+                let raw: EosIPv6Neighbors = self.exec_json("show ipv6 neighbors").await?;
+                CommandOutput::IPv6Neighbors(parse_neighbors(raw.neighbors))
+            }
+            (Verb::Show, Resource::OpticsInventory) => {
+                CommandOutput::OpticsInventory(self.fetch_optics_inventory().await?)
+            }
+            (Verb::Show, Resource::Optics) => CommandOutput::Optics(self.fetch_optics(None).await?),
+            (Verb::Show, Resource::OpticsDetail) => {
+                let target = command
+                    .target
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("interface name required"))?;
+                CommandOutput::OpticsDetail(self.fetch_optics(Some(target)).await?)
+            }
+            _ => anyhow::bail!("unsupported command for Arista EOS"),
+        };
+
+        Ok(output)
+    }
+}
+
+/// Reverse of `show port-channel dense`: member interface → parent Port-Channel.
+fn port_channel_by_member(port_channel_members: &HashMap<String, Vec<String>>) -> HashMap<&str, &str> {
+    let mut map = HashMap::new();
+    for (port_channel_name, members) in port_channel_members {
+        for member in members {
+            map.insert(member.as_str(), port_channel_name.as_str());
+        }
+    }
+    map
 }
 
 fn parse_interfaces_status(
     raw: EosInterfaceStatuses,
     port_channel_members: &HashMap<String, Vec<String>>,
 ) -> Vec<InterfaceStatus> {
-    // Build reverse map: member interface → parent Port-Channel name
-    let mut member_to_port_channel: HashMap<&str, &str> = HashMap::new();
-    for (port_channel_name, members) in port_channel_members {
-        for member in members {
-            member_to_port_channel.insert(member.as_str(), port_channel_name.as_str());
-        }
-    }
+    let member_to_port_channel = port_channel_by_member(port_channel_members);
 
     let mut result: Vec<InterfaceStatus> = raw
         .interface_statuses
@@ -133,26 +226,9 @@ fn parse_mac_table(raw: EosMacTable) -> Vec<MacEntry> {
     entries
 }
 
-fn parse_arp(raw: EosArpTable) -> Vec<ArpEntry> {
-    let mut entries: Vec<ArpEntry> = raw
-        .neighbors
-        .into_iter()
-        .map(|e| ArpEntry {
-            ip_address: e.address,
-            mac_address: e.hw_address,
-            interface: e.interface,
-            vrf: None,
-            entry_type: e.neighbor_type,
-            age_secs: e.age.filter(|&a| a >= 0).map(|a| a as u64),
-        })
-        .collect();
-    entries.sort_by(|a, b| a.ip_address.cmp(&b.ip_address));
-    entries
-}
-
-fn parse_ipv6_neighbors(raw: EosIPv6Neighbors) -> Vec<ArpEntry> {
-    let mut entries: Vec<ArpEntry> = raw
-        .neighbors
+/// `show arp` / `show ipv6 neighbors` entries, sorted by address.
+fn parse_neighbors(neighbors: Vec<EosNeighborEntry>) -> Vec<ArpEntry> {
+    let mut entries: Vec<ArpEntry> = neighbors
         .into_iter()
         .map(|e| ArpEntry {
             ip_address: e.address,
@@ -184,52 +260,6 @@ fn parse_lldp_neighbors(raw: EosLldpNeighbors) -> Vec<LldpNeighbor> {
     entries
 }
 
-impl AristaEosDriver {
-    /// Fetch optics data by combining transceiver dom + interface status.
-    ///
-    /// Uses `show interfaces transceiver dom` which provides per-lane
-    /// Tx/Rx power, bias, plus aggregate temperature and voltage.
-    async fn fetch_optics(&self, target: Option<&str>) -> Result<Vec<InterfaceOptics>> {
-        // Fetch interface status for descriptions and link status
-        let status_raw: EosInterfaceStatuses =
-            self.exec_json("show interfaces status").await?;
-        // Fetch transceiver DOM (per-lane power/bias data)
-        let transceiver_dom_command = match target {
-            Some(t) => format!("show interfaces {t} transceiver dom"),
-            None => "show interfaces transceiver dom".to_string(),
-        };
-        let transceiver_dom: EosTransceiverDom = self.exec_json(&transceiver_dom_command).await?;
-
-        // Fetch port-channel membership for LAG member tracking
-        let port_channel_members = match self.exec_json::<EosPortChannelSummary>(
-            "show port-channel dense",
-        ).await {
-            Ok(port_channels) => port_channels.into_member_map(),
-            Err(_) => HashMap::new(),
-        };
-        Ok(build_optics(&status_raw, &transceiver_dom, &port_channel_members, target.is_none()))
-    }
-
-    /// Fetch transceiver hardware inventory (vendor/model/serial).
-    ///
-    /// Uses two commands and joins by slot number:
-    ///   - `show inventory | json` for vendor/model/serial (keyed by integer slot number)
-    ///   - `show interfaces transceiver | json` for interface name and media type
-    ///
-    /// Per-lane interfaces (e.g. "Ethernet49/1"…"Ethernet49/4") each carry a `slot`
-    /// field pointing at the shared physical transceiver ("Et49" or "Ethernet49"
-    /// depending on EOS version). We strip all leading alphabetic chars to normalise
-    /// both forms to the slot number ("49"), then look up xcvrSlots["49"]. The original
-    /// interface key is kept as the inventory entry name so it matches the PortMap.
-    async fn fetch_optics_inventory(&self) -> Result<Vec<OpticsInventoryEntry>> {
-        let inventory: EosInventory = self.exec_json("show inventory").await?;
-        let transceiver_info: EosTransceiverInfo =
-            self.exec_json("show interfaces transceiver").await?;
-
-        Ok(build_optics_inventory(&inventory, &transceiver_info))
-    }
-}
-
 /// Join `show interfaces status`, `show interfaces transceiver dom` and
 /// port-channel membership into per-interface optics. `all_ports` also adds
 /// Ethernet interfaces that report no transceiver data.
@@ -239,13 +269,8 @@ fn build_optics(
     port_channel_members: &HashMap<String, Vec<String>>,
     all_ports: bool,
 ) -> Vec<InterfaceOptics> {
-    // Build reverse map: member interface → parent Port-Channel name
-    let mut member_to_port_channel: HashMap<&str, &str> = HashMap::new();
-    for (port_channel_name, members) in port_channel_members {
-        for member in members {
-            member_to_port_channel.insert(member.as_str(), port_channel_name.as_str());
-        }
-    }
+    let member_to_port_channel = port_channel_by_member(port_channel_members);
+    let port_channel_of = |name: &str| member_to_port_channel.get(name).map(|s| s.to_string());
 
     let mut result: Vec<InterfaceOptics> = Vec::new();
 
@@ -260,14 +285,8 @@ fn build_optics(
         let params = transceiver.parameters.as_ref();
 
         // Temperature and voltage use the "-" (aggregate) channel
-        let temperature_c = params
-            .and_then(|p| p.temperature.as_ref())
-            .and_then(|t| t.channels.get("-").copied().flatten())
-            .and_then(|v| non_zero_f64(Some(v)));
-        let voltage_v = params
-            .and_then(|p| p.voltage.as_ref())
-            .and_then(|v| v.channels.get("-").copied().flatten())
-            .and_then(|v| non_zero_f64(Some(v)));
+        let temperature_c = dom_channel(params.and_then(|p| p.temperature.as_ref()), "-");
+        let voltage_v = dom_channel(params.and_then(|p| p.voltage.as_ref()), "-");
 
         // Per-lane data: channels keyed by "1", "2", etc.
         let lanes = if let Some(p) = params {
@@ -296,15 +315,9 @@ fn build_optics(
                     let key = n.to_string();
                     OpticalLane {
                         lane: n,
-                        tx_power_dbm: tx_power
-                            .and_then(|p| p.channels.get(&key).copied().flatten())
-                            .and_then(|v| non_zero_f64(Some(v))),
-                        rx_power_dbm: rx_power
-                            .and_then(|p| p.channels.get(&key).copied().flatten())
-                            .and_then(|v| non_zero_f64(Some(v))),
-                        tx_bias_ma: tx_bias
-                            .and_then(|p| p.channels.get(&key).copied().flatten())
-                            .and_then(|v| non_zero_f64(Some(v))),
+                        tx_power_dbm: dom_channel(tx_power, &key),
+                        rx_power_dbm: dom_channel(rx_power, &key),
+                        tx_bias_ma: dom_channel(tx_bias, &key),
                     }
                 })
                 .collect()
@@ -355,9 +368,7 @@ fn build_optics(
                     voltage_v,
                     lanes: sub_lanes,
                     dom_supported: sub_dom_supported,
-                    port_channel: member_to_port_channel
-                        .get(sub_name.as_str())
-                        .map(|s| s.to_string()),
+                    port_channel: port_channel_of(sub_name),
                 });
             }
         } else {
@@ -370,7 +381,7 @@ fn build_optics(
                 voltage_v,
                 lanes,
                 dom_supported,
-                port_channel: member_to_port_channel.get(name.as_str()).map(|s| s.to_string()),
+                port_channel: port_channel_of(name),
             });
         }
     }
@@ -379,10 +390,8 @@ fn build_optics(
     // Skip breakout sub-interfaces whose parent already has DOM data — those
     // were handled in the loop above.
     if all_ports {
-        let transceiver_dom_names: std::collections::HashSet<&String> =
-            transceiver_dom.interfaces.keys().collect();
         for (name, status) in &status_raw.interface_statuses {
-            if transceiver_dom_names.contains(name) {
+            if transceiver_dom.interfaces.contains_key(name) {
                 continue;
             }
             if !name.starts_with("Ethernet") {
@@ -390,8 +399,7 @@ fn build_optics(
             }
             // Skip sub-interfaces whose parent has DOM data (already redistributed above)
             if let Some(slash_pos) = name.rfind('/') {
-                let parent = name[..slash_pos].to_owned();
-                if transceiver_dom_names.contains(&parent) {
+                if transceiver_dom.interfaces.contains_key(&name[..slash_pos]) {
                     continue;
                 }
             }
@@ -404,17 +412,21 @@ fn build_optics(
                 voltage_v: None,
                 lanes: vec![],
                 dom_supported: false,
-                port_channel: member_to_port_channel.get(name.as_str()).map(|s| s.to_string()),
+                port_channel: port_channel_of(name),
             });
         }
     }
 
-result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
+    result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
     result
 }
 
-/// Join `show inventory` (vendor/model/serial by slot) with
-/// `show interfaces transceiver` (interface name, media type).
+/// Join `show inventory` (vendor/model/serial, keyed by integer slot number)
+/// with `show interfaces transceiver` (interface name, media type, slot).
+///
+/// Per-lane interfaces (e.g. "Ethernet49/1"…"Ethernet49/4") each carry a `slot`
+/// field pointing at the shared physical transceiver. The original interface
+/// key is kept as the inventory entry name so it matches the PortMap.
 fn build_optics_inventory(
     inventory: &EosInventory,
     transceiver_info: &EosTransceiverInfo,
@@ -422,9 +434,6 @@ fn build_optics_inventory(
     let mut result: Vec<OpticsInventoryEntry> = Vec::new();
 
     for (iface_name, xcvr) in &transceiver_info.interfaces {
-        // Derive slot number from the `slot` field.
-        // EOS versions differ: abbreviated "Et49" vs full "Ethernet49".
-        // Stripping all leading alphabetic chars handles both: "Et49"→"49", "Ethernet13"→"13".
         // Normalise the slot field to a plain integer key for xcvrSlots lookup.
         // EOS versions differ in what they report:
         //   "Et49"       → strip alpha  → "49"
@@ -445,31 +454,15 @@ fn build_optics_inventory(
 
         let slot_entry = inventory.xcvr_slots.get(&slot_num);
 
-        let vendor = slot_entry
-            .and_then(|s| s.mfg_name.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != "Not Present")
-            .map(|s| s.to_string());
+        let vendor = trimmed(slot_entry.and_then(|s| s.mfg_name.as_deref()))
+            .filter(|s| s != "Not Present");
+        let model = trimmed(slot_entry.and_then(|s| s.model_name.as_deref()));
+        let serial_number = trimmed(slot_entry.and_then(|s| s.serial_num.as_deref()));
 
         // Skip absent or "Not Present" slots
-        if vendor.is_none()
-            && slot_entry.map(|s| s.model_name.as_deref().unwrap_or("").trim().is_empty()).unwrap_or(true)
-            && slot_entry.map(|s| s.serial_num.as_deref().unwrap_or("").trim().is_empty()).unwrap_or(true)
-        {
+        if vendor.is_none() && model.is_none() && serial_number.is_none() {
             continue;
         }
-
-        let model = slot_entry
-            .and_then(|s| s.model_name.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
-
-        let serial_number = slot_entry
-            .and_then(|s| s.serial_num.as_deref())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string());
 
         result.push(OpticsInventoryEntry {
             name: iface_name.clone(),
@@ -490,8 +483,7 @@ fn build_optics_inventory(
     // they all have the same vendor/model/serial.
     {
         // Build a map: base_name (e.g. "Ethernet13") → inventory entry
-        let mut base_inventory: std::collections::HashMap<String, &OpticsInventoryEntry> =
-            std::collections::HashMap::new();
+        let mut base_inventory: HashMap<String, &OpticsInventoryEntry> = HashMap::new();
         for entry in &result {
             if let Some(slash) = entry.name.rfind('/') {
                 let base = &entry.name[..slash];
@@ -501,7 +493,7 @@ fn build_optics_inventory(
 
         // Find sub-interfaces not yet in result that share a base with an
         // existing inventory entry.
-        let result_names: std::collections::HashSet<&str> =
+        let result_names: HashSet<&str> =
             result.iter().map(|e| e.name.as_str()).collect();
 
         let mut additions: Vec<OpticsInventoryEntry> = Vec::new();
@@ -525,133 +517,20 @@ fn build_optics_inventory(
         result.extend(additions);
     }
 
-result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
+    result.sort_by(|a, b| interface_sort_key(&a.name).cmp(&interface_sort_key(&b.name)));
     result
 }
 
-impl AristaEosDriver {
-    /// Run a command and parse its output.
-    pub async fn execute(&self, command: &Command) -> Result<CommandOutput> {
-        let output = match (&command.verb, &command.resource) {
-            (Verb::Show, Resource::InterfacesStatus) => {
-                let raw: EosInterfaceStatuses =
-                    self.exec_json("show interfaces status").await?;
-                // Fetch port-channel membership (best-effort)
-                let port_channel_members = match self.exec_json::<EosPortChannelSummary>(
-                    "show port-channel dense",
-                ).await {
-                    Ok(summary) => summary.into_member_map(),
-                    Err(_) => HashMap::new(),
-                };
-                CommandOutput::InterfacesStatus(parse_interfaces_status(raw, &port_channel_members))
-            }
-            (Verb::Show, Resource::InterfaceDetail) => {
-                let target = command
-                    .target
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("interface name required"))?;
-                let raw: EosInterfaceDetail =
-                    self.exec_json(&format!("show interfaces {target}")).await?;
-                CommandOutput::InterfaceDetail(parse_interface_detail(raw)?)
-            }
-            (Verb::Show, Resource::MacAddressTable) => {
-                let cli_command = match &command.target {
-                    Some(interface) => format!("show mac address-table interface {interface}"),
-                    None => "show mac address-table".to_string(),
-                };
-                let raw: EosMacTable = self.exec_json(&cli_command).await?;
-                CommandOutput::MacAddressTable(parse_mac_table(raw))
-            }
-            (Verb::Show, Resource::LldpNeighbors) => {
-                let raw: EosLldpNeighbors =
-                    self.exec_json("show lldp neighbors").await?;
-                CommandOutput::LldpNeighbors(parse_lldp_neighbors(raw))
-            }
-            (Verb::Show, Resource::Arp) => {
-                let raw: EosArpTable = self.exec_json("show arp").await?;
-                CommandOutput::Arp(parse_arp(raw))
-            }
-            (Verb::Show, Resource::IPv6Neighbors) => {
-                let raw: EosIPv6Neighbors = self.exec_json("show ipv6 neighbors").await?;
-                CommandOutput::IPv6Neighbors(parse_ipv6_neighbors(raw))
-            }
-            (Verb::Show, Resource::OpticsInventory) => {
-                let inventory = self.fetch_optics_inventory().await?;
-                CommandOutput::OpticsInventory(inventory)
-            }
-            (Verb::Show, Resource::Optics) => {
-                let optics = self.fetch_optics(None).await?;
-                CommandOutput::Optics(optics)
-            }
-            (Verb::Show, Resource::OpticsDetail) => {
-                let target = command
-                    .target
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("interface name required"))?;
-                let optics = self.fetch_optics(Some(target)).await?;
-                CommandOutput::OpticsDetail(optics)
-            }
-            _ => anyhow::bail!("unsupported command for Arista EOS"),
-        };
-
-        Ok(output)
-    }
+/// One DOM channel reading; EOS reports 0.0 for "not available".
+fn dom_channel(param: Option<&EosTransceiverDomParam>, channel: &str) -> Option<f64> {
+    param
+        .and_then(|p| p.channels.get(channel).copied().flatten())
+        .filter(|&x| x != 0.0)
 }
 
-// ── EOS JSON deserialization types (private) ─────────────────────────
-
-/// Strip ANSI escapes and leading/trailing whitespace from SSH output
-/// to get clean JSON.
-// Unused in the live path now that EOS uses SSH exec mode (not PTY+shell),
-// but retained and tested for the PTY fallback.
-#[allow(dead_code)]
-fn normalize_eos_json(raw: &str) -> String {
-    let no_cr = raw.replace('\r', "");
-    let mut out = String::with_capacity(no_cr.len());
-    let mut chars = no_cr.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\x1b' {
-            match chars.peek().copied() {
-                Some('[') => {
-                    // CSI sequence: ESC [ … terminated by a byte in 0x40–0x7E.
-                    chars.next();
-                    while let Some(&ch) = chars.peek() {
-                        chars.next();
-                        if ('@'..='~').contains(&ch) {
-                            break;
-                        }
-                    }
-                }
-                Some(']') | Some('P') | Some('^') | Some('_') | Some('X') => {
-                    // OSC / DCS / PM / APC / SOS: ESC ] (or P/^/_/X) … ST or BEL.
-                    chars.next();
-                    while let Some(ch) = chars.next() {
-                        if ch == '\x07' {
-                            break;
-                        }
-                        if ch == '\x1b' && chars.peek() == Some(&'\\') {
-                            chars.next();
-                            break;
-                        }
-                    }
-                }
-                Some(_) => {
-                    // Two-character escape sequence (ESC =, ESC >, ESC 7, ESC M, …).
-                    // Consume the second byte; it is not printable content.
-                    chars.next();
-                }
-                None => {}
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out.trim().to_string()
-}
-
-/// Convert a 0.0 value to None (EOS uses 0.0 for "not available").
-fn non_zero_f64(v: Option<f64>) -> Option<f64> {
-    v.filter(|&x| x != 0.0)
+/// Trimmed, non-empty string.
+fn trimmed(s: Option<&str>) -> Option<String> {
+    s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// Format bandwidth in bits/sec to a human-readable speed string.
@@ -692,6 +571,8 @@ fn interface_sort_key(name: &str) -> (u8, u32, u32) {
     let minor = parts.get(1).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
     (prefix_order, major, minor)
 }
+
+// ── EOS JSON deserialization types (private) ─────────────────────────
 
 // ── show interfaces status ──────────────────────────────────────────
 
@@ -841,11 +722,12 @@ struct EosMacTableEntry {
 #[derive(Deserialize)]
 struct EosArpTable {
     #[serde(rename = "ipV4Neighbors", default)]
-    neighbors: Vec<EosArpEntry>,
+    neighbors: Vec<EosNeighborEntry>,
 }
 
+/// One `show arp` / `show ipv6 neighbors` entry (same shape for both).
 #[derive(Deserialize)]
-struct EosArpEntry {
+struct EosNeighborEntry {
     address: String,
     #[serde(rename = "hwAddress", default)]
     hw_address: String,
@@ -862,20 +744,7 @@ struct EosArpEntry {
 #[derive(Deserialize)]
 struct EosIPv6Neighbors {
     #[serde(rename = "ipV6Neighbors", default)]
-    neighbors: Vec<EosIPv6NeighborEntry>,
-}
-
-#[derive(Deserialize)]
-struct EosIPv6NeighborEntry {
-    address: String,
-    #[serde(rename = "hwAddress", default)]
-    hw_address: String,
-    #[serde(default)]
-    interface: String,
-    #[serde(default)]
-    age: Option<i64>,
-    #[serde(rename = "neighborType", default)]
-    neighbor_type: String,
+    neighbors: Vec<EosNeighborEntry>,
 }
 
 // ── show lldp neighbors ─────────────────────────────────────────────
@@ -968,114 +837,9 @@ struct EosTransceiverInfoEntry {
     media_type: Option<String>,
 }
 
-// ── Unit tests ───────────────────────────────────────────────────────
-//
-// Test vectors were captured from a real Arista EOS PTY session via SSH.
-// The raw byte stream includes:
-//   - Terminal init CSI sequences  (\x1b[?1049h, \x1b[?1h, …)
-//   - OSC window-title sequences   (\x1b]0;hostname\x07)
-//   - CSI colour codes around the prompt  (\x1b[32m … \x1b[0m)
-//   - The JSON payload (unescaped plain text)
-//   - A trailing prompt
-//
-// To capture fresh vectors: set RUST_LOG=debug and grep for
-// "SSH exec" lines, or add a temporary eprintln!(…) in exec_json.
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // ── normalize_eos_json ─────────────────────────────────────────
-
-    #[test]
-    fn test_normalize_plain_json() {
-        let input = r#"{"vrfs":{}}"#;
-        assert_eq!(normalize_eos_json(input), r#"{"vrfs":{}}"#);
-    }
-
-    #[test]
-    fn test_normalize_strips_csi_color_codes() {
-        // EOS wraps prompt text in CSI SGR (Select Graphic Rendition) codes.
-        // The text itself ("switch01#") survives because CSI only strips the
-        // escape sequence bytes, not the surrounding characters.
-        let input = "\x1b[32mswitch01\x1b[0m#";
-        assert_eq!(normalize_eos_json(input), "switch01#");
-    }
-
-    #[test]
-    fn test_normalize_strips_osc_bel_title() {
-        // OSC 0 sets the window/icon title; EOS uses this for the hostname.
-        // Terminated with BEL (\x07).
-        let input = "\x1b]0;switch01.sfo01.sfmix.org\x07";
-        assert_eq!(normalize_eos_json(input), "");
-    }
-
-    #[test]
-    fn test_normalize_strips_osc_st_title() {
-        // OSC terminated with ST (ESC \) instead of BEL — both forms appear
-        // in real EOS sessions depending on client negotiation.
-        let input = "\x1b]0;switch01.sfo01.sfmix.org\x1b\\";
-        assert_eq!(normalize_eos_json(input), "");
-    }
-
-    #[test]
-    fn test_normalize_removes_cr() {
-        // SSH PTY sessions use CRLF line endings; normalize to LF only.
-        let input = "{\r\n  \"key\": 1\r\n}";
-        let out = normalize_eos_json(input);
-        assert!(!out.contains('\r'));
-        assert_eq!(out, "{\n  \"key\": 1\n}");
-    }
-
-    #[test]
-    fn test_normalize_eos_pty_session() {
-        // Realistic EOS PTY session fixture.
-        //
-        // EOS sends:
-        //   1. Terminal-mode CSI init sequences  (stripped)
-        //   2. OSC window-title with the hostname (stripped)
-        //   3. CSI-coloured prompt text — the hostname survives stripping because
-        //      CSI codes wrap only the ANSI colour; the text itself is kept.
-        //   4. The JSON command output (kept verbatim)
-        //   5. A trailing prompt (hostname text again)
-        //
-        // After stripping and trimming the result must be parseable as JSON.
-        // The prompt text before/after the JSON means normalize_eos_json alone
-        // does NOT produce pure JSON — callers must handle a leading prompt line
-        // and trailing prompt. This test documents the *actual* behaviour so
-        // that a future fix to extract only the JSON object can be verified.
-        let eos_pty = concat!(
-            // Terminal init
-            "\x1b[?1049h\x1b[?1h\x1b=\r\x1b[H\x1b[J",
-            // OSC window-title (stripped entirely)
-            "\x1b]0;switch01.sfo01.sfmix.org\x07",
-            // Prompt (CSI colour codes stripped, hostname text kept)
-            "\x1b[32mswitch01.sfo01\x1b[0m\x1b[1m#\x1b[0m ",
-            // Command echo + newline
-            "show arp | json\r\n",
-            // JSON payload
-            "{\r\n  \"ipV4Neighbors\": []\r\n}\r\n",
-            // Trailing prompt
-            "\x1b[32mswitch01.sfo01\x1b[0m\x1b[1m#\x1b[0m ",
-        );
-        let out = normalize_eos_json(eos_pty);
-        // Prompt text is present — JSON is not at column 0.
-        assert!(out.contains("\"ipV4Neighbors\""));
-        // No ANSI escape bytes remain.
-        assert!(!out.contains('\x1b'));
-        // No carriage returns remain.
-        assert!(!out.contains('\r'));
-    }
-
-    #[test]
-    fn test_normalize_only_ansi_gives_empty() {
-        // If the SSH channel returns only terminal init sequences before
-        // closing (e.g., auth succeeded but command produced no output),
-        // normalize returns an empty string → serde_json fails with
-        // "expected value at line 1 column 1".  This test documents that
-        // failure mode so the error message makes sense in context.
-        let only_ansi = "\x1b[?1049h\x1b[?1h\x1b=\r\x1b[H\x1b[J\x1b]0;host\x07";
-        assert_eq!(normalize_eos_json(only_ansi), "");
-    }
 
     // ── Interface status deserialization ───────────────────────────
 
@@ -1084,7 +848,7 @@ mod tests {
         let raw = r#"{
             "interfaceStatuses": {
                 "Ethernet43": {
-                    "description": "Peer: SFMIX (AS12276) Infrastructure:pve01",
+                    "description": "Peer: Example (AS64496)",
                     "linkStatus": "connected",
                     "lineProtocolStatus": "up",
                     "bandwidth": 1000000000,
@@ -1295,7 +1059,7 @@ mod tests {
             ]}"#,
         )
         .unwrap();
-        let v4 = parse_arp(arp);
+        let v4 = parse_neighbors(arp.neighbors);
         let lines: Vec<String> = v4
             .iter()
             .map(|e| format!("{}|{}|{}|{:?}|{}|{:?}", e.ip_address, e.mac_address, e.interface, e.vrf, e.entry_type, e.age_secs))
@@ -1318,7 +1082,7 @@ mod tests {
             ], "ipV4Neighbors": [{"address": "192.0.2.1"}]}"#,
         )
         .unwrap();
-        let v6 = parse_ipv6_neighbors(nd);
+        let v6 = parse_neighbors(nd.neighbors);
         assert_eq!(v6.len(), 2);
         assert_eq!(v6[0].ip_address, "2001:db8::a");
         assert_eq!(v6[0].age_secs, None);
