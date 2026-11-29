@@ -1715,6 +1715,8 @@ name = "lg-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
+ "futures",
  "lg-types",
  "reqwest",
  "serde",

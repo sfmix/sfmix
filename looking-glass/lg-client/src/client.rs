@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use crate::sse::SseLineParser;
+use crate::sse::{SseEvent, SseParser};
 
 /// How long a frontend waits for lg-server's RPC listener at startup before
 /// giving up and letting systemd restart it. lg-server binds RPC in about ten
@@ -168,22 +168,37 @@ impl RpcClient {
     }
 }
 
-/// Read an SSE response, parsing events and forwarding them until `done`.
-async fn read_sse_stream(response: reqwest::Response, tx: mpsc::Sender<ExecuteEvent>) -> Result<()> {
-    let body = response.text().await?;
-    let mut parser = SseLineParser::new();
-    let events = body.lines().filter_map(|line| parser.feed_line(line)).collect::<Vec<_>>();
-    for event in events.into_iter().chain(parser.flush()) {
-        if event.event == "done" {
-            break;
-        }
-        if let Some(ev) = decode_sse_event(&event.event, &event.data) {
-            if tx.send(ev).await.is_err() {
-                break; // receiver dropped
+/// Read an SSE response, forwarding each event as soon as it arrives, until
+/// `done`, end of stream, or the receiver going away.
+async fn read_sse_stream(mut response: reqwest::Response, tx: mpsc::Sender<ExecuteEvent>) -> Result<()> {
+    let mut parser = SseParser::default();
+    loop {
+        let chunk = tokio::select! {
+            chunk = response.chunk() => chunk?,
+            _ = tx.closed() => return Ok(()), // receiver dropped
+        };
+        let Some(chunk) = chunk else { break };
+        for event in parser.feed(&chunk) {
+            if !forward(&tx, event).await {
+                return Ok(());
             }
         }
     }
+    if let Some(event) = parser.finish() {
+        forward(&tx, event).await;
+    }
     Ok(())
+}
+
+/// Send one event on; `false` means stop reading (`done` or receiver dropped).
+async fn forward(tx: &mpsc::Sender<ExecuteEvent>, event: SseEvent) -> bool {
+    if event.event == "done" {
+        return false;
+    }
+    match decode_sse_event(&event.event, &event.data) {
+        Some(ev) => tx.send(ev).await.is_ok(),
+        None => true,
+    }
 }
 
 fn parse<T: DeserializeOwned>(event_type: &str, data: &str, wrap: fn(T) -> ExecuteEvent) -> Option<ExecuteEvent> {
@@ -229,5 +244,51 @@ mod tests {
         assert!(decode_sse_event("done", "").is_none());
         assert!(decode_sse_event("bogus", "{}").is_none());
         assert!(decode_sse_event("error", "not json").is_none());
+    }
+
+    /// An event must reach the receiver while the server is still mid-stream,
+    /// not only once the response body completes.
+    #[tokio::test]
+    async fn forwards_events_before_stream_ends() {
+        use axum::response::sse::{Event, Sse};
+        use futures::stream::{self, StreamExt};
+        use std::convert::Infallible;
+
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+        let release_rx = std::sync::Arc::new(std::sync::Mutex::new(Some(release_rx)));
+        let app = axum::Router::new().route(
+            "/sse",
+            axum::routing::get(move || {
+                let release = release_rx.lock().unwrap().take().expect("single request");
+                async move {
+                    let line = Event::default().event("stream_line").data(r#"{"device":"d","line":"first"}"#);
+                    let rest = async move {
+                        let _ = release.await;
+                        stream::iter([
+                            Event::default().event("stream_end").data(r#"{"device":"d"}"#),
+                            Event::default().event("done").data("{}"),
+                        ])
+                    };
+                    let events = stream::once(async { line })
+                        .chain(stream::once(rest).flatten())
+                        .map(Ok::<_, Infallible>);
+                    Sse::new(events)
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let resp = reqwest::get(format!("http://{addr}/sse")).await.unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let reader = tokio::spawn(read_sse_stream(resp, tx));
+
+        let first = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("first event streamed");
+        assert!(matches!(first, Some(ExecuteEvent::StreamLine(StreamLineEvent { ref line, .. })) if line == "first"));
+        release_tx.send(()).unwrap();
+        assert!(matches!(rx.recv().await, Some(ExecuteEvent::StreamEnd(_))));
+        assert!(rx.recv().await.is_none());
+        reader.await.unwrap().unwrap();
     }
 }
