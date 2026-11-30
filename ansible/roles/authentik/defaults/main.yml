@@ -17,6 +17,18 @@ authentik_proxied_hosts:
 # few seconds of login downtime.
 authentik_postgres_max_connections: 200
 
+# PgBouncer between authentik and Postgres (see the pgbouncer service in
+# authentik.docker-compose.yml.j2). The pool is per server-side connection
+# held for one transaction, not per request, so 20 carries far more than 20
+# concurrent requests; anything beyond pool + reserve waits in PgBouncer
+# rather than failing. pool + reserve also becomes max_db_connections, and
+# has to stay well under authentik_postgres_max_connections, which must also
+# hold the direct (unpooled) LISTEN/lock connections and psql.
+authentik_pgbouncer_tag: v1.26.1-p0
+authentik_pgbouncer_pool_size: 20
+authentik_pgbouncer_reserve_pool_size: 5
+authentik_pgbouncer_max_client_conn: 1000
+
 # Per-client nginx limits in front of authentik (templates/authentik-limits.conf.j2).
 # Set authentik_rate_limit to false to render the vhosts without any of them.
 #

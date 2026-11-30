@@ -50,6 +50,7 @@ Deploy [Authentik](https://goauthentik.io/) as the centralized SSO/identity plat
 - **authentik server** — Web UI + API (port 9000/9443)
 - **authentik worker** — Background tasks, outpost management
 - **postgresql 16-alpine** — Authentik database
+- **pgbouncer** (edoburu/pgbouncer) — transaction-mode pool between authentik and Postgres (see Load Protection)
 - **redis alpine** — Cache/message broker
 - **nginx** — TLS termination, reverse proxy to authentik (host-level, not containerized)
 
@@ -390,6 +391,67 @@ to restrict enrollment to actual IX participants.
 - PeeringDB source: only `verified_user: true` accounts should be allowed to enroll
 - Rate limiting on login endpoints
 - TOTP/WebAuthn MFA encouraged for admin accounts
+
+### Load Protection: nginx Limits and PgBouncer
+
+authentik 2026.x opens one Postgres connection per in-flight request, and
+neither `AUTHENTIK_WEB__WORKERS` nor `__THREADS` bounds that. It also keeps
+working a request after the client hangs up. So the number of requests in
+flight, not the request rate, is what uses up Postgres connections. A bot
+that opens many requests and abandons them makes Postgres refuse everyone
+with `FATAL: sorry, too many clients already`, and logins fail with 500s.
+That happened on 2026-09-21 (a login-chain walker), 2026-11-10, 2026-11-24
+and 2026-11-30. The last one was a vulnerability scanner sending about
+1,000 requests in a minute by bare IP, and abandoning 707 of them.
+
+There are two layers of protection, both in `ansible/roles/authentik`:
+
+1. **nginx per-client limits** (`templates/authentik-limits.conf.j2`,
+   values in `defaults/main.yml`). These cap concurrent requests per IP and
+   per /24 (or /48), and the request rate on the login endpoints and on
+   everything else. Our own subnets are exempt. `/static/` and `/media/` are
+   keyed out of every zone. That carve-out is what keeps the per-IP cap of 40
+   safe: a cold-cache load of the login page makes 93 requests, 89 of them
+   static, with 84 in flight at once. Real logged-in sessions peaked at 11–12
+   concurrent non-static requests over a 7-day sample, while bots reached
+   16–176.
+2. **PgBouncer**, in transaction mode. ORM traffic goes through it, so a
+   request holds a server connection only for the length of a transaction.
+   Requests beyond the pool (20 + 5 reserve) wait in PgBouncer instead of
+   failing. authentik's own `USE_POOL` is hard-disabled upstream in 2026.x
+   (goauthentik/authentik#14320), so it is not an option. With
+   `USE_PGBOUNCER` and `postgresql.direct.host`, authentik sends everything
+   that needs one stable backend straight to Postgres: the task broker's
+   LISTEN and advisory locks, the channel layer's LISTEN, and the LDAP and
+   outgoing-sync locks. `CONN_MAX_AGE=0`, because Django under ASGI must not
+   keep persistent connections.
+
+**Validation (2026-11-30).**
+
+- **Static carve-out:** cold page loads driven over Chrome DevTools in a
+  throwaway, cache-disabled profile, from a non-exempt IPv6 source, had 84
+  requests in flight and got no 429s. 100 parallel HTTP/2 requests for a
+  static asset all returned 200, while 100 parallel requests to
+  `/-/health/live/` got 40 × 200 and 60 × 429, right at the cap.
+- **PgBouncer:** tested on a throwaway local 2026.8.6 stack with 300
+  concurrent DB-backed requests (logged-in API calls plus fresh flow starts).
+  Straight to Postgres: 69 × 500, 76 `too many clients`, and backends pinned
+  at the 200 ceiling. Through PgBouncer: 300 × 200, with Postgres peaking at
+  28 backends. A full login through the flow executor and 142 worker tasks
+  also completed cleanly through the pool.
+
+**Rollout (2026-11-30).** nginx limits deployed first (reload only). PgBouncer
+deployed at 09:31Z, after a `pg_dump` to `/root/pre-pgbouncer/` on login.
+Recreating the server and worker took login down for about 46 s, and
+Postgres itself was not restarted. Afterwards, ORM traffic went through the
+pool with 4 backends. The broker's LISTEN and advisory-lock connections and
+the channel layer's LISTEN went direct, as designed. Worker tasks completed,
+and cold loads of the login page and of the portal's OIDC authorize path
+rendered normally.
+
+**Rollback.** Revert the pgbouncer commit and re-run
+`deploy_login.playbook.yml`. That recreates the server and worker pointing
+straight at Postgres again. No data migrates.
 
 ### Session Revocation and Incident Response
 

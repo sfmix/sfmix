@@ -15,19 +15,14 @@ services:
     # MB of private memory on top of shared_buffers, so the ceiling has to stay
     # somewhere the box can actually honour it.
     #
-    # The way past this is pooling, and authentik already ships one -- its
-    # default.yml carries `postgresql: {conn_max_age: 0, use_pool: False}`, so
-    # AUTHENTIK_POSTGRESQL__USE_POOL / __CONN_MAX_AGE are the knobs. Not
-    # PgBouncer: the app and its database share this one host, so a second
-    # daemon would buy nothing the built-in pool does not. Enabling it changes
-    # connection lifecycle (and wants a look at how authentik's psycopg
-    # prepared statements behave), so it is a deliberate change with a quiet
-    # window, not a default to flip here.
-    #
     # Note that AUTHENTIK_WEB__WORKERS/__THREADS do NOT bound this: 2026.x
     # serves requests async, so each awaited query lands in Django's
     # async-to-sync executor. That is how a 1-worker/2-thread server opened
     # ~100 connections during the incident above.
+    #
+    # So authentik reaches Postgres through the pgbouncer service below, and
+    # this ceiling is now only headroom for the direct connections and psql.
+    # See the pgbouncer service for why it is PgBouncer.
     command:
       - postgres
       - -c
@@ -46,6 +41,53 @@ services:
       POSTGRES_DB: ${PG_DB:-authentik}
     env_file:
       - .env
+  # Transaction-mode pool in front of Postgres. A request now holds a server
+  # connection only while a transaction runs, and requests beyond the pool
+  # wait in PgBouncer (up to query_wait_timeout) instead of Postgres refusing
+  # them with "too many clients". authentik's built-in pool
+  # (AUTHENTIK_POSTGRESQL__USE_POOL) is no substitute: 2026.x hard-disables it
+  # in lib/config.py (goauthentik/authentik#14320), so setting it does nothing.
+  #
+  # authentik supports a transaction pooler with USE_PGBOUNCER plus a
+  # postgresql.direct.* endpoint. Everything that needs one stable backend
+  # goes direct to Postgres: the task broker's LISTEN and advisory locks, the
+  # channel layer's LISTEN, and the LDAP/outgoing-sync locks. ORM traffic goes
+  # through here. Django under ASGI must not keep persistent connections
+  # (CONN_MAX_AGE=0), and USE_PGBOUNCER would otherwise make them persistent.
+  # max_prepared_statements covers the Rust side (sqlx prepares statements).
+  #
+  # Tested 2026-11-30 on a throwaway stack: 300 concurrent DB-backed requests
+  # straight to Postgres gave 69 HTTP 500s and 76 "too many clients" with
+  # backends pinned at the 200 ceiling. Through this pool, the same burst gave
+  # 300 x 200 with Postgres peaking at 28 backends.
+  pgbouncer:
+    image: docker.io/edoburu/pgbouncer:{{ authentik_pgbouncer_tag }}
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgresql
+      DB_USER: ${PG_USER:-authentik}
+      DB_PASSWORD: ${PG_PASS:?database password required}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "{{ authentik_pgbouncer_max_client_conn }}"
+      DEFAULT_POOL_SIZE: "{{ authentik_pgbouncer_pool_size }}"
+      RESERVE_POOL_SIZE: "{{ authentik_pgbouncer_reserve_pool_size }}"
+      MAX_DB_CONNECTIONS: "{{ authentik_pgbouncer_pool_size + authentik_pgbouncer_reserve_pool_size }}"
+      MAX_PREPARED_STATEMENTS: "200"
+      # Every request opens and closes a client connection (CONN_MAX_AGE=0),
+      # so per-connection logging would be one line per request.
+      LOG_CONNECTIONS: "0"
+      LOG_DISCONNECTIONS: "0"
+      STATS_USERS: ${PG_USER:-authentik}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U $${DB_USER} -d ${PG_DB:-authentik}"]
+      start_period: 10s
+      interval: 30s
+      retries: 5
+      timeout: 5s
+    depends_on:
+      postgresql:
+        condition: service_healthy
   redis:
     image: docker.io/library/redis:alpine
     command: --save 60 1 --loglevel warning
@@ -64,10 +106,13 @@ services:
     command: server
     environment:
       AUTHENTIK_REDIS__HOST: redis
-      AUTHENTIK_POSTGRESQL__HOST: postgresql
+      AUTHENTIK_POSTGRESQL__HOST: pgbouncer
       AUTHENTIK_POSTGRESQL__USER: ${PG_USER:-authentik}
       AUTHENTIK_POSTGRESQL__NAME: ${PG_DB:-authentik}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS}
+      AUTHENTIK_POSTGRESQL__USE_PGBOUNCER: "true"
+      AUTHENTIK_POSTGRESQL__CONN_MAX_AGE: "0"
+      AUTHENTIK_POSTGRESQL__DIRECT__HOST: postgresql
     volumes:
       - /opt/authentik/media:/media
       - /opt/authentik/custom-templates:/templates
@@ -78,6 +123,7 @@ services:
       - "127.0.0.1:9443:9443"
     depends_on:
       - postgresql
+      - pgbouncer
       - redis
   worker:
     image: ${AUTHENTIK_IMAGE:-ghcr.io/goauthentik/server}:${AUTHENTIK_TAG:-2024.2.2}
@@ -85,10 +131,13 @@ services:
     command: worker
     environment:
       AUTHENTIK_REDIS__HOST: redis
-      AUTHENTIK_POSTGRESQL__HOST: postgresql
+      AUTHENTIK_POSTGRESQL__HOST: pgbouncer
       AUTHENTIK_POSTGRESQL__USER: ${PG_USER:-authentik}
       AUTHENTIK_POSTGRESQL__NAME: ${PG_DB:-authentik}
       AUTHENTIK_POSTGRESQL__PASSWORD: ${PG_PASS}
+      AUTHENTIK_POSTGRESQL__USE_PGBOUNCER: "true"
+      AUTHENTIK_POSTGRESQL__CONN_MAX_AGE: "0"
+      AUTHENTIK_POSTGRESQL__DIRECT__HOST: postgresql
     # NOTE: upstream ships this worker with `user: root` and a docker.sock mount
     # for the optional Docker outpost controller. Both are removed/disabled here:
     #   - `user: root` only exists to chown the mounted folders at startup, but the
@@ -109,4 +158,5 @@ services:
       - .env
     depends_on:
       - postgresql
+      - pgbouncer
       - redis
