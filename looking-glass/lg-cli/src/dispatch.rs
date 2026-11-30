@@ -39,7 +39,7 @@ Available commands:
   quit / exit                      Disconnect
 
 Device targeting:
-  @<device> anywhere in command   Target a specific device (e.g. show int @switch01)
+  @<device> anywhere in command   Target a specific device (e.g. show int @switch01.sfo02)
                                   Without @device, commands run on all devices
                                   (ping/traceroute run once, from the looking glass host)
 ";

@@ -148,6 +148,28 @@ impl DevicePool {
         Ok(rx)
     }
 
+    /// Resolve a user-supplied device name to its configured name: an exact
+    /// match, or else the one device whose name extends it by whole labels
+    /// (`switch02.sfo02` → `switch02.sfo02.sfmix.org`). Case-insensitive.
+    pub fn resolve_device(&self, name: &str) -> Result<String> {
+        let wanted = name.to_ascii_lowercase();
+        if let Some(exact) = self.devices.keys().find(|d| d.eq_ignore_ascii_case(&wanted)) {
+            return Ok(exact.clone());
+        }
+        let prefix = format!("{wanted}.");
+        let mut matches: Vec<&String> =
+            self.devices.keys().filter(|d| d.to_ascii_lowercase().starts_with(&prefix)).collect();
+        match matches.len() {
+            0 => Err(anyhow!("unknown device: {name}")),
+            1 => Ok(matches[0].clone()),
+            _ => {
+                matches.sort();
+                let names: Vec<&str> = matches.iter().map(|s| s.as_str()).collect();
+                Err(anyhow!("ambiguous device {name}: matches {}", names.join(", ")))
+            }
+        }
+    }
+
     /// Number of configured devices.
     pub fn device_count(&self) -> usize {
         self.devices.len()
@@ -209,4 +231,31 @@ async fn poll_single_device(driver: &Driver, device: &str) -> DeviceStateCache {
         }
     }
     cache
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pool(names: &[&str]) -> DevicePool {
+        let devices = names
+            .iter()
+            .map(|n| serde_yaml::from_str(&format!("{{name: \"{n}\", host: \"192.0.2.1\", platform: arista_eos, username: lg}}")).unwrap())
+            .collect();
+        DevicePool::new(devices, &DeviceCacheConfig::default())
+    }
+
+    #[tokio::test]
+    async fn device_names_resolve_by_whole_label_prefix() {
+        let p = pool(&["switch01.sfo02.sfmix.org", "switch02.sfo02.sfmix.org", "switch01.fmt01.sfmix.org", "cr1.sjc01.transit.sfmix.org"]);
+        let r = |n: &str| p.resolve_device(n).map_err(|e| e.to_string());
+        assert_eq!(r("switch02.sfo02.sfmix.org").unwrap(), "switch02.sfo02.sfmix.org");
+        assert_eq!(r("switch02.sfo02").unwrap(), "switch02.sfo02.sfmix.org");
+        assert_eq!(r("SWITCH02.SFO02").unwrap(), "switch02.sfo02.sfmix.org");
+        assert_eq!(r("switch02").unwrap(), "switch02.sfo02.sfmix.org");
+        assert_eq!(r("cr1.sjc01.transit").unwrap(), "cr1.sjc01.transit.sfmix.org");
+        assert_eq!(r("switch01").unwrap_err(), "ambiguous device switch01: matches switch01.fmt01.sfmix.org, switch01.sfo02.sfmix.org");
+        assert_eq!(r("switch0").unwrap_err(), "unknown device: switch0");
+        assert_eq!(r("switch02.sfo").unwrap_err(), "unknown device: switch02.sfo");
+    }
 }

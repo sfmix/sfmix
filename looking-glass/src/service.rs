@@ -77,13 +77,17 @@ impl LookingGlass {
     ///
     /// Returns a vec of per-device results. For local resources like
     /// Participants, returns a single synthetic result.
-    pub async fn execute(&self, req: Request) -> Result<Vec<DeviceResult>, Error> {
-        let command = &req.command;
-        let identity = &req.identity;
-
-        if let Some(output) = self.local_output(command).await? {
+    pub async fn execute(&self, mut req: Request) -> Result<Vec<DeviceResult>, Error> {
+        if let Some(output) = self.local_output(&req.command).await? {
             return Ok(local(output));
         }
+
+        if let Some(name) = req.command.device.take() {
+            let resolved = self.device_pool.resolve_device(&name).map_err(|e| Error::BadRequest(e.to_string()))?;
+            req.command.device = Some(resolved);
+        }
+        let command = &req.command;
+        let identity = &req.identity;
 
         self.validate_target(command, identity)?;
 
