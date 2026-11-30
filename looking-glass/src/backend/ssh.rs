@@ -632,15 +632,11 @@ pub(crate) fn build_pool(
 // through it, never sending `exit`. We never open a second channel, so we never
 // hit the limit — this is exactly how netmiko/scrapli/NAPALM drive SR-OS.
 //
-// Command completion reuses the *same* heuristic the proven single-shot
-// `shell_collect` uses: "received data, then a short idle gap" (the device has
-// returned to its prompt awaiting input). A trailing-prompt fast-path short-cuts
-// the idle wait when detected; a miss is harmless (the idle gap still completes
-// the read), and `extract_sros_json` already strips the echo/prompt/ANSI noise.
-
-/// Idle gap after receiving data that signals an SR-OS command is complete
-/// (the device is back at its prompt). Matches the proven `shell_collect` value.
-const SHELL_IDLE_GAP: Duration = Duration::from_secs(5);
+// A command is complete only when the device prints a fresh prompt. Silence is
+// not completion: SR-OS pauses for seconds mid-way through multi-megabyte
+// `info json` dumps, and treating a pause as "done" returned truncated JSON and
+// left the rest in the channel to corrupt the next command. If the prompt never
+// arrives, the command timeout fires and the pool evicts the session.
 
 /// Bound on the initial banner/prompt read when establishing a shell session.
 const SHELL_BANNER_TIMEOUT: Duration = Duration::from_secs(15);
@@ -668,7 +664,7 @@ impl ShellSession {
 /// SR-OS MD-CLI renders the prompt as a context line (`[/]`) followed by an input
 /// line like `A:admin@cr1.sfo01#`. The command *echo* has the command text after
 /// the `#`, so it never matches here — only the fresh prompt printed once output
-/// is done. A miss is harmless: the idle-gap safety net still completes the read.
+/// is done.
 /// Only this many trailing bytes are inspected. `read_until_settled` calls this on
 /// every ~550-byte SSH chunk of multi-megabyte SR-OS JSON responses, so scanning
 /// the whole accumulated buffer each time is O(n^2) — measured at ~1 core pegged
@@ -721,9 +717,8 @@ pub(super) fn strip_ansi(s: &str) -> String {
     out
 }
 
-/// Read from a persistent shell channel until the device settles back at its
-/// prompt. Completion = a trailing prompt (fast path) or data-then-idle-gap
-/// (safety net). Returns the raw collected bytes (caller runs `extract_sros_json`).
+/// Read from a persistent shell channel until the device is back at its prompt.
+/// Returns the raw collected bytes (caller extracts the JSON).
 ///
 /// Timeout or an unexpected channel close are `Retryable`: a half-read shell is
 /// corrupted, so the pool evicts the session and reconnects a fresh one.
@@ -732,28 +727,18 @@ async fn read_until_settled(
     cmd_timeout: Duration,
 ) -> Result<String, OpError> {
     let mut output = Vec::new();
-    let mut got_data = false;
 
     let collect = timeout(cmd_timeout, async {
         loop {
-            match timeout(SHELL_IDLE_GAP, channel.wait()).await {
-                Err(_) => {
-                    // Idle gap: if we've seen output, the device is back at its
-                    // prompt — the command is done. Otherwise keep waiting.
-                    if got_data {
-                        return Ok(());
-                    }
-                }
-                Ok(Some(ChannelMsg::Data { data }))
-                | Ok(Some(ChannelMsg::ExtendedData { data, ext: 1 })) => {
+            match channel.wait().await {
+                Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, ext: 1 }) => {
                     trace!(bytes = data.len(), "shell session data");
                     output.extend_from_slice(&data);
-                    got_data = true;
                     if sros_prompt_tail(&output) {
                         return Ok(());
                     }
                 }
-                Ok(Some(ChannelMsg::Eof)) | Ok(None) => {
+                Some(ChannelMsg::Eof) | None => {
                     return Err(OpError::Retryable(anyhow::anyhow!(
                         "persistent shell channel closed unexpectedly"
                     )));
@@ -766,7 +751,7 @@ async fn read_until_settled(
 
     match collect {
         Err(_) => Err(OpError::Retryable(anyhow::anyhow!(
-            "persistent shell command timed out after {}s",
+            "persistent shell command got no prompt back within {}s",
             cmd_timeout.as_secs()
         ))),
         Ok(Err(e)) => Err(e),
@@ -785,8 +770,8 @@ pub(crate) async fn ssh_connect_shell(config: &DeviceConfig) -> Result<ShellSess
 
     // Best-effort: drain the login banner / first prompt. Even if this read
     // doesn't cleanly settle, the first real command reads until *its* prompt and
-    // `extract_sros_json` tolerates leading noise; a truly dead shell surfaces as
-    // a Retryable timeout on the first command and reconnects.
+    // JSON extraction skips leading noise; a truly dead shell surfaces as a
+    // Retryable timeout on the first command and reconnects.
     let _ = read_until_settled(&mut channel, SHELL_BANNER_TIMEOUT).await;
 
     debug!(device = config.name, "SR-OS persistent shell ready");
