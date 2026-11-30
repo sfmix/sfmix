@@ -119,7 +119,7 @@ struct FleetParams {
     /// recommended: unfiltered output covers every port on every switch.
     #[serde(default)]
     device: Option<String>,
-    /// Limit to the ports of one participant ASN (e.g. 13335).
+    /// Limit to the ports of one participant ASN (e.g. 64496).
     #[serde(default)]
     asn: Option<u32>,
 }
@@ -130,7 +130,7 @@ struct OpticsParams {
     /// recommended: unfiltered output covers every port on every switch.
     #[serde(default)]
     device: Option<String>,
-    /// Limit to the ports of one participant ASN (e.g. 13335).
+    /// Limit to the ports of one participant ASN (e.g. 64496).
     #[serde(default)]
     asn: Option<u32>,
     /// Also list ports with no transceiver or no DOM data (default false).

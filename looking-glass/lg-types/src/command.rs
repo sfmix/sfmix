@@ -23,8 +23,8 @@ pub struct Command {
 
 /// Parse an Autonomous System Number from user input.
 ///
-/// Accepts a bare integer (`13335`) as well as the `AS<number>` and
-/// `ASN<number>` forms (case-insensitive, e.g. `AS13335`, `asn13335`) so
+/// Accepts a bare integer (`64496`) as well as the `AS<number>` and
+/// `ASN<number>` forms (case-insensitive, e.g. `AS64496`, `asn64496`) so
 /// values can be copy-pasted directly from peering portals and BGP output.
 /// Returns `None` if the remaining text is not a valid `u32`.
 pub fn parse_asn(input: &str) -> Option<u32> {

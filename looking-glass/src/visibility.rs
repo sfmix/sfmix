@@ -130,7 +130,7 @@ fn port_visible(
         return true;
     }
     // Router-internal interfaces that can never be customer-facing. Everything
-    // else on a Nokia/Juniper, including VPRN SAPs ("as15169-peering") and
+    // else on a Nokia/Juniper, including VPRN SAPs ("as64497-peering") and
     // physical connectors ("1/1/c1"), goes through the NetBox port map:
     // core_port, transit_peer (+participant) and admin_port tags, matched by
     // the bare service-interface name (see PortMap::classify).

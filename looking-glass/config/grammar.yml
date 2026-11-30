@@ -29,7 +29,7 @@ commands:
             command: { verb: show, resource: interfaces_status }
           _arg:
             name: "<asn>"
-            help: Filter by participant ASN (e.g. 13335, AS13335)
+            help: Filter by participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: interfaces_status, filter_asn: "$arg" }
       optics:
         help: Transceiver/DOM information
@@ -40,7 +40,7 @@ commands:
             command: { verb: show, resource: optics_inventory }
           _arg:
             name: "<asn>"
-            help: Filter by participant ASN (e.g. 13335, AS13335)
+            help: Filter by participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: optics, filter_asn: "$arg" }
       mac:
         help: MAC address table
@@ -85,7 +85,7 @@ commands:
         children:
           _arg:
             name: "<asn>"
-            help: Show detail for a specific participant ASN (e.g. 13335, AS13335)
+            help: Show detail for a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: participant_detail, target: "$arg" }
       ix-ip-assignments:
         help: Assigned IX IPs with their tenant/ASN
@@ -93,7 +93,7 @@ commands:
         children:
           _arg:
             name: "<asn>"
-            help: Filter to a specific participant ASN (e.g. 13335, AS13335)
+            help: Filter to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: ix_ip_assignments, filter_asn: "$arg" }
       discovered-neighbors:
         help: ARP/NDP neighbors heard on the IX fabric (with conflicts)
@@ -101,7 +101,7 @@ commands:
         children:
           _arg:
             name: "<asn>"
-            help: Filter to a specific participant ASN (e.g. 13335, AS13335)
+            help: Filter to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: discovered_neighbors, filter_asn: "$arg" }
       lan-events:
         help: LAN events — ND anomalies (new MAC on an IP, MAC sweeps) and LAN-hygiene detections (RAs, DHCP, IGP hellos, discovery protocols)
@@ -126,7 +126,7 @@ commands:
             command: { verb: show, resource: nd_evidence }
           _arg:
             name: "<asn>"
-            help: Filter events to a specific participant ASN (e.g. 13335, AS13335)
+            help: Filter events to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: nd_events, filter_asn: "$arg" }
       netbox:
         help: NetBox cache status

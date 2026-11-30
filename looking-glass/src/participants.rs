@@ -157,8 +157,8 @@ pub enum PortClass {
 /// connector and `/1` is the breakout lane. Returns `Some("1/1/c1")` for
 /// `1/1/c1/1`, or `None` if the name doesn't match the breakout pattern.
 /// The bare interface name of a NetBox "<service>/<interface>" entry, as the
-/// router reports it. Nokia SAPs are "FREE/as15169-peering" in NetBox and
-/// "as15169-peering" on the box; Juniper routing-instance interfaces likewise.
+/// router reports it. Nokia SAPs are "FREE/as64497-peering" in NetBox and
+/// "as64497-peering" on the box; Juniper routing-instance interfaces likewise.
 /// Physical ports ("1/1/c1", "xe-0/0/13") have a numeric first component and
 /// are not service interfaces.
 fn service_interface_name(netbox_name: &str) -> Option<&str> {

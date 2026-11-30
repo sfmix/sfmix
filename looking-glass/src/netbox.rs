@@ -448,7 +448,7 @@ pub async fn fetch_port_map(
     for tenant in &data.tenant_list {
         if let Some(asn) = tenant.custom_fields.as_number {
             if asn > 0 {
-                // Prefer description (e.g. "Cloudflare") over name (e.g. "AS13335")
+                // Prefer description (e.g. "Example Networks") over name (e.g. "AS64496")
                 let label = if tenant.description.is_empty() {
                     tenant.name.clone()
                 } else {
@@ -493,8 +493,8 @@ pub async fn fetch_port_map(
         // (1) own member_interfaces — for Port-Channels tagged directly as peering_port
         // (2) parent.member_interfaces — for subinterfaces (e.g. Port-Channel114.998)
         //     once discovery.py --sync-subinterface-parents has set the parent field
-        // An encapsulated subif rides another network's port (e.g. CCSF on
-        // MonkeyBrains' Po111.1426): the parent and its members are not the
+        // An encapsulated subif rides another network's port (e.g. a member
+        // on a transit network's Po111.1426): the parent and its members are not the
         // participant's, so it owns the subif alone.
         let encapsulated = iface.has_tag("encapsulated_peering_port");
         let members: Vec<(String, String)> = if encapsulated {
