@@ -51,9 +51,7 @@ impl NokiaSrosDriver {
     async fn exec_json_value(&self, state_path: &str) -> Result<Value> {
         let cli_command = format!("info json /state {state_path} | no-more");
         let raw = self.exec_cli(&cli_command).await?;
-        let clean = extract_sros_json(&raw);
-        serde_json::from_str(&clean)
-            .map_err(|e| anyhow::anyhow!("failed to parse SR-OS JSON for '/state {state_path}': {e}"))
+        parse_sros_json(&raw).map_err(|e| anyhow::anyhow!("failed to parse SR-OS JSON for '/state {state_path}': {e}"))
     }
 
     async fn fetch_optics(&self, target: Option<&str>) -> Result<Vec<InterfaceOptics>> {
@@ -110,8 +108,8 @@ impl NokiaSrosDriver {
                     .target
                     .as_deref()
                     .ok_or_else(|| anyhow::anyhow!("interface name required"))?;
-                let val = self.exec_json_value(&format!("router interface \"{target}\"")).await?;
-                CommandOutput::InterfaceDetail(parse_interface_detail(&val)?)
+                let val = self.exec_json_value(&format!("port \"{target}\"")).await?;
+                CommandOutput::InterfaceDetail(parse_interface_detail(target, &val))
             }
             (Verb::Show, Resource::MacAddressTable) => {
                 // Nokia SR-OS transit routers don't have a meaningful L2 FDB.
@@ -119,8 +117,7 @@ impl NokiaSrosDriver {
                 CommandOutput::MacAddressTable(vec![])
             }
             (Verb::Show, Resource::LldpNeighbors) => {
-                // LLDP is per-port - wildcard required for list
-                let val = self.exec_json_value("port *").await?;
+                let val = self.exec_json_value("port * ethernet lldp").await?;
                 CommandOutput::LldpNeighbors(parse_lldp_neighbors(&val))
             }
             (Verb::Show, Resource::OpticsInventory) => {
@@ -201,7 +198,7 @@ fn parse_ports_status(val: &Value) -> Vec<InterfaceStatus> {
         let link_status = json_str(port, "oper-state");
         let protocol_status = json_str(port, "admin-state");
         let speed = port.pointer("/ethernet/oper-speed")
-            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(format_mbps)))
             .unwrap_or_default();
         let port_channel = port.get("lag-id")
             .and_then(|v| v.as_str())
@@ -264,31 +261,28 @@ fn parse_vprn_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
     result
 }
 
-fn parse_interface_detail(val: &Value) -> Result<InterfaceDetail> {
-    let port = val.pointer("/port")
-        .and_then(|v| v.as_array())
-        .and_then(|a| a.first())
-        .or(val.pointer("/port").filter(|v| v.is_object()))
-        .ok_or_else(|| anyhow::anyhow!("no port in response"))?;
-
-    let counters = port.pointer("/statistics/ethernet")
-        .or(port.pointer("/statistics"));
-
-    Ok(InterfaceDetail {
-        name: json_str(port, "port-id"),
-        description: json_str(port, "description"),
-        link_status: json_str(port, "oper-state"),
-        protocol_status: json_str(port, "admin-state"),
-        hardware_type: port.pointer("/ethernet/oper-speed")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-        mac_address: json_str(port, "hardware-mac-address"),
-        mtu: port.get("oper-mtu")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32,
-        speed: json_str(port, "oper-speed"),
-        bandwidth: json_str(port, "oper-speed"),
+/// Parse `info json /state port "<id>"`. A single list entry comes back as its
+/// leaves at the top level, each prefixed `nokia-state:`. Description, admin
+/// state and MTU are configuration, not state, so they stay empty.
+fn parse_interface_detail(name: &str, val: &Value) -> InterfaceDetail {
+    let field = |key: &str| val.get(format!("nokia-state:{key}"));
+    let text = |key: &str| field(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let counters = field("statistics");
+    let speed = field("ethernet")
+        .and_then(|e| e.get("oper-speed"))
+        .and_then(Value::as_u64)
+        .map(format_mbps)
+        .unwrap_or_default();
+    InterfaceDetail {
+        name: name.to_string(),
+        description: String::new(),
+        link_status: text("oper-state"),
+        protocol_status: text("port-state"),
+        hardware_type: text("type"),
+        mac_address: text("hardware-mac-address"),
+        mtu: 0,
+        speed: speed.clone(),
+        bandwidth: speed,
         counters: InterfaceCounters {
             in_octets: json_u64(counters, "in-octets"),
             in_unicast_packets: json_u64(counters, "in-unicast-packets"),
@@ -304,21 +298,28 @@ fn parse_interface_detail(val: &Value) -> Result<InterfaceDetail> {
             out_errors: json_u64(counters, "out-errors"),
         },
         member_interfaces: vec![],
-    })
+    }
 }
 
+/// LLDP neighbors from `info json /state port * ethernet lldp`: each port's
+/// `dest-mac[]` (nearest-bridge etc.) holds its `remote-system[]` entries.
+/// SR-OS reports neighbor age, not remaining TTL, so `ttl` stays empty.
 fn parse_lldp_neighbors(val: &Value) -> Vec<LldpNeighbor> {
-    let neighbors = json_array(val.pointer("/system/lldp/remote-system"));
-
-    let mut result: Vec<LldpNeighbor> = neighbors.iter().map(|n| LldpNeighbor {
-        local_interface: json_str(n, "local-port"),
-        neighbor_device: json_str(n, "system-name"),
-        neighbor_port: json_str(n, "remote-port-description"),
-        ttl: n.get("remaining-life-time")
-            .and_then(|v| v.as_u64())
-            .map(|t| t.to_string())
-            .unwrap_or_default(),
-    }).collect();
+    let mut result = Vec::new();
+    for port in port_list(val) {
+        let local = json_str(port, "port-id");
+        let dest_macs = json_array(port.pointer("/ethernet/lldp/dest-mac"));
+        for remote in dest_macs.iter().flat_map(|d| json_array(d.get("remote-system"))) {
+            result.push(LldpNeighbor {
+                local_interface: local.clone(),
+                neighbor_device: json_trimmed(remote, "system-name")
+                    .or_else(|| json_trimmed(remote, "chassis-id"))
+                    .unwrap_or_default(),
+                neighbor_port: json_str(remote, "remote-port-id"),
+                ttl: String::new(),
+            });
+        }
+    }
     result.sort_by(|a, b| a.local_interface.cmp(&b.local_interface));
     result
 }
@@ -491,76 +492,29 @@ fn parse_optics_inventory(val: &Value) -> Vec<OpticsInventoryEntry> {
 // ── SR-OS JSON helpers ──────────────────────────────────────────────
 
 /// Extract JSON from SR-OS SSH output.
-/// SR-OS MD-CLI `info json` may include leading/trailing text around the JSON.
-/// With PTY mode, output includes ANSI escape codes, prompts, and command echo.
-fn extract_sros_json(raw: &str) -> String {
-    // First strip ANSI escape codes
+/// The JSON document in a PTY transcript of `info json`: the first line that
+/// opens a JSON object at column 0 (nested objects are indented, so a
+/// truncated document stays an error), parsed up to its matching close. The
+/// command echo, context prompts like `[/]`, ANSI escapes and the trailing
+/// prompt are skipped.
+fn parse_sros_json(raw: &str) -> Result<Value> {
     let clean = strip_ansi(raw);
-    let trimmed = clean.trim();
-    
-    // Nokia SR-OS JSON output starts with `{` for objects or `[` for arrays,
-    // but the prompt `[/]` also contains `[`. We need to find the actual JSON.
-    // JSON from `info json` typically starts with `{\n    "nokia-state:` or similar.
-    // Look for `{` followed by a newline and whitespace (JSON object start)
-    // or `[\n` followed by content (JSON array start, but not `[/]` prompt)
-    
-    // First try to find a JSON object start
-    if let Some(obj_start) = trimmed.find("{\n") {
-        // Find the matching closing brace
-        if let Some(obj_end) = trimmed.rfind('}') {
-            if obj_start <= obj_end {
-                return trimmed[obj_start..=obj_end].to_string();
+    let mut offset = 0;
+    let mut last_err = None;
+    for line in clean.split_inclusive('\n') {
+        if line.starts_with('{') {
+            match serde_json::Deserializer::from_str(&clean[offset..]).into_iter::<Value>().next() {
+                Some(Ok(v)) => return Ok(v),
+                Some(Err(e)) => last_err = Some(e),
+                None => {}
             }
         }
+        offset += line.len();
     }
-    
-    // Try to find a JSON array that's not the [/] prompt
-    // Look for `[\n    {` pattern which indicates a real JSON array
-    if let Some(arr_start) = trimmed.find("[\n") {
-        // Make sure it's not just `[/]` prompt
-        let after_bracket = &trimmed[arr_start..];
-        if after_bracket.starts_with("[\n    ") || after_bracket.starts_with("[\n{") {
-            if let Some(arr_end) = trimmed.rfind(']') {
-                if arr_start <= arr_end {
-                    return trimmed[arr_start..=arr_end].to_string();
-                }
-            }
-        }
+    match last_err {
+        Some(e) => Err(e.into()),
+        None => anyhow::bail!("no JSON in output ({} bytes)", raw.len()),
     }
-    
-    // Fallback: look for `{` or `[` but skip `[/]` patterns
-    let mut search_start = 0;
-    loop {
-        let start = trimmed[search_start..].find(['{', '[']);
-        match start {
-            Some(s) => {
-                let abs_pos = search_start + s;
-                // Skip `[/]` and `[context]` prompts
-                if trimmed.as_bytes()[abs_pos] == b'[' {
-                    if let Some(close) = trimmed[abs_pos..].find(']') {
-                        let bracket_content = &trimmed[abs_pos + 1..abs_pos + close];
-                        // If it looks like a prompt (short, contains / or letters only), skip it
-                        if bracket_content.len() < 20 && !bracket_content.contains('"') {
-                            search_start = abs_pos + close + 1;
-                            continue;
-                        }
-                    }
-                }
-                // Found a real JSON start
-                let end = trimmed.rfind(['}', ']']);
-                if let Some(e) = end {
-                    if abs_pos <= e {
-                        return trimmed[abs_pos..=e].to_string();
-                    }
-                }
-                break;
-            }
-            None => break,
-        }
-    }
-    
-    tracing::warn!("No JSON found in SR-OS output, raw length: {}", raw.len());
-    trimmed.to_string()
 }
 
 /// The list under `nokia-state:<key>` or `<key>` (the wrapper depends on context).
@@ -622,10 +576,20 @@ fn json_trimmed(val: &Value, key: &str) -> Option<String> {
 }
 
 /// Extract a u64 value from an optional JSON object by key.
+/// SR-OS renders 64-bit counters as JSON strings, so numeric strings count.
 fn json_u64(val: Option<&Value>, key: &str) -> u64 {
     val.and_then(|v| v.get(key))
-        .and_then(|v| v.as_u64())
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
         .unwrap_or(0)
+}
+
+/// A port speed in Mb/s as a label: 100000 → "100Gbps", 100 → "100Mbps".
+fn format_mbps(mbps: u64) -> String {
+    if mbps >= 1000 && mbps.is_multiple_of(1000) {
+        format!("{}Gbps", mbps / 1000)
+    } else {
+        format!("{mbps}Mbps")
+    }
 }
 
 /// Decode an SFF-8024 Table 4-4 optical compliance extension code to a human-readable media type.
@@ -655,14 +619,14 @@ mod tests {
     }
 
     #[test]
-    fn extract_json_from_pty_session() {
+    fn json_from_pty_session() {
         let raw = concat!(
             "\x1b[1m[/]\x1b[0m\r\n",
             "A:lg@cr1.example# info json /state port * | no-more\r\n",
             "{\r\n",
             "    \"nokia-state:port\": [\r\n",
             "        {\r\n",
-            "            \"port-id\": \"1/1/c1\"\r\n",
+            "            \"port-id\": \"1\\/1\\/c1\"\r\n",
             "        }\r\n",
             "    ]\r\n",
             "}\r\n",
@@ -670,31 +634,23 @@ mod tests {
             "\x1b[1m[/]\x1b[0m\r\n",
             "A:lg@cr1.example# ",
         );
-        let clean = extract_sros_json(raw);
-        assert!(clean.starts_with("{\n") && clean.ends_with('}'), "{clean:?}");
-        let v: Value = serde_json::from_str(&clean).unwrap();
+        let v = parse_sros_json(raw).unwrap();
         assert_eq!(v["nokia-state:port"][0]["port-id"], "1/1/c1");
     }
 
     #[test]
-    fn extract_json_fallback_skips_prompt_brackets() {
-        // Compact JSON (no "{\n"): the fallback scan must skip the `[/]` and
-        // `[ex:/configure]` context prompts and start at the real object.
-        let raw = "[/]\nA:lg@cr1# info\n[ex:/configure]\n{\"a\": [1, 2]}";
-        assert_eq!(extract_sros_json(raw), "{\"a\": [1, 2]}");
-        // Real JSON array start.
-        let raw = "[/]\nA:lg@cr1# info\n[\n    {\"a\": 1}\n]";
-        assert_eq!(extract_sros_json(raw), "[\n    {\"a\": 1}\n]");
-        // No JSON: trimmed input comes back unchanged.
-        assert_eq!(extract_sros_json("  \x1b[1mno json here\r\n"), "no json here");
+    fn json_extraction_ignores_prompts_and_trailing_noise() {
+        // Context prompts before, a prompt glued after, non-ASCII noise first.
+        let raw = "é [/]\nA:lg@cr1# info\n[ex:/configure]\n  {\"nested\": 1}\n{\"a\": [1, 2]}[/]\nA:lg@cr1# ";
+        assert_eq!(parse_sros_json(raw).unwrap(), json!({"a": [1, 2]}));
+        assert!(parse_sros_json("  \x1b[1mno json here\r\n").is_err());
     }
 
     #[test]
-    fn extract_json_fallback_handles_non_ascii_prefix() {
-        // Byte offsets from `find` index the string as bytes, so multi-byte
-        // text before the JSON must neither panic nor misplace the start.
-        assert_eq!(extract_sros_json("ééééé{}"), "{}");
-        assert_eq!(extract_sros_json("é [/] {\"a\":1}"), "{\"a\":1}");
+    fn truncated_json_is_an_error() {
+        let raw = "A:lg@cr1# info json /state port *\n{\n  \"nokia-state:port\": [\n    {\"port-id\": \"1/1/c1\"},\n";
+        let err = parse_sros_json(raw).unwrap_err().to_string();
+        assert!(err.contains("EOF"), "{err}");
     }
 
     #[test]
@@ -729,7 +685,7 @@ mod tests {
         ]);
         let expect = [
             "1/1/c1/1||down|disable|10G|physical-port|None",
-            "1/1/c2/1|Peer: Example (AS64496)|up|enable|100000|physical-port|Some(\"lag-10\")",
+            "1/1/c2/1|Peer: Example (AS64496)|up|enable|100Gbps|physical-port|Some(\"lag-10\")",
         ];
         for val in [json!({"nokia-state:port": ports.clone()}), json!({"port": ports.clone()})] {
             let lines: Vec<String> = parse_ports_status(&val).iter().map(status_line).collect();
@@ -871,28 +827,49 @@ mod tests {
     }
 
     #[test]
-    fn interface_detail_and_lldp() {
-        let val = json!({"port": [{"port-id": "1/1/c2/1", "description": "d", "oper-state": "up",
-            "admin-state": "enable", "hardware-mac-address": "02:00:00:00:00:01", "oper-mtu": 9212,
-            "ethernet": {"oper-speed": "100G"},
-            "statistics": {"in-octets": 5, "ethernet": {"in-octets": 7, "out-errors": 2}}}]});
-        let d = parse_interface_detail(&val).unwrap();
-        assert_eq!(d.name, "1/1/c2/1");
-        assert_eq!(d.hardware_type, "100G");
-        assert_eq!(d.mtu, 9212);
+    fn interface_detail_from_single_port_state() {
+        // Shape of `info json /state port "1/1/c1/1"`: the entry's leaves at the
+        // top level, prefixed, with 64-bit counters as strings.
+        let val = json!({
+            "nokia-state:oper-state": "up",
+            "nokia-state:port-state": "up",
+            "nokia-state:type": "100-gig-ethernet",
+            "nokia-state:hardware-mac-address": "02:00:00:00:00:01",
+            "nokia-state:statistics": {"in-octets": "7", "in-errors": "0", "out-errors": "2",
+                "in-unicast-packets": "1234567890123"},
+            "nokia-state:ethernet": {"oper-speed": 100000, "statistics": {"in-octets": "999"}}
+        });
+        let d = parse_interface_detail("1/1/c1/1", &val);
+        assert_eq!(d.name, "1/1/c1/1");
+        assert_eq!((d.link_status.as_str(), d.protocol_status.as_str()), ("up", "up"));
+        assert_eq!(d.hardware_type, "100-gig-ethernet");
+        assert_eq!(d.mac_address, "02:00:00:00:00:01");
+        assert_eq!(d.speed, "100Gbps");
         assert_eq!(d.counters.in_octets, 7);
+        assert_eq!(d.counters.in_unicast_packets, 1_234_567_890_123);
         assert_eq!(d.counters.out_errors, 2);
-        assert!(parse_interface_detail(&json!({})).is_err());
+    }
 
-        let lldp = json!({"system": {"lldp": {"remote-system": [
-            {"local-port": "1/1/c2/1", "system-name": "peer.example.net", "remote-port-description": "et-0/0/1",
-             "remaining-life-time": 100},
-            {"local-port": "1/1/c1/1"}
-        ]}}});
-        let n = parse_lldp_neighbors(&lldp);
-        assert_eq!(n[0].local_interface, "1/1/c1/1");
-        assert_eq!(n[0].ttl, "");
-        assert_eq!(n[1].neighbor_device, "peer.example.net");
-        assert_eq!(n[1].ttl, "100");
+    #[test]
+    fn lldp_from_port_ethernet_lldp_state() {
+        // Shape of `info json /state port * ethernet lldp`.
+        let val = json!({"nokia-state:port": [
+            {"port-id": "1/1/c2/1", "ethernet": {"lldp": {"dest-mac": [
+                {"mac-type": "nearest-bridge", "remote-system": [
+                    {"remote-index": 3, "age": "100", "chassis-id": "02:00:00:00:00:02",
+                     "remote-port-id": "Ethernet31/1", "system-name": "switch09.example.net"}]},
+                {"mac-type": "nearest-non-tpmr"}]}}},
+            {"port-id": "1/1/c1/1", "ethernet": {"lldp": {"dest-mac": [
+                {"mac-type": "nearest-bridge", "remote-system": [
+                    {"chassis-id": "02:00:00:00:00:03", "remote-port-id": "xe-0/0/1", "system-name": ""}]}]}}},
+            {"port-id": "1/1/c3/1", "ethernet": {"lldp": {"dest-mac": [{"mac-type": "nearest-bridge"}]}}}
+        ]});
+        let n = parse_lldp_neighbors(&val);
+        assert_eq!(n.len(), 2);
+        assert_eq!((n[0].local_interface.as_str(), n[0].neighbor_device.as_str(), n[0].neighbor_port.as_str()),
+            ("1/1/c1/1", "02:00:00:00:00:03", "xe-0/0/1"));
+        assert_eq!((n[1].local_interface.as_str(), n[1].neighbor_device.as_str(), n[1].neighbor_port.as_str()),
+            ("1/1/c2/1", "switch09.example.net", "Ethernet31/1"));
+        assert_eq!(n[1].ttl, "");
     }
 }
