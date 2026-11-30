@@ -538,6 +538,13 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn test_parse_lldp_neighbors() {
+        for input in ["show lldp", "show lldp neighbors", "sh lldp nei", "show lldp neighbors @switch02.sfo02"] {
+            assert_eq!(parse_command(input).unwrap().resource, Resource::LldpNeighbors, "{input}");
+        }
+    }
+
     // --- Abbreviation tests ---
 
     #[test]

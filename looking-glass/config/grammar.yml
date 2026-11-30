@@ -79,6 +79,10 @@ commands:
       lldp:
         help: LLDP neighbor information
         command: { verb: show, resource: lldp_neighbors }
+        children:
+          neighbors:
+            help: LLDP neighbor table
+            command: { verb: show, resource: lldp_neighbors }
       participants:
         help: IXP participant list
         command: { verb: show, resource: participants }
