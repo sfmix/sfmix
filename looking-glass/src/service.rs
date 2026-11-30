@@ -497,8 +497,8 @@ mod tests {
     fn test_port_map() -> PortMap {
         let participants = vec![
             NetboxParticipant {
-                asn: 6939,
-                name: "Hurricane Electric".to_string(),
+                asn: 64498,
+                name: "Hurricane Elective".to_string(),
                 participant_type: Some("Member".to_string()),
                 ixp_membership: None,
                 ports: vec![
@@ -508,8 +508,8 @@ mod tests {
                 ip_addresses: Vec::new(),
             },
             NetboxParticipant {
-                asn: 6140,
-                name: "Two P".to_string(),
+                asn: 64499,
+                name: "Too Pea".to_string(),
                 participant_type: Some("Member".to_string()),
                 ixp_membership: None,
                 ports: vec![
@@ -519,8 +519,8 @@ mod tests {
                 ip_addresses: Vec::new(),
             },
             NetboxParticipant {
-                asn: 13335,
-                name: "Cloudflare".to_string(),
+                asn: 64496,
+                name: "Cloudfare Pantry".to_string(),
                 participant_type: Some("Member".to_string()),
                 ixp_membership: None,
                 ports: vec![
@@ -565,7 +565,7 @@ mod tests {
             ip_addresses: Vec::new(),
         };
         let participants =
-            ParticipantMap::build_from_netbox(&[np(6939, "Hurricane Electric"), np(6140, "Two P")]);
+            ParticipantMap::build_from_netbox(&[np(64498, "Hurricane Elective"), np(64499, "Too Pea")]);
         let out = annotate_mac_participants(
             CommandOutput::MacAddressTable(vec![
                 mac_entry("998", "aa:bb:cc:00:00:01", "Port-Channel101"),
@@ -578,14 +578,14 @@ mod tests {
             &participants,
         );
         let CommandOutput::MacAddressTable(v) = out else { panic!("wrong variant") };
-        assert_eq!(v[0].participant_asn, Some(6939));
-        assert_eq!(v[0].participant_name.as_deref(), Some("Hurricane Electric"));
+        assert_eq!(v[0].participant_asn, Some(64498));
+        assert_eq!(v[0].participant_name.as_deref(), Some("Hurricane Elective"));
         // VLAN subinterface falls back to its parent LAG
-        assert_eq!(v[1].participant_asn, Some(6939));
+        assert_eq!(v[1].participant_asn, Some(64498));
         // Core port: no participant
         assert_eq!(v[2].participant_asn, None);
         // Participant port whose ASN is missing from the participant map: ASN only
-        assert_eq!(v[3].participant_asn, Some(13335));
+        assert_eq!(v[3].participant_asn, Some(64496));
         assert_eq!(v[3].participant_name, None);
 
         // Bare LAG name resolves to the NetBox VLAN subinterface
@@ -596,7 +596,7 @@ mod tests {
             &participants,
         );
         let CommandOutput::MacAddressTable(v) = out else { panic!("wrong variant") };
-        assert_eq!(v[0].participant_name.as_deref(), Some("Two P"));
+        assert_eq!(v[0].participant_name.as_deref(), Some("Too Pea"));
     }
 
     fn mac_entry(vlan: &str, mac: &str, interface: &str) -> MacEntry {
@@ -627,12 +627,12 @@ mod tests {
         }
     }
 
-    /// CCSF-style port: a participant's dot1q subif on another network's LAG.
+    /// Encapsulated port: a participant's dot1q subif on another network's LAG.
     fn encapsulated_port_map() -> PortMap {
         let sub = (DEVICE.to_string(), "Port-Channel111.1426".to_string());
         let participants = vec![NetboxParticipant {
-            asn: 39961,
-            name: "CCSF".to_string(),
+            asn: 64505,
+            name: "Sand Francisco".to_string(),
             participant_type: Some("Member".to_string()),
             ixp_membership: None,
             ports: vec![sub.clone()],
@@ -646,19 +646,19 @@ mod tests {
     fn asn_filter_encapsulated_subif_excludes_parent_lag() {
         let pmap = encapsulated_port_map();
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet11/1", "Transit: Monkeybrains", Some("Port-Channel111")),
-            interface_status("Port-Channel111", "Transit: Monkeybrains", None),
-            interface_status("Port-Channel111.1401", "Transit: Monkeybrains", None),
-            interface_status("Port-Channel111.1426", "Peer: CCSF (AS39961)", None),
+            interface_status("Ethernet11/1", "Transit: Donkeybrains", Some("Port-Channel111")),
+            interface_status("Port-Channel111", "Transit: Donkeybrains", None),
+            interface_status("Port-Channel111.1401", "Transit: Donkeybrains", None),
+            interface_status("Port-Channel111.1426", "Peer: Sand Francisco (AS64505)", None),
         ]);
-        let CommandOutput::InterfacesStatus(v) = apply_asn_filter(output, DEVICE, 39961, &pmap) else {
+        let CommandOutput::InterfacesStatus(v) = apply_asn_filter(output, DEVICE, 64505, &pmap) else {
             panic!("wrong variant")
         };
         let names: Vec<_> = v.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["Port-Channel111.1426"]);
 
         let optics = CommandOutput::Optics(vec![optic_with_pc("Ethernet11/1", Some("Port-Channel111"))]);
-        let CommandOutput::Optics(v) = apply_asn_filter(optics, DEVICE, 39961, &pmap) else {
+        let CommandOutput::Optics(v) = apply_asn_filter(optics, DEVICE, 64505, &pmap) else {
             panic!("wrong variant")
         };
         assert!(v.is_empty(), "parent LAG member optics must not leak to the subif owner");
@@ -668,11 +668,11 @@ mod tests {
     fn asn_filter_dedicated_subif_keeps_parent_members() {
         let pmap = test_port_map();
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet14", "Peer: Two P", Some("Port-Channel114")),
-            interface_status("Port-Channel114.998", "Peer: Two P", None),
+            interface_status("Ethernet14", "Peer: Too Pea", Some("Port-Channel114")),
+            interface_status("Port-Channel114.998", "Peer: Too Pea", None),
         ]);
         let CommandOutput::InterfacesStatus(v) =
-            apply_asn_filter(output, "switch01.fmt01.sfmix.org", 6140, &pmap)
+            apply_asn_filter(output, "switch01.fmt01.sfmix.org", 64499, &pmap)
         else {
             panic!("wrong variant")
         };
@@ -683,11 +683,11 @@ mod tests {
     fn asn_filter_keeps_matching_port() {
         let pmap = test_port_map();
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet5/1", "Peer: Cloudflare (AS13335)", None),
+            interface_status("Ethernet5/1", "Peer: Cloudfare Pantry (AS64496)", None),
             interface_status("Ethernet50/1", "Core: transport", None),
             interface_status("Ethernet6/1", "Peer: Someone else", None),
         ]);
-        let filtered = apply_asn_filter(output, DEVICE, 13335, &pmap);
+        let filtered = apply_asn_filter(output, DEVICE, 64496, &pmap);
         match filtered {
             CommandOutput::InterfacesStatus(v) => {
                 assert_eq!(v.len(), 1);
@@ -703,7 +703,7 @@ mod tests {
         let output = CommandOutput::InterfacesStatus(vec![
             interface_status("Ethernet50/1", "Core: transport", None),
         ]);
-        let filtered = apply_asn_filter(output, DEVICE, 13335, &pmap);
+        let filtered = apply_asn_filter(output, DEVICE, 64496, &pmap);
         match filtered {
             CommandOutput::InterfacesStatus(v) => assert!(v.is_empty()),
             _ => panic!("wrong variant"),
@@ -714,12 +714,12 @@ mod tests {
     fn asn_filter_includes_port_channel_and_members() {
         let pmap = test_port_map();
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet1/1", "LAG: Hurricane Electric (AS6939)", Some("Port-Channel101")),
-            interface_status("Ethernet2/1", "LAG: Hurricane Electric (AS6939)", Some("Port-Channel101")),
-            interface_status("Port-Channel101", "Peer: Hurricane Electric (AS6939)", None),
+            interface_status("Ethernet1/1", "LAG: Hurricane Elective (AS64498)", Some("Port-Channel101")),
+            interface_status("Ethernet2/1", "LAG: Hurricane Elective (AS64498)", Some("Port-Channel101")),
+            interface_status("Port-Channel101", "Peer: Hurricane Elective (AS64498)", None),
             interface_status("Ethernet50/1", "Core: transport", None),
         ]);
-        let filtered = apply_asn_filter(output, DEVICE, 6939, &pmap);
+        let filtered = apply_asn_filter(output, DEVICE, 64498, &pmap);
         match filtered {
             CommandOutput::InterfacesStatus(v) => {
                 let names: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
@@ -734,12 +734,12 @@ mod tests {
         let pmap = test_port_map();
         let device = "switch01.fmt01.sfmix.org";
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet7", "LAG: Two P (AS6140)", Some("Port-Channel114")),
-            interface_status("Ethernet8", "LAG: Two P (AS6140)", Some("Port-Channel114")),
-            interface_status("Port-Channel114.998", "Peer: Two P (AS6140)", None),
+            interface_status("Ethernet7", "LAG: Too Pea (AS64499)", Some("Port-Channel114")),
+            interface_status("Ethernet8", "LAG: Too Pea (AS64499)", Some("Port-Channel114")),
+            interface_status("Port-Channel114.998", "Peer: Too Pea (AS64499)", None),
             interface_status("Ethernet50/1", "Core: transport", None),
         ]);
-        let filtered = apply_asn_filter(output, device, 6140, &pmap);
+        let filtered = apply_asn_filter(output, device, 64499, &pmap);
         match filtered {
             CommandOutput::InterfacesStatus(v) => {
                 let names: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
@@ -754,12 +754,12 @@ mod tests {
         let pmap = test_port_map();
         let device = "switch01.fmt01.sfmix.org";
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet7", "LAG: Two P", Some("Port-Channel114")),
-            interface_status("Port-Channel114.998", "Peer: Two P (AS6140)", None),
+            interface_status("Ethernet7", "LAG: Too Pea", Some("Port-Channel114")),
+            interface_status("Port-Channel114.998", "Peer: Too Pea (AS64499)", None),
             interface_status("Ethernet9", "LAG: Other", Some("Port-Channel200")),
             interface_status("Port-Channel200", "Other peer", None),
         ]);
-        let filtered = apply_asn_filter(output, device, 6140, &pmap);
+        let filtered = apply_asn_filter(output, device, 64499, &pmap);
         match filtered {
             CommandOutput::InterfacesStatus(v) => {
                 let names: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
@@ -776,7 +776,7 @@ mod tests {
             optic("Ethernet5/1"),
             optic("Ethernet50/1"),
         ]);
-        let filtered = apply_asn_filter(output, DEVICE, 13335, &pmap);
+        let filtered = apply_asn_filter(output, DEVICE, 64496, &pmap);
         match filtered {
             CommandOutput::Optics(v) => {
                 assert_eq!(v.len(), 1);
@@ -795,7 +795,7 @@ mod tests {
             optic("Ethernet50/1"),
             optic("Ethernet6/1"),
         ]);
-        let filtered = apply_asn_filter(output, DEVICE, 6939, &pmap);
+        let filtered = apply_asn_filter(output, DEVICE, 64498, &pmap);
         match filtered {
             CommandOutput::Optics(v) => {
                 let names: Vec<&str> = v.iter().map(|e| e.name.as_str()).collect();
@@ -840,7 +840,7 @@ mod tests {
         let output = CommandOutput::MacAddressTable(vec![
             mac_entry("998", "aa:bb:cc:dd:ee:01", "Ethernet1"),
         ]);
-        let filtered = apply_asn_filter(output, DEVICE, 13335, &pmap);
+        let filtered = apply_asn_filter(output, DEVICE, 64496, &pmap);
         match filtered {
             CommandOutput::MacAddressTable(v) => assert_eq!(v.len(), 1),
             _ => panic!("wrong variant"),

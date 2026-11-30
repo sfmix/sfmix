@@ -409,7 +409,7 @@ mod tests {
         let participants = test_participants();
 
         let identity = Identity::from_oidc_claims(
-            "user@peer-a.net".to_string(),
+            "user@peer-a.example.net".to_string(),
             vec!["as64500".to_string()],
             "as",
         );
@@ -423,7 +423,7 @@ mod tests {
         let participants = test_participants();
 
         let identity = Identity::from_oidc_claims(
-            "user@peer-b.net".to_string(),
+            "user@peer-b.example.net".to_string(),
             vec!["as64501".to_string()],
             "as",
         );
@@ -501,7 +501,7 @@ mod tests {
 
         // AS64500 owns Ethernet3/1 — querying own port by interface name is allowed
         let identity = Identity::from_oidc_claims(
-            "user@peer-a.net".to_string(),
+            "user@peer-a.example.net".to_string(),
             vec!["as64500".to_string()],
             "as",
         );
@@ -516,7 +516,7 @@ mod tests {
 
         // AS64501 does not own Ethernet3/1 (belongs to AS64500)
         let identity = Identity::from_oidc_claims(
-            "user@peer-b.net".to_string(),
+            "user@peer-b.example.net".to_string(),
             vec!["as64501".to_string()],
             "as",
         );
@@ -606,7 +606,7 @@ mod tests {
         let participants = test_participants();
 
         let identity = Identity::from_oidc_claims(
-            "user@peer-a.net".to_string(),
+            "user@peer-a.example.net".to_string(),
             vec!["as64500".to_string()],
             "as",
         );

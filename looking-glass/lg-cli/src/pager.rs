@@ -1138,15 +1138,15 @@ mod tests {
 
     #[test]
     fn highlight_splits_spans() {
-        let line = Line::from(vec![Span::raw("AS13335 "), Span::raw("cloudflare")]);
-        let h = highlight(&line, "35 cl");
+        let line = Line::from(vec![Span::raw("AS64496 "), Span::raw("cloudfare")]);
+        let h = highlight(&line, "96 cl");
         let hit: String = h
             .spans
             .iter()
             .filter(|s| s.style.add_modifier.contains(Modifier::REVERSED))
             .map(|s| s.content.as_ref())
             .collect();
-        assert_eq!(hit, "35 cl");
-        assert_eq!(plain(&h), "AS13335 cloudflare");
+        assert_eq!(hit, "96 cl");
+        assert_eq!(plain(&h), "AS64496 cloudfare");
     }
 }

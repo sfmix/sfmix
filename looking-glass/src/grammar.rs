@@ -423,24 +423,24 @@ mod tests {
 
     #[test]
     fn test_parse_show_interfaces_filter_asn() {
-        let command = parse_command("show interfaces 13335").unwrap();
+        let command = parse_command("show interfaces 64496").unwrap();
         assert_eq!(command.resource, Resource::InterfacesStatus);
-        assert_eq!(command.filter_asn, Some(13335));
+        assert_eq!(command.filter_asn, Some(64496));
         assert!(command.target.is_none());
     }
 
     #[test]
     fn test_parse_show_interfaces_filter_asn_prefixed() {
-        for input in ["show interfaces AS13335", "show interfaces asn13335"] {
+        for input in ["show interfaces AS64496", "show interfaces asn64496"] {
             let command = parse_command(input).unwrap();
             assert_eq!(command.resource, Resource::InterfacesStatus);
-            assert_eq!(command.filter_asn, Some(13335), "input: {input}");
+            assert_eq!(command.filter_asn, Some(64496), "input: {input}");
         }
     }
 
     #[test]
     fn test_parse_show_participant_detail_prefixed() {
-        for input in ["show participants 13335", "show participants AS13335", "show participants asn13335"] {
+        for input in ["show participants 64496", "show participants AS64496", "show participants asn64496"] {
             let command = parse_command(input).unwrap();
             assert_eq!(command.resource, Resource::ParticipantDetail, "input: {input}");
         }
@@ -458,9 +458,9 @@ mod tests {
         assert_eq!(command.resource, Resource::IxIpAssignments);
         assert_eq!(command.filter_asn, None);
 
-        let command = parse_command("show ix-ip-assignments 13335").unwrap();
+        let command = parse_command("show ix-ip-assignments 64496").unwrap();
         assert_eq!(command.resource, Resource::IxIpAssignments);
-        assert_eq!(command.filter_asn, Some(13335));
+        assert_eq!(command.filter_asn, Some(64496));
     }
 
     #[test]
@@ -468,9 +468,9 @@ mod tests {
         let command = parse_command("show discovered-neighbors").unwrap();
         assert_eq!(command.resource, Resource::DiscoveredNeighbors);
 
-        let command = parse_command("show discovered-neighbors AS13335").unwrap();
+        let command = parse_command("show discovered-neighbors AS64496").unwrap();
         assert_eq!(command.resource, Resource::DiscoveredNeighbors);
-        assert_eq!(command.filter_asn, Some(13335));
+        assert_eq!(command.filter_asn, Some(64496));
     }
 
     #[test]
@@ -482,14 +482,14 @@ mod tests {
         assert!(c.target.is_none());
 
         // ASN filter (bare positional, like discovered-neighbors).
-        let c = parse_command("show lan-events AS13335").unwrap();
+        let c = parse_command("show lan-events AS64496").unwrap();
         assert_eq!(c.resource, Resource::NdEvents);
-        assert_eq!(c.filter_asn, Some(13335));
+        assert_eq!(c.filter_asn, Some(64496));
 
         // IP filter.
-        let c = parse_command("show lan-events ip 206.51.5.1").unwrap();
+        let c = parse_command("show lan-events ip 198.51.100.1").unwrap();
         assert_eq!(c.resource, Resource::NdEvents);
-        assert_eq!(c.target.as_deref(), Some("206.51.5.1"));
+        assert_eq!(c.target.as_deref(), Some("198.51.100.1"));
 
         // Detail by id.
         let c = parse_command("show lan-events detail 550e8400-e29b-41d4-a716-446655440000").unwrap();
@@ -506,16 +506,16 @@ mod tests {
         let command = parse_command("show optics").unwrap();
         assert_eq!(command.resource, Resource::Optics);
 
-        let command = parse_command("show optics 13335").unwrap();
+        let command = parse_command("show optics 64496").unwrap();
         assert_eq!(command.resource, Resource::Optics);
-        assert_eq!(command.filter_asn, Some(13335));
+        assert_eq!(command.filter_asn, Some(64496));
     }
 
     #[test]
     fn test_parse_ping() {
-        let command = parse_command("ping 8.8.8.8").unwrap();
+        let command = parse_command("ping 192.0.2.1").unwrap();
         assert_eq!(command.verb, Verb::Ping);
-        assert_eq!(command.target.as_deref(), Some("8.8.8.8"));
+        assert_eq!(command.target.as_deref(), Some("192.0.2.1"));
     }
 
     #[test]
@@ -554,9 +554,9 @@ mod tests {
 
     #[test]
     fn test_abbrev_sh_int_asn() {
-        let command = parse_command("sh int 13335").unwrap();
+        let command = parse_command("sh int 64496").unwrap();
         assert_eq!(command.resource, Resource::InterfacesStatus);
-        assert_eq!(command.filter_asn, Some(13335));
+        assert_eq!(command.filter_asn, Some(64496));
     }
 
     #[test]
@@ -568,22 +568,22 @@ mod tests {
 
     #[test]
     fn test_abbrev_pi() {
-        let command = parse_command("pi 8.8.8.8").unwrap();
+        let command = parse_command("pi 192.0.2.1").unwrap();
         assert_eq!(command.verb, Verb::Ping);
     }
 
     #[test]
     fn test_abbrev_tr() {
-        let command = parse_command("tr 8.8.8.8").unwrap();
+        let command = parse_command("tr 192.0.2.1").unwrap();
         assert_eq!(command.verb, Verb::Traceroute);
     }
 
     #[test]
     fn probes_run_on_lg_host_unless_device_targeted() {
-        assert!(parse_command("traceroute 8.8.8.8").unwrap().runs_on_lg_host());
-        assert!(parse_command("ping 8.8.8.8").unwrap().runs_on_lg_host());
-        assert!(!parse_command("traceroute 8.8.8.8 @switch01").unwrap().runs_on_lg_host());
-        assert!(!parse_command("ping 8.8.8.8 @switch01").unwrap().runs_on_lg_host());
+        assert!(parse_command("traceroute 192.0.2.1").unwrap().runs_on_lg_host());
+        assert!(parse_command("ping 192.0.2.1").unwrap().runs_on_lg_host());
+        assert!(!parse_command("traceroute 192.0.2.1 @switch01").unwrap().runs_on_lg_host());
+        assert!(!parse_command("ping 192.0.2.1 @switch01").unwrap().runs_on_lg_host());
         assert!(!parse_command("show lldp").unwrap().runs_on_lg_host());
     }
 
@@ -679,9 +679,9 @@ mod tests {
 
     #[test]
     fn test_device_target_with_filter() {
-        let command = parse_command("show interfaces 13335 @switch01").unwrap();
+        let command = parse_command("show interfaces 64496 @switch01").unwrap();
         assert_eq!(command.resource, Resource::InterfacesStatus);
-        assert_eq!(command.filter_asn, Some(13335));
+        assert_eq!(command.filter_asn, Some(64496));
         assert_eq!(command.device.as_deref(), Some("switch01"));
     }
 
@@ -691,8 +691,8 @@ mod tests {
         assert_eq!(rest, "show interfaces");
         assert_eq!(dev.as_deref(), Some("foo"));
 
-        let (rest, dev) = extract_device_target("@bar ping 8.8.8.8");
-        assert_eq!(rest, "ping 8.8.8.8");
+        let (rest, dev) = extract_device_target("@bar ping 192.0.2.1");
+        assert_eq!(rest, "ping 192.0.2.1");
         assert_eq!(dev.as_deref(), Some("bar"));
 
         let (rest, dev) = extract_device_target("show interfaces");

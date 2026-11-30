@@ -1543,6 +1543,8 @@ mod tests {
 
     /// Live smoke test against a real Prometheus:
     /// `LG_LIVE_PROMETHEUS=http://metrics.sfo02.sfmix.org:9090 cargo test -p looking-glass --lib live_ -- --ignored --nocapture`
+    /// Set `LG_LIVE_OWNER_ASN` / `LG_LIVE_OTHER_ASN` to the ASNs on the two fixture ports
+    /// for non-empty peer matrices; the defaults are documentation ASNs.
     #[tokio::test]
     #[ignore]
     async fn live_prometheus_smoke() {
@@ -1554,6 +1556,9 @@ mod tests {
             timeout_secs: 30,
             max_ports: 16,
         });
+        let asn_env = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+        let owner_asn = asn_env("LG_LIVE_OWNER_ASN", 64502);
+        let other_asn = asn_env("LG_LIVE_OTHER_ASN", 64496);
         let ep = |d: &str, i: &str, members: &[(&str, &str)]| EnrichedPort {
             device: d.into(),
             interface: i.into(),
@@ -1575,8 +1580,8 @@ mod tests {
             ip_addresses: vec![],
         };
         let nb = vec![
-            participant(30640, "Etheric Networks", vec![ep("switch02.sfo02.sfmix.org", "Port-Channel102", &[("switch02.sfo02.sfmix.org", "Ethernet18/1")])]),
-            participant(13335, "Cloudflare", vec![ep("switch04.sjc01.sfmix.org", "Port-Channel109", &[("switch04.sjc01.sfmix.org", "Ethernet5/1")])]),
+            participant(owner_asn, "Ethereal Networks", vec![ep("switch02.sfo02.sfmix.org", "Port-Channel102", &[("switch02.sfo02.sfmix.org", "Ethernet18/1")])]),
+            participant(other_asn, "Cloudfare Pantry", vec![ep("switch04.sjc01.sfmix.org", "Port-Channel109", &[("switch04.sjc01.sfmix.org", "Ethernet5/1")])]),
             // Infrastructure: in participants.json without MACs, so never in the sFlow matrix.
             participant(12276, "SFMIX", vec![]),
         ];
@@ -1601,7 +1606,7 @@ mod tests {
 
         let mut owner = Identity::anonymous();
         owner.authenticated = true;
-        owner.asns.insert(30640);
+        owner.asns.insert(owner_asn);
         let mut admin = owner.clone();
         admin.groups.insert("admins".into());
         let now = chrono::Utc::now().timestamp();
@@ -1610,8 +1615,8 @@ mod tests {
         let port = |asn: u32, window: Window| MetricsQuery::Port { device: None, interface: None, asn: Some(asn), families: vec![], window };
 
         for (title, q, id) in [
-            ("PORT latest (owner)", port(30640, w(None, None)), &owner),
-            ("PORT 24h summary (owner)", port(30640, w(Some(86400), None)), &owner),
+            ("PORT latest (owner)", port(owner_asn, w(None, None)), &owner),
+            ("PORT 24h summary (owner)", port(owner_asn, w(Some(86400), None)), &owner),
             ("PORT 6h traffic points=12", MetricsQuery::Port {
                 device: Some("switch02.sfo02.sfmix.org".into()),
                 interface: Some("Ethernet18/1".into()),
@@ -1621,8 +1626,8 @@ mod tests {
             }, &owner),
             ("LINK latest (admin)", MetricsQuery::Link { device: "switch01.scl02.sfmix.org".into(), interface: "Ethernet22/1".into(), families: vec![], window: w(None, None) }, &admin),
             ("LINK 7d optics (admin)", MetricsQuery::Link { device: "switch01.scl02.sfmix.org".into(), interface: "Ethernet22/1".into(), families: vec![Family::Optics], window: w(Some(7 * 86400), None) }, &admin),
-            ("PEERS latest top 5 (admin)", MetricsQuery::Peers { asn: 13335, peer_asn: None, direction: PeerDirection::Both, top: Some(5), window: w(None, None) }, &admin),
-            ("PEERS 24h to, top 3, points 6 (owner of 30640)", MetricsQuery::Peers { asn: 30640, peer_asn: None, direction: PeerDirection::To, top: Some(3), window: w(Some(86400), Some(6)) }, &owner),
+            ("PEERS latest top 5 (admin)", MetricsQuery::Peers { asn: other_asn, peer_asn: None, direction: PeerDirection::Both, top: Some(5), window: w(None, None) }, &admin),
+            ("PEERS 24h to, top 3, points 6 (owner)", MetricsQuery::Peers { asn: owner_asn, peer_asn: None, direction: PeerDirection::To, top: Some(3), window: w(Some(86400), Some(6)) }, &owner),
         ] {
             let t = std::time::Instant::now();
             let r = svc.run_ctx(&ctx, req(q, id), now).await.unwrap_or_else(|e| panic!("{title}: {e}"));
@@ -1630,10 +1635,10 @@ mod tests {
             println!("\n######## {title} ({} ms, {} bytes)\n{text}", t.elapsed().as_millis(), text.len());
         }
 
-        // Authorization: owner of 30640 may not see 13335's port, peers, or core links.
+        // Authorization: the owner may not see the other participant's port, peers, or core links.
         for q in [
-            port(13335, w(None, None)),
-            MetricsQuery::Peers { asn: 13335, peer_asn: None, direction: PeerDirection::Both, top: None, window: w(None, None) },
+            port(other_asn, w(None, None)),
+            MetricsQuery::Peers { asn: other_asn, peer_asn: None, direction: PeerDirection::Both, top: None, window: w(None, None) },
             MetricsQuery::Link { device: "switch01.scl02.sfmix.org".into(), interface: "Ethernet22/1".into(), families: vec![], window: w(None, None) },
             MetricsQuery::Port { device: Some("switch04.sjc01.sfmix.org".into()), interface: Some("Ethernet5/1".into()), asn: None, families: vec![], window: w(None, None) },
         ] {

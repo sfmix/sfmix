@@ -193,8 +193,8 @@ mod tests {
     fn test_pmap() -> PortMap {
         let participants = vec![
             NetboxParticipant {
-                asn: 13335,
-                name: "Cloudflare".to_string(),
+                asn: 64496,
+                name: "Cloudfare Pantry".to_string(),
                 participant_type: None,
                 ixp_membership: None,
                 ports: vec![(DEVICE.to_string(), "Ethernet3/1".to_string())],
@@ -202,8 +202,8 @@ mod tests {
                 ip_addresses: Vec::new(),
             },
             NetboxParticipant {
-                asn: 15169,
-                name: "Google".to_string(),
+                asn: 64497,
+                name: "Gooble Fiber".to_string(),
                 participant_type: None,
                 ixp_membership: None,
                 ports: vec![(DEVICE.to_string(), "Ethernet3/2".to_string())],
@@ -224,11 +224,11 @@ mod tests {
     /// core, tenant SAPs "VPRN/as<N>-peering" with a participant, an admin SAP.
     fn router_pmap() -> PortMap {
         let participants = vec![NetboxParticipant {
-            asn: 15169,
-            name: "Google".to_string(),
+            asn: 64497,
+            name: "Gooble Fiber".to_string(),
             participant_type: None,
             ixp_membership: None,
-            ports: vec![(ROUTER.to_string(), "FREE/as15169-peering".to_string())],
+            ports: vec![(ROUTER.to_string(), "FREE/as64497-peering".to_string())],
             enriched_ports: Vec::new(),
             ip_addresses: Vec::new(),
         }];
@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn nokia_sap_hidden_from_anon_visible_to_owner_and_admin() {
         let pmap = router_pmap();
-        let names = ["as15169-peering", "snappy", "1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"];
+        let names = ["as64497-peering", "snappy", "1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"];
         let run = |id: &Identity| -> Vec<String> {
             let entries = names.iter().map(|n| iface_status(n)).collect();
             match filter_visible(
@@ -251,8 +251,8 @@ mod tests {
             }
         };
         assert_eq!(run(&anonymous()), vec!["1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"]);
-        assert_eq!(run(&user_with_asn(15169)), vec!["as15169-peering", "1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"]);
-        assert_eq!(run(&admin()), vec!["as15169-peering", "snappy", "1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"]);
+        assert_eq!(run(&user_with_asn(64497)), vec!["as64497-peering", "1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"]);
+        assert_eq!(run(&admin()), vec!["as64497-peering", "snappy", "1/1/c1", "1/1/c1/1", "system", "lag-core-1-10"]);
     }
 
     fn iface_status(name: &str) -> InterfaceStatus {
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn participant_port_visible_to_owner() {
         let pmap = test_pmap();
-        let id = user_with_asn(13335);
+        let id = user_with_asn(64496);
         let entries = vec![iface_status("Ethernet3/1"), iface_status("Ethernet3/2")];
         let out = filter_visible(
             CommandOutput::InterfacesStatus(entries), DEVICE, &id, &pmap, ADMIN_GROUP, &public_vlans(),
@@ -422,12 +422,12 @@ mod tests {
 
     #[test]
     fn port_channel_members_hidden_when_pc_not_visible() {
-        // Port-Channel1 is a participant port for AS 13335.
+        // Port-Channel1 is a participant port for AS 64496.
         // Anonymous user should not see it or its members.
         let participants = vec![
             NetboxParticipant {
-                asn: 13335,
-                name: "Cloudflare".to_string(),
+                asn: 64496,
+                name: "Cloudfare Pantry".to_string(),
                 participant_type: None,
                 ixp_membership: None,
                 ports: vec![(DEVICE.to_string(), "Port-Channel1".to_string())],
@@ -467,7 +467,7 @@ mod tests {
         };
         let entries = vec![eth1, pc1];
         let out = filter_visible(
-            CommandOutput::InterfacesStatus(entries), DEVICE, &user_with_asn(13335), &pmap, ADMIN_GROUP, &public_vlans(),
+            CommandOutput::InterfacesStatus(entries), DEVICE, &user_with_asn(64496), &pmap, ADMIN_GROUP, &public_vlans(),
         );
         match out {
             CommandOutput::InterfacesStatus(e) => {
@@ -484,8 +484,8 @@ mod tests {
         // Members should still be included.
         let participants = vec![
             NetboxParticipant {
-                asn: 6140,
-                name: "Two P".to_string(),
+                asn: 64499,
+                name: "Too Pea".to_string(),
                 participant_type: None,
                 ixp_membership: None,
                 ports: vec![(DEVICE.to_string(), "Port-Channel114.998".to_string())],
@@ -527,7 +527,7 @@ mod tests {
         // Owner should also see them
         let entries = vec![eth7, eth8, pc_sub, unrelated];
         let out = filter_visible(
-            CommandOutput::InterfacesStatus(entries), DEVICE, &user_with_asn(6140), &pmap, ADMIN_GROUP, &public_vlans(),
+            CommandOutput::InterfacesStatus(entries), DEVICE, &user_with_asn(64499), &pmap, ADMIN_GROUP, &public_vlans(),
         );
         match out {
             CommandOutput::InterfacesStatus(e) => {
@@ -598,7 +598,7 @@ mod tests {
     #[test]
     fn interface_detail_denied_for_others_port() {
         let pmap = test_pmap();
-        let detail = test_interface_detail("Ethernet3/1"); // AS 13335's port
+        let detail = test_interface_detail("Ethernet3/1"); // AS 64496's port
         // Anonymous should get Error
         let out = filter_visible(
             CommandOutput::InterfaceDetail(detail.clone()), DEVICE, &anonymous(), &pmap, ADMIN_GROUP, &public_vlans(),
@@ -606,12 +606,12 @@ mod tests {
         assert!(matches!(out, CommandOutput::Error(_)));
         // Wrong ASN should get Error
         let out = filter_visible(
-            CommandOutput::InterfaceDetail(detail.clone()), DEVICE, &user_with_asn(15169), &pmap, ADMIN_GROUP, &public_vlans(),
+            CommandOutput::InterfaceDetail(detail.clone()), DEVICE, &user_with_asn(64497), &pmap, ADMIN_GROUP, &public_vlans(),
         );
         assert!(matches!(out, CommandOutput::Error(_)));
         // Owning ASN should see it
         let out = filter_visible(
-            CommandOutput::InterfaceDetail(detail.clone()), DEVICE, &user_with_asn(13335), &pmap, ADMIN_GROUP, &public_vlans(),
+            CommandOutput::InterfaceDetail(detail.clone()), DEVICE, &user_with_asn(64496), &pmap, ADMIN_GROUP, &public_vlans(),
         );
         assert!(matches!(out, CommandOutput::InterfaceDetail(_)));
         // Admin should see it

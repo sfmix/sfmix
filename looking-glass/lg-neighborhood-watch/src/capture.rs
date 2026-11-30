@@ -382,7 +382,7 @@ mod tests {
         f
     }
 
-    const REFLECTOR: [u8; 6] = [0x0a, 0x00, 0x05, 0x18, 0x9d, 0x49];
+    const REFLECTOR: [u8; 6] = [0x0a, 0x00, 0x00, 0x00, 0xbe, 0xef];
     const OWNER: [u8; 6] = [0xaa, 0xbb, 0xcc, 0x00, 0x00, 0x01];
 
     #[test]
@@ -399,7 +399,7 @@ mod tests {
         // Outer source is the reflector; the SLLA option still names the owner.
         let frame = ipv6_frame(REFLECTOR, addr6(1), &ns_body(addr6(9), OWNER));
         let obs = parse_frame(&frame, "vlan998").expect("NS parses");
-        assert_eq!(obs.mac, "0a:00:05:18:9d:49", "mac is the outer (reflector) source");
+        assert_eq!(obs.mac, "0a:00:00:00:be:ef", "mac is the outer (reflector) source");
         assert_eq!(obs.mismatched_mac.as_deref(), Some("aa:bb:cc:00:00:01"), "option preserves the owner");
     }
 
@@ -407,7 +407,7 @@ mod tests {
     fn reflected_na_flags_the_original_owner() {
         let frame = ipv6_frame(REFLECTOR, addr6(1), &na_body(addr6(9), Some(OWNER)));
         let obs = parse_frame(&frame, "vlan998").expect("NA parses");
-        assert_eq!(obs.mac, "0a:00:05:18:9d:49");
+        assert_eq!(obs.mac, "0a:00:00:00:be:ef");
         assert_eq!(obs.mismatched_mac.as_deref(), Some("aa:bb:cc:00:00:01"));
     }
 
@@ -451,7 +451,7 @@ mod tests {
         let frame = arp_frame(REFLECTOR, OWNER, [10, 0, 0, 1]);
         let obs = parse_frame(&frame, "vlan998").expect("ARP parses");
         assert_eq!(obs.mac, "aa:bb:cc:00:00:01", "claim is the sender-hw-addr");
-        assert_eq!(obs.mismatched_mac.as_deref(), Some("0a:00:05:18:9d:49"), "reflector is the outer source");
+        assert_eq!(obs.mismatched_mac.as_deref(), Some("0a:00:00:00:be:ef"), "reflector is the outer source");
     }
 
     #[test]

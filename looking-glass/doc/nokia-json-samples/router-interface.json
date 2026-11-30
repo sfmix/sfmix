@@ -423,14 +423,14 @@
                         {
                             "ipv4-address": "149.112.115.211",
                             "oper-state": "up",
-                            "mac-address": "cc:e1:94:09:85:44",
+                            "mac-address": "02:00:00:00:02:11",
                             "type": "dynamic",
                             "timer": 14377
                         },
                         {
                             "ipv4-address": "149.112.115.212",
                             "oper-state": "up",
-                            "mac-address": "cc:e1:94:0b:55:44",
+                            "mac-address": "02:00:00:00:02:12",
                             "type": "dynamic",
                             "timer": 13647
                         },
@@ -511,20 +511,20 @@
                 "neighbor-discovery": {
                     "neighbor": [
                         {
-                            "ipv6-address": "fe80::cee1:9405:7f09:8544",
+                            "ipv6-address": "fe80::211",
                             "state": "stale",
                             "is-router": true,
                             "mtu": 9182,
-                            "mac-address": "cc:e1:94:09:85:44",
+                            "mac-address": "02:00:00:00:02:11",
                             "type": "dynamic",
                             "timer": 13644
                         },
                         {
-                            "ipv6-address": "fe80::cee1:9405:7f0b:5544",
+                            "ipv6-address": "fe80::212",
                             "state": "stale",
                             "is-router": true,
                             "mtu": 9182,
-                            "mac-address": "cc:e1:94:0b:55:44",
+                            "mac-address": "02:00:00:00:02:12",
                             "type": "dynamic",
                             "timer": 13860
                         }
@@ -533,7 +533,7 @@
             }
         },
         {
-            "interface-name": "lag-equinix-1",
+            "interface-name": "lag-equinox-1",
             "if-index": 13,
             "system-if-index": 7,
             "oper-state": "dormant",

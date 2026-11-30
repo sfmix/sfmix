@@ -176,25 +176,25 @@ mod tests {
 
     #[test]
     fn parses_bare_integer() {
-        assert_eq!(parse_asn("13335"), Some(13335));
+        assert_eq!(parse_asn("64496"), Some(64496));
     }
 
     #[test]
     fn parses_as_prefix() {
-        assert_eq!(parse_asn("AS13335"), Some(13335));
-        assert_eq!(parse_asn("as13335"), Some(13335));
-        assert_eq!(parse_asn("As13335"), Some(13335));
+        assert_eq!(parse_asn("AS64496"), Some(64496));
+        assert_eq!(parse_asn("as64496"), Some(64496));
+        assert_eq!(parse_asn("As64496"), Some(64496));
     }
 
     #[test]
     fn parses_asn_prefix() {
-        assert_eq!(parse_asn("ASN13335"), Some(13335));
-        assert_eq!(parse_asn("asn13335"), Some(13335));
+        assert_eq!(parse_asn("ASN64496"), Some(64496));
+        assert_eq!(parse_asn("asn64496"), Some(64496));
     }
 
     #[test]
     fn trims_surrounding_whitespace() {
-        assert_eq!(parse_asn("  AS13335 "), Some(13335));
+        assert_eq!(parse_asn("  AS64496 "), Some(64496));
     }
 
     #[test]
@@ -204,9 +204,9 @@ mod tests {
         assert_eq!(parse_asn("asn"), None);
         assert_eq!(parse_asn("AS"), None);
         assert_eq!(parse_asn("Ethernet1"), None);
-        assert_eq!(parse_asn("13335x"), None);
-        assert_eq!(parse_asn("AS13335x"), None);
+        assert_eq!(parse_asn("64496x"), None);
+        assert_eq!(parse_asn("AS64496x"), None);
         // No separator/space variants — only the bare prefix is stripped.
-        assert_eq!(parse_asn("AS 13335"), None);
+        assert_eq!(parse_asn("AS 64496"), None);
     }
 }

@@ -1163,10 +1163,10 @@ mod tests {
         // Exactly the shape lg-neighborhood-watch's GET /neighbors emits
         // (extra fields iface/count are ignored by SensorObservation).
         let payload = serde_json::json!([
-            {"ip": "206.197.187.62", "family": "IPv4", "mac": "aa:bb:cc:00:00:01",
+            {"ip": "192.0.2.62", "family": "IPv4", "mac": "aa:bb:cc:00:00:01",
              "first_heard": "2026-06-19T03:00:00+00:00", "last_heard": "2026-06-19T03:05:00+00:00",
              "iface": "vlan998", "count": 7},
-            {"ip": "206.197.187.62", "family": "IPv4", "mac": "aa:bb:cc:99:99:99",
+            {"ip": "192.0.2.62", "family": "IPv4", "mac": "aa:bb:cc:99:99:99",
              "first_heard": "2026-06-19T03:02:00+00:00", "last_heard": "2026-06-19T03:04:00+00:00",
              "iface": "vlan998", "count": 2}
         ]);
@@ -1185,9 +1185,9 @@ mod tests {
         assert_eq!(obs.len(), 2);
 
         let mut store = DiscoveredNeighborStore::load(None);
-        store.update(&obs, &[assign("206.197.187.62", 64500, "Acme")], None);
+        store.update(&obs, &[assign("192.0.2.62", 64500, "Acme")], None);
         let snap = store.snapshot();
-        let n = neighbor(&snap, "206.197.187.62");
+        let n = neighbor(&snap, "192.0.2.62");
         assert_eq!(n.asn, Some(64500));
         assert_eq!(n.macs.len(), 2);
         assert!(n.conflict, "two MACs for one IP must flag a conflict");
@@ -1566,14 +1566,14 @@ mod tests {
         // Victim IP owned by its real MAC; the reflector owns a separate IP.
         let assignments = vec![
             assign("2001:db8::victim", 64500, "Acme"),
-            assign("2001:db8::reflector", 26415, "Verisign"),
+            assign("2001:db8::reflector", 64510, "VeriSigh Registry"),
         ];
         // Poll 1: establish both legitimate bindings (victim's real MAC on its IP,
         // reflector's own MAC on its own IP — the latter is how we attribute).
         store.update_at(
             &[
                 obs("2001:db8::victim", "aa:bb:cc:00:00:01", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
-                obs("2001:db8::reflector", "0a:00:05:18:9d:49", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
+                obs("2001:db8::reflector", "0a:00:00:00:be:ef", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
             ],
             &assignments,
             Some(&anomaly),
@@ -1585,8 +1585,8 @@ mod tests {
         // the reflector, but the link-layer option still names the victim's MAC.
         store.update_at(
             &[
-                obs("2001:db8::reflector", "0a:00:05:18:9d:49", "2026-06-19T00:01:00Z", "2026-06-19T00:01:00Z"),
-                refl_obs("2001:db8::victim", "0a:00:05:18:9d:49", "aa:bb:cc:00:00:01", "2026-06-19T00:01:00Z"),
+                obs("2001:db8::reflector", "0a:00:00:00:be:ef", "2026-06-19T00:01:00Z", "2026-06-19T00:01:00Z"),
+                refl_obs("2001:db8::victim", "0a:00:00:00:be:ef", "aa:bb:cc:00:00:01", "2026-06-19T00:01:00Z"),
             ],
             &assignments,
             Some(&anomaly),
@@ -1605,8 +1605,8 @@ mod tests {
         assert_eq!(sweeps.len(), 1, "one rolled-up reflection event");
         let e = &sweeps[0];
         assert_eq!(e.classification.as_deref(), Some("reflection"));
-        assert_eq!(e.new_mac, "0a:00:05:18:9d:49", "keyed on the reflector MAC");
-        assert_eq!(e.asn, Some(26415), "attributed to the reflector, not the victim");
+        assert_eq!(e.new_mac, "0a:00:00:00:be:ef", "keyed on the reflector MAC");
+        assert_eq!(e.asn, Some(64510), "attributed to the reflector, not the victim");
         assert_eq!(e.claimed_ips, vec!["2001:db8::victim"], "victim IP listed as reflected");
     }
 
@@ -1618,14 +1618,14 @@ mod tests {
         let assignments = vec![
             assign("2001:db8::v1", 64500, "Acme"),
             assign("2001:db8::v2", 64501, "Globex"),
-            assign("2001:db8::reflector", 26415, "Verisign"),
+            assign("2001:db8::reflector", 64510, "VeriSigh Registry"),
         ];
         // Establish the two victims' real MACs and the reflector's own identity.
         store.update_at(
             &[
                 obs("2001:db8::v1", "aa:bb:cc:00:00:01", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
                 obs("2001:db8::v2", "aa:bb:cc:00:00:02", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
-                obs("2001:db8::reflector", "0a:00:05:18:9d:49", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
+                obs("2001:db8::reflector", "0a:00:00:00:be:ef", "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"),
             ],
             &assignments,
             Some(&anomaly),
@@ -1634,9 +1634,9 @@ mod tests {
         // The reflector re-floods both victims' frames in one poll.
         store.update_at(
             &[
-                obs("2001:db8::reflector", "0a:00:05:18:9d:49", "2026-06-19T00:01:00Z", "2026-06-19T00:01:00Z"),
-                refl_obs("2001:db8::v1", "0a:00:05:18:9d:49", "aa:bb:cc:00:00:01", "2026-06-19T00:01:00Z"),
-                refl_obs("2001:db8::v2", "0a:00:05:18:9d:49", "aa:bb:cc:00:00:02", "2026-06-19T00:01:00Z"),
+                obs("2001:db8::reflector", "0a:00:00:00:be:ef", "2026-06-19T00:01:00Z", "2026-06-19T00:01:00Z"),
+                refl_obs("2001:db8::v1", "0a:00:00:00:be:ef", "aa:bb:cc:00:00:01", "2026-06-19T00:01:00Z"),
+                refl_obs("2001:db8::v2", "0a:00:00:00:be:ef", "aa:bb:cc:00:00:02", "2026-06-19T00:01:00Z"),
             ],
             &assignments,
             Some(&anomaly),

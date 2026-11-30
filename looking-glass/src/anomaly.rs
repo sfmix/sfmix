@@ -978,10 +978,10 @@ mod tests {
         let s = store(600);
         let t = at("2026-06-19T00:00:00Z");
         s.record_mac_sweep(
-            "0a:00:05:18:9d:49",
+            "0a:00:00:00:be:ef",
             "IPv6",
-            Some(26415),
-            Some("Verisign"),
+            Some(64510),
+            Some("VeriSigh Registry"),
             &["2001:db8::1".into(), "2001:db8::2".into()],
             Some(lg_types::structured::EVENT_CLASSIFICATION_REFLECTION),
             t,
@@ -990,8 +990,8 @@ mod tests {
         let e = &s.list_events(&EventFilter { asn: None, ip: None, limit: 10, offset: 0, ..Default::default() }, t).unwrap()[0];
         assert_eq!(e.kind, lg_types::structured::EVENT_KIND_MAC_SWEEP);
         assert_eq!(e.classification.as_deref(), Some("reflection"));
-        assert_eq!(e.asn, Some(26415), "attributed to the reflector's participant");
-        assert_eq!(e.new_mac, "0a:00:05:18:9d:49");
+        assert_eq!(e.asn, Some(64510), "attributed to the reflector's participant");
+        assert_eq!(e.new_mac, "0a:00:00:00:be:ef");
     }
 
     #[test]
@@ -1002,18 +1002,18 @@ mod tests {
         s.record_mac_sweep("0a:rogue", "IPv6", None, None, &["2001:db8::1".into()], None, base).unwrap();
         // A later fold carries the reflection signal + resolved owner → upgrade.
         s.record_mac_sweep(
-            "0a:rogue", "IPv6", Some(26415), Some("Verisign"), &["2001:db8::2".into()],
+            "0a:rogue", "IPv6", Some(64510), Some("VeriSigh Registry"), &["2001:db8::2".into()],
             Some("reflection"), base + Duration::seconds(60),
         )
         .unwrap();
         let e = &s.list_events(&EventFilter { asn: None, ip: None, limit: 10, offset: 0, ..Default::default() }, base + Duration::seconds(60)).unwrap()[0];
         assert_eq!(e.classification.as_deref(), Some("reflection"), "None → reflection upgrades");
-        assert_eq!(e.asn, Some(26415), "asn filled in on the fold");
+        assert_eq!(e.asn, Some(64510), "asn filled in on the fold");
         // A subsequent plain fold must not clear the classification.
         s.record_mac_sweep("0a:rogue", "IPv6", None, None, &["2001:db8::3".into()], None, base + Duration::seconds(120)).unwrap();
         let e = &s.list_events(&EventFilter { asn: None, ip: None, limit: 10, offset: 0, ..Default::default() }, base + Duration::seconds(120)).unwrap()[0];
         assert_eq!(e.classification.as_deref(), Some("reflection"), "reflection is never downgraded");
-        assert_eq!(e.asn, Some(26415), "resolved owner is retained");
+        assert_eq!(e.asn, Some(64510), "resolved owner is retained");
     }
 
     #[test]
