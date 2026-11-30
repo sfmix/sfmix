@@ -391,6 +391,8 @@ to restrict enrollment to actual IX participants.
 - PeeringDB source: only `verified_user: true` accounts should be allowed to enroll
 - Rate limiting on login endpoints
 - TOTP/WebAuthn MFA encouraged for admin accounts
+- Error reporting to authentik's hosted Sentry is off (`AUTHENTIK_ERROR_REPORTING__ENABLED=false`, 2026-11-30). When it was on, visitors' browsers also sent reports to it.
+- No Docker outpost integration: the worker has no `docker.sock`, and the auto-discovered "Local Docker connection" (whose monitor task had failed every 15 minutes since it lost the socket) was deleted 2026-11-30. Discovery recreates it only if the socket comes back.
 
 ### Load Protection: nginx Limits and PgBouncer
 
