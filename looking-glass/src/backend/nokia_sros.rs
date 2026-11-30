@@ -165,14 +165,13 @@ fn parse_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
         let name = json_str(interface_entry, "interface-name");
         let oper_state = json_str(interface_entry, "oper-state");
         let protocol = json_str(interface_entry, "protocol");
-        let mtu = json_u64_str(interface_entry, "oper-ip-mtu");
 
         result.push(InterfaceStatus {
             name,
             description: String::new(), // description is config-only in SR-OS
             link_status: oper_state,
             protocol_status: protocol,
-            speed: mtu, // Using MTU as "speed" field for router interfaces
+            speed: String::new(), // L3 interfaces have no line rate
             interface_type: String::from("router-interface"),
             vlan: String::new(),
             auto_negotiate: false,
@@ -242,13 +241,12 @@ fn parse_vprn_interfaces_status(val: &Value) -> Vec<InterfaceStatus> {
             if name.is_empty() {
                 continue;
             }
-            let mtu = json_u64_str(iface, "oper-ip-mtu");
             result.push(InterfaceStatus {
                 name,
                 description: String::new(),
                 link_status: json_str(iface, "oper-state"),
                 protocol_status: json_str(iface, "protocol"),
-                speed: mtu,
+                speed: String::new(), // L3 interfaces have no line rate
                 interface_type: interface_type.clone(),
                 vlan: String::new(),
                 auto_negotiate: false,
@@ -556,11 +554,6 @@ fn json_str(val: &Value, key: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A u64 field rendered as a string, or empty.
-fn json_u64_str(val: &Value, key: &str) -> String {
-    val.get(key).and_then(Value::as_u64).map(|n| n.to_string()).unwrap_or_default()
-}
-
 /// An f64 field of an optional JSON object.
 fn json_f64(val: Option<&Value>, key: &str) -> Option<f64> {
     val.and_then(|v| v.get(key)).and_then(Value::as_f64)
@@ -583,9 +576,12 @@ fn json_u64(val: Option<&Value>, key: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// A port speed in Mb/s as a label: 100000 → "100Gbps", 100 → "100Mbps".
+/// A port speed in Mb/s as a label: 100000 → "100Gbps", 100 → "100Mbps",
+/// 0 (link down, no negotiated rate) → "".
 fn format_mbps(mbps: u64) -> String {
-    if mbps >= 1000 && mbps.is_multiple_of(1000) {
+    if mbps == 0 {
+        String::new()
+    } else if mbps >= 1000 && mbps.is_multiple_of(1000) {
         format!("{}Gbps", mbps / 1000)
     } else {
         format!("{mbps}Mbps")
@@ -667,7 +663,7 @@ mod tests {
                 lines,
                 [
                     "system||up|||router-interface|None",
-                    "to-core||up|isis|9000|router-interface|None",
+                    "to-core||up|isis||router-interface|None",
                 ]
             );
         }
@@ -728,7 +724,7 @@ mod tests {
             .collect();
         assert_eq!(
             lines,
-            ["cust-a||up|bgp|1500|vprn:PAID|None", "cust-b||down|||vprn-interface|None"]
+            ["cust-a||up|bgp||vprn:PAID|None", "cust-b||down|||vprn-interface|None"]
         );
         let plain = json!({"vprn": [{"service-name": "FREE", "interface": [{"interface-name": "x"}]}]});
         assert_eq!(parse_vprn_interfaces_status(&plain)[0].interface_type, "vprn:FREE");
@@ -848,6 +844,14 @@ mod tests {
         assert_eq!(d.counters.in_octets, 7);
         assert_eq!(d.counters.in_unicast_packets, 1_234_567_890_123);
         assert_eq!(d.counters.out_errors, 2);
+    }
+
+    #[test]
+    fn speed_labels() {
+        assert_eq!(format_mbps(400_000), "400Gbps");
+        assert_eq!(format_mbps(1000), "1Gbps");
+        assert_eq!(format_mbps(100), "100Mbps");
+        assert_eq!(format_mbps(0), "", "a down port has no speed");
     }
 
     #[test]
