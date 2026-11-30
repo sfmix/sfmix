@@ -41,9 +41,16 @@ authentik_rate_limit_login_rate: 1r/s
 authentik_rate_limit_login_burst: 30
 
 # Concurrent connections per client. nginx counts each HTTP/2 stream as a
-# connection and a browser opens ~100 at once, so this is really "concurrent
-# requests" and must clear what a browser does on one page.
-authentik_rate_limit_conn: 200
+# connection, so this is really "concurrent requests". /static/ and /media/ are
+# keyed out of this zone, and that carve-out is what makes a low number safe: a
+# cold-cache load of the login page (CDP, 2026-11-30) has 84 requests in flight
+# at once, 89 of its 93 requests are static, and the other 4 never overlap.
+#
+# It has to sit well under authentik_postgres_max_connections, since each
+# in-flight request can hold a database connection and authentik keeps working
+# a request after the client hangs up. At 200 (the same as max_connections), a
+# single scanner on 2026-11-30 ran Postgres out of connections for a minute.
+authentik_rate_limit_conn: 40
 
 # Aggregate tier, keyed on /24 (IPv4) or /48 (IPv6). Set well above legitimate
 # use -- it exists to stop a subnet-distributed walk, not to police one office.
@@ -56,9 +63,10 @@ authentik_rate_limit_conn_net: 800
 # Everything that is neither an interactive login endpoint nor a static asset.
 # In practice this only catches secret scanners, which is what it is for. The
 # rate stays tight because those walks are sustained; the burst gets the
-# headroom, because that is the half a person can reach.
+# headroom, because that is the half a person can reach. At 300 the burst let
+# that 2026-11-30 scanner through for 11 seconds before the first refusal.
 authentik_rate_limit_all_rate: 20r/s
-authentik_rate_limit_all_burst: 300
+authentik_rate_limit_all_burst: 60
 
 authentik_authentik:
   postgres_password: authentik
