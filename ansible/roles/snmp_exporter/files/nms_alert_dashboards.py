@@ -12,7 +12,9 @@ family of alerts by pre-filling variables from the URL:
   TLS Certificates     /d/sfmix-tls              ?var-instance=
 
 `$search` is a free-text RE2 regex applied with `|~` so an alert can land you
-on exactly the lines that fired it (e.g. var-search=Out%20of%20memory).
+on exactly the lines that fired it (e.g. var-search=Out%20of%20memory). It is
+matched case-insensitively, as the Loki rules' own regexes are: a link with
+var-search=fatal has to find Postgres's `FATAL:` lines that fired the alert.
 
 Imported by gen_nms_dashboards.py, which pushes these alongside the SNMP
 dashboards. Loki panels reference the datasource as ${DS_LOKI}; the pusher
@@ -210,7 +212,7 @@ def host_logs_dashboard():
          [{"color": GREEN, "value": None}, {"color": AMBER, "value": 100},
           {"color": RED, "value": 1000}]),
         ("Lines matching $search",
-         f'sum(count_over_time({ALL} |~ "$search" [$__range])) or vector(0)', None),
+         f'sum(count_over_time({ALL} |~ "(?i)$search" [$__range])) or vector(0)', None),
     ]
     for i, (t, e, th) in enumerate(stats):
         p.append(_lstat(t, e, {"h": 4, "w": 4, "x": 4 * i, "y": y}, thresholds=th))
@@ -238,11 +240,11 @@ def host_logs_dashboard():
 
     p.append(_row("Logs", y)); y += 1
     p.append(_logs("journald — $unit, matching $search",
-                   f'{J} |~ "$search"',
+                   f'{J} |~ "(?i)$search"',
                    {"h": 16, "w": 24, "x": 0, "y": y}))
     y += 16
     p.append(_logs("Containers & file logs on $host, matching $search",
-                   f'{{{H}, job!="journal"}} |~ "$search"',
+                   f'{{{H}, job!="journal"}} |~ "(?i)$search"',
                    {"h": 10, "w": 24, "x": 0, "y": y},
                    description="job=docker and job=unattended-upgrades streams."))
     y += 10
@@ -283,7 +285,7 @@ def container_logs_dashboard():
          [{"color": GREEN, "value": None}, {"color": AMBER, "value": 100},
           {"color": RED, "value": 1000}]),
         ("Lines matching $search",
-         f'sum(count_over_time({C} |~ "$search" [$__range])) or vector(0)', None),
+         f'sum(count_over_time({C} |~ "(?i)$search" [$__range])) or vector(0)', None),
     ]
     for i, (t, e, th) in enumerate(stats):
         p.append(_lstat(t, e, {"h": 4, "w": 6, "x": 6 * i, "y": y}, thresholds=th))
@@ -304,7 +306,7 @@ def container_logs_dashboard():
                   {"h": 8, "w": 24, "x": 0, "y": y}))
     y += 8
     p.append(_row("Logs", y)); y += 1
-    p.append(_logs("$container on $host, matching $search", f'{C} |~ "$search"',
+    p.append(_logs("$container on $host, matching $search", f'{C} |~ "(?i)$search"',
                    {"h": 18, "w": 24, "x": 0, "y": y}))
     y += 18
 
@@ -345,7 +347,7 @@ def device_logs_dashboard():
          [{"color": GREEN, "value": None}, {"color": AMBER, "value": 50},
           {"color": RED, "value": 500}]),
         ("Lines matching $search",
-         f'sum(count_over_time({S} |~ "$search" [$__range])) or vector(0)', None),
+         f'sum(count_over_time({S} |~ "(?i)$search" [$__range])) or vector(0)', None),
     ]
     w = 24 // len(stats)
     for i, (t, e, th) in enumerate(stats):
@@ -362,11 +364,11 @@ def device_logs_dashboard():
                   [_ltarget(f'sum by (severity) (rate({S}[5m])) * 60', "{{severity}}")],
                   {"h": 8, "w": 12, "x": 0, "y": y}, stack=True))
     p.append(_lts("Lines/min matching $search, by device",
-                  [_ltarget(f'sum by (host) (rate({S} |~ "$search" [5m])) * 60', "{{host}}")],
+                  [_ltarget(f'sum by (host) (rate({S} |~ "(?i)$search" [5m])) * 60', "{{host}}")],
                   {"h": 8, "w": 12, "x": 12, "y": y}))
     y += 8
     p.append(_row("Logs", y)); y += 1
-    p.append(_logs("syslog — $host / $severity, matching $search", f'{S} |~ "$search"',
+    p.append(_logs("syslog — $host / $severity, matching $search", f'{S} |~ "(?i)$search"',
                    {"h": 18, "w": 24, "x": 0, "y": y}))
     y += 18
 
