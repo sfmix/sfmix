@@ -11,8 +11,9 @@
 //! truncated trailing record (the current chunk may be mid-append).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use tracing::{debug, warn};
 
@@ -104,15 +105,18 @@ impl<W: Write> PcapWriter<W> {
 }
 
 /// Invoke `visit(ts_sec, ts_usec, frame_bytes)` for each record in a pcap file
-/// (ring chunk or evidence) whose record timestamp falls in `[start_sec, end_sec]`.
-/// Stops cleanly on a truncated trailing record (a chunk may be mid-append).
-pub fn scan_pcap(
+/// (ring chunk or evidence). Stops cleanly on a truncated trailing record (a
+/// chunk may be mid-append); an error from `visit` ends the scan and is returned.
+pub fn scan_pcap(path: &Path, visit: &mut impl FnMut(u32, u32, &[u8]) -> io::Result<()>) -> io::Result<()> {
+    scan_records(path, File::open(path)?, visit)
+}
+
+fn scan_records(
     path: &Path,
-    start_sec: u32,
-    end_sec: u32,
-    visit: &mut impl FnMut(u32, u32, &[u8]),
-) -> std::io::Result<()> {
-    let mut f = BufReader::new(File::open(path)?);
+    file: File,
+    visit: &mut impl FnMut(u32, u32, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut f = BufReader::new(file);
     let mut header = [0u8; GLOBAL_HEADER_LEN];
     if f.read_exact(&mut header).is_err() {
         return Ok(()); // empty/short file
@@ -137,9 +141,7 @@ pub fn scan_pcap(
         if f.read_exact(&mut buf).is_err() {
             break; // truncated trailing record
         }
-        if ts_sec >= start_sec && ts_sec <= end_sec {
-            visit(ts_sec, ts_usec, &buf);
-        }
+        visit(ts_sec, ts_usec, &buf)?;
     }
     Ok(())
 }
@@ -162,17 +164,38 @@ fn chunk_paths(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Scan all ring chunks for frames in `[start_sec, end_sec]`, oldest-first.
+/// Unreadable chunks are skipped. The scan stops with the first error from
+/// `visit`, or with `TimedOut` once `deadline` passes (checked per chunk and per
+/// record, so an over-long scan gives up on its own).
 pub fn scan_window(
     dir: &Path,
     start_sec: u32,
     end_sec: u32,
-    mut visit: impl FnMut(u32, u32, &[u8]),
-) {
+    deadline: Instant,
+    mut visit: impl FnMut(u32, u32, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    let check_deadline = || {
+        if Instant::now() >= deadline {
+            Err(io::Error::new(io::ErrorKind::TimedOut, "ring scan deadline exceeded"))
+        } else {
+            Ok(())
+        }
+    };
+    let mut in_window = |ts_sec: u32, ts_usec: u32, data: &[u8]| {
+        check_deadline()?;
+        if (start_sec..=end_sec).contains(&ts_sec) {
+            visit(ts_sec, ts_usec, data)?;
+        }
+        Ok(())
+    };
     for chunk in chunk_paths(dir) {
-        if let Err(e) = scan_pcap(&chunk, start_sec, end_sec, &mut visit) {
-            warn!("scanning ring chunk {}: {e}", chunk.display());
+        check_deadline()?;
+        match File::open(&chunk) {
+            Ok(file) => scan_records(&chunk, file, &mut in_window)?,
+            Err(e) => warn!("scanning ring chunk {}: {e}", chunk.display()),
         }
     }
+    Ok(())
 }
 
 /// The active chunk being appended to.
@@ -304,7 +327,12 @@ mod tests {
         f.write_all(&[0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 20, 0, 0, 0, 9, 9]).unwrap();
 
         let mut seen = Vec::new();
-        scan_window(tmp.path(), 150, 300, |s, us, data| seen.push((s, us, data.to_vec())));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        scan_window(tmp.path(), 150, 300, deadline, |s, us, data| {
+            seen.push((s, us, data.to_vec()));
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(seen, vec![(200, 7, vec![2; 20]), (300, 7, vec![3; 20])]);
     }
 }

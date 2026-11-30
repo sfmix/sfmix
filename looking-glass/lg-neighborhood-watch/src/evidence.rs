@@ -8,12 +8,15 @@
 //!
 //! Extraction is expensive (scans the whole ring), so it is guarded: idempotent
 //! by `event_id`, in-flight de-duplicated, globally concurrency-limited, and
-//! deadline-bounded.
+//! deadline-bounded. The in-flight marker and concurrency permit travel with the
+//! blocking scan, so they stay taken until the scan really ends even when the
+//! caller stops waiting for it.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -25,7 +28,8 @@ use crate::ringbuf::{scan_pcap, scan_window, PcapWriter};
 
 /// At most this many extractions run at once (disk I/O is the bottleneck).
 const MAX_CONCURRENT_EXTRACTIONS: usize = 1;
-/// Hard per-extraction deadline; partial output is discarded on timeout.
+/// Per-extraction deadline: the caller stops waiting and the scan aborts itself;
+/// partial output is discarded.
 const EXTRACTION_DEADLINE: Duration = Duration::from_secs(90);
 
 /// Metadata for one saved evidence pcap.
@@ -56,8 +60,23 @@ pub struct EvidenceStore {
     dir: PathBuf,
     ring_dir: PathBuf,
     max_bytes: u64,
-    sem: Semaphore,
-    inflight: Mutex<HashSet<String>>,
+    deadline: Duration,
+    sem: Arc<Semaphore>,
+    inflight: Arc<Mutex<HashSet<String>>>,
+}
+
+/// An event_id's entry in the in-flight set, removed on drop.
+struct InflightMarker {
+    inflight: Arc<Mutex<HashSet<String>>>,
+    event_id: String,
+}
+
+impl Drop for InflightMarker {
+    fn drop(&mut self) {
+        if let Ok(mut inflight) = self.inflight.lock() {
+            inflight.remove(&self.event_id);
+        }
+    }
 }
 
 impl EvidenceStore {
@@ -67,8 +86,9 @@ impl EvidenceStore {
             dir,
             ring_dir,
             max_bytes,
-            sem: Semaphore::new(MAX_CONCURRENT_EXTRACTIONS),
-            inflight: Mutex::new(HashSet::new()),
+            deadline: EXTRACTION_DEADLINE,
+            sem: Arc::new(Semaphore::new(MAX_CONCURRENT_EXTRACTIONS)),
+            inflight: Arc::new(Mutex::new(HashSet::new())),
         })
     }
 
@@ -89,63 +109,47 @@ impl EvidenceStore {
 
         // Idempotency + in-flight de-dup under one lock, so concurrent requests
         // for the same event_id resolve deterministically.
-        {
+        let marker = {
             let mut inflight = self.inflight.lock().unwrap();
             if let Some(meta) = meta_for(&path) {
                 return SnapshotOutcome::Existing(meta);
             }
-            if inflight.contains(event_id) {
+            if !inflight.insert(event_id.to_string()) {
                 return SnapshotOutcome::InProgress;
             }
-            inflight.insert(event_id.to_string());
-        }
-
-        // From here, ensure we always clear the in-flight marker.
-        let outcome = self.run_extraction(event_id, macs, start_sec, end_sec, &path).await;
-        self.inflight.lock().unwrap().remove(event_id);
-        outcome
-    }
-
-    async fn run_extraction(
-        &self,
-        event_id: &str,
-        macs: &[String],
-        start_sec: u32,
-        end_sec: u32,
-        path: &std::path::Path,
-    ) -> SnapshotOutcome {
-        let Ok(_permit) = self.sem.try_acquire() else {
+            InflightMarker { inflight: self.inflight.clone(), event_id: event_id.to_string() }
+        };
+        let Ok(permit) = self.sem.clone().try_acquire_owned() else {
             return SnapshotOutcome::Busy;
         };
 
         let mac_set: HashSet<[u8; 6]> = macs.iter().filter_map(|m| parse_mac(m)).collect();
-        let ring_dir = self.ring_dir.clone();
-        let tmp = path.with_extension("pcap.tmp");
-        let out = path.to_path_buf();
-        let tmp_for_task = tmp.clone();
-
+        let (ring_dir, dir, max_bytes) = (self.ring_dir.clone(), self.dir.clone(), self.max_bytes);
+        let deadline = Instant::now() + self.deadline;
         let job = tokio::task::spawn_blocking(move || {
-            extract(&ring_dir, &mac_set, start_sec, end_sec, &tmp_for_task)
+            // Both slots live as long as the scan, not as long as the caller waits.
+            let _slots = (marker, permit);
+            let counts = extract(&ring_dir, &mac_set, start_sec, end_sec, deadline, &path)?;
+            prune(&dir, max_bytes);
+            Ok::<_, io::Error>(counts)
         });
 
-        let finished = match tokio::time::timeout(EXTRACTION_DEADLINE, job).await {
-            Ok(Ok(Ok(counts))) => std::fs::rename(&tmp, &out)
-                .map(|()| counts)
-                .map_err(|e| format!("finalizing evidence {event_id}: {e}")),
-            Ok(Ok(Err(e))) => Err(format!("extracting evidence {event_id}: {e}")),
-            Ok(Err(e)) => Err(format!("evidence extraction task for {event_id} panicked: {e}")),
-            Err(_) => Err(format!("evidence extraction for {event_id} exceeded deadline; abandoning")),
-        };
         // Every failure is treated as transient: the caller may retry.
-        let (frames, bytes) = match finished {
-            Ok(counts) => counts,
-            Err(msg) => {
-                warn!("{msg}");
-                let _ = std::fs::remove_file(&tmp);
+        let (frames, bytes) = match tokio::time::timeout(self.deadline, job).await {
+            Ok(Ok(Ok(counts))) => counts,
+            Ok(Ok(Err(e))) => {
+                warn!("extracting evidence {event_id}: {e}");
+                return SnapshotOutcome::Busy;
+            }
+            Ok(Err(e)) => {
+                warn!("evidence extraction task for {event_id} panicked: {e}");
+                return SnapshotOutcome::Busy;
+            }
+            Err(_) => {
+                warn!("evidence extraction for {event_id} exceeded {:?}; abandoning", self.deadline);
                 return SnapshotOutcome::Busy;
             }
         };
-        self.prune();
         SnapshotOutcome::Done(EvidenceMeta {
             evidence_id: event_id.to_string(),
             frame_count: frames,
@@ -179,35 +183,35 @@ impl EvidenceStore {
         metas.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         metas
     }
+}
 
-    /// Prune oldest evidence pcaps until under the byte cap.
-    fn prune(&self) {
-        let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
-        let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.extension().and_then(|s| s.to_str()) == Some("pcap") {
-                if let Ok(meta) = e.metadata() {
-                    let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
-                    files.push((mtime, meta.len(), p));
-                }
+/// Prune the oldest evidence pcaps in `dir` until under `max_bytes`.
+fn prune(dir: &Path, max_bytes: u64) {
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.extension().and_then(|s| s.to_str()) == Some("pcap") {
+            if let Ok(meta) = e.metadata() {
+                let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+                files.push((mtime, meta.len(), p));
             }
         }
-        files.sort(); // oldest-first
-        let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
-        for (_, len, p) in &files {
-            if total <= self.max_bytes {
-                break;
-            }
-            if std::fs::remove_file(p).is_ok() {
-                total = total.saturating_sub(*len);
-            }
+    }
+    files.sort(); // oldest-first
+    let mut total: u64 = files.iter().map(|(_, len, _)| len).sum();
+    for (_, len, p) in &files {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(p).is_ok() {
+            total = total.saturating_sub(*len);
         }
     }
 }
 
 /// Build metadata for a saved pcap by reading its size + counting records.
-fn meta_for(path: &std::path::Path) -> Option<EvidenceMeta> {
+fn meta_for(path: &Path) -> Option<EvidenceMeta> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
@@ -223,27 +227,52 @@ fn meta_for(path: &std::path::Path) -> Option<EvidenceMeta> {
 }
 
 /// Count complete records in a pcap (over the whole file).
-fn count_frames(path: &std::path::Path) -> u64 {
+fn count_frames(path: &Path) -> u64 {
     let mut n = 0u64;
-    let _ = scan_pcap(path, 0, u32::MAX, &mut |_, _, _| n += 1);
+    let _ = scan_pcap(path, &mut |_, _, _| {
+        n += 1;
+        Ok(())
+    });
     n
 }
 
-/// Run the filtered extraction synchronously; returns (frame_count, byte_count).
+/// Run the filtered extraction synchronously into `out`, via a temp file that is
+/// renamed into place only on success (and removed on failure); returns
+/// (frame_count, byte_count).
 fn extract(
-    ring_dir: &std::path::Path,
+    ring_dir: &Path,
     macs: &HashSet<[u8; 6]>,
     start_sec: u32,
     end_sec: u32,
-    out_tmp: &std::path::Path,
-) -> std::io::Result<(u64, u64)> {
-    let file = std::fs::File::create(out_tmp)?;
-    let mut writer = PcapWriter::new(std::io::BufWriter::new(file))?;
-    scan_window(ring_dir, start_sec, end_sec, |ts_sec, ts_usec, frame| {
+    deadline: Instant,
+    out: &Path,
+) -> io::Result<(u64, u64)> {
+    let tmp = out.with_extension("pcap.tmp");
+    let result = std::fs::File::create(&tmp)
+        .and_then(|f| write_filtered(BufWriter::new(f), ring_dir, macs, start_sec, end_sec, deadline))
+        .and_then(|counts| std::fs::rename(&tmp, out).map(|()| counts));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Write the window's kept frames as a pcap to `out`; any write error fails it.
+fn write_filtered(
+    out: impl Write,
+    ring_dir: &Path,
+    macs: &HashSet<[u8; 6]>,
+    start_sec: u32,
+    end_sec: u32,
+    deadline: Instant,
+) -> io::Result<(u64, u64)> {
+    let mut writer = PcapWriter::new(out)?;
+    scan_window(ring_dir, start_sec, end_sec, deadline, |ts_sec, ts_usec, frame| {
         if keep_frame(frame, macs) {
-            let _ = writer.write_frame(ts_sec, ts_usec, frame);
+            writer.write_frame(ts_sec, ts_usec, frame)?;
         }
-    });
+        Ok(())
+    })?;
     writer.flush()?;
     Ok((writer.frames, writer.bytes))
 }
@@ -392,5 +421,128 @@ mod tests {
         assert!(store.evidence_path("evt-1").is_some());
         assert_eq!(store.list().len(), 1);
         assert!(store.evidence_path("../escape").is_none(), "path traversal blocked");
+    }
+
+    /// Write `frames` (all at ts 1000) into a fresh ring under `dir`.
+    fn ring_with(dir: &Path, frames: Vec<Vec<u8>>) {
+        use crate::ringbuf::{run_ring_writer, CapturedFrame, RingConfig};
+        let (tx, rx) = std::sync::mpsc::sync_channel::<CapturedFrame>(frames.len().max(1));
+        for (i, data) in frames.into_iter().enumerate() {
+            tx.send(CapturedFrame { ts_sec: 1000, ts_usec: i as u32, data }).unwrap();
+        }
+        drop(tx);
+        run_ring_writer(rx, RingConfig::new(dir.to_path_buf(), 3600, 100 << 20));
+    }
+
+    fn far_deadline() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    /// Accepts `budget` bytes, then fails every write.
+    struct FailAfter {
+        budget: usize,
+    }
+
+    impl Write for FailAfter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.budget == 0 {
+                return Err(io::Error::other("disk full"));
+            }
+            let n = buf.len().min(self.budget);
+            self.budget -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_failed_frame_write_fails_the_extraction() {
+        let tmp = tempfile::tempdir().unwrap();
+        ring_with(tmp.path(), vec![frame([0xff; 6], [0x0a, 0, 0, 0, 0, 1], [0x08, 0x06])]);
+        let macs = HashSet::new();
+
+        // The global header fits; the first kept record does not.
+        let out = FailAfter { budget: 24 };
+        let err = write_filtered(out, tmp.path(), &macs, 900, 1100, far_deadline()).unwrap_err();
+        assert_eq!(err.to_string(), "disk full");
+
+        // Sanity: with a working writer the same scan succeeds.
+        let (frames, _) = write_filtered(Vec::new(), tmp.path(), &macs, 900, 1100, far_deadline()).unwrap();
+        assert_eq!(frames, 1);
+    }
+
+    #[test]
+    fn an_expired_deadline_aborts_the_scan_and_leaves_no_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ring = tmp.path().join("ring");
+        ring_with(&ring, vec![frame([0xff; 6], [0x0a, 0, 0, 0, 0, 1], [0x08, 0x06])]);
+        let out = tmp.path().join("evt.pcap");
+
+        let err = extract(&ring, &HashSet::new(), 900, 1100, Instant::now(), &out).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(!out.exists(), "no evidence on timeout");
+        assert!(!out.with_extension("pcap.tmp").exists(), "temp file cleaned up");
+    }
+
+    #[test]
+    fn an_abandoned_scan_holds_its_slot_until_it_ends() {
+        // Dropping a runtime waits for blocking tasks; a failed assertion would
+        // then hang on the scan stuck in the FIFO, so shut down without waiting.
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rt.block_on(abandoned_scan_holds_its_slot())
+        }));
+        rt.shutdown_background();
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    async fn abandoned_scan_holds_its_slot() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ring = tmp.path().join("ring");
+        let snaps = tmp.path().join("snap");
+        std::fs::create_dir_all(&ring).unwrap();
+        // A FIFO "chunk": opening it blocks until a writer appears, standing in
+        // for a scan stuck in blocking I/O that no cooperative check can interrupt.
+        let fifo = ring.join("chunk-0000001000-000001.pcap");
+        let c_path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+
+        let deadline = Duration::from_millis(100);
+        let store = EvidenceStore { deadline, ..EvidenceStore::new(snaps, ring, 500 << 20).unwrap() };
+        let macs = vec!["aa:bb:cc:00:00:01".to_string()];
+
+        // The caller gives up at the deadline...
+        assert!(matches!(store.snapshot("evt-a", &macs, 0, u32::MAX).await, SnapshotOutcome::Busy));
+        // ...but the scan is still running, so its slots stay taken.
+        assert_eq!(store.sem.available_permits(), 0, "permit held by the running scan");
+        let t0 = Instant::now();
+        assert!(matches!(store.snapshot("evt-b", &macs, 0, u32::MAX).await, SnapshotOutcome::Busy));
+        assert!(t0.elapsed() < deadline, "refused at once; no second scan was started");
+        assert!(matches!(store.snapshot("evt-a", &macs, 0, u32::MAX).await, SnapshotOutcome::InProgress));
+
+        // Unblock the scan with one record; it sees the expired deadline and stops.
+        let mut w = PcapWriter::new(Vec::new()).unwrap();
+        w.write_frame(1000, 0, &frame([0xff; 6], [0x0a, 0, 0, 0, 0, 1], [0x08, 0x06])).unwrap();
+        let (fifo_w, bytes) = (fifo.clone(), w.into_inner());
+        tokio::task::spawn_blocking(move || std::fs::write(fifo_w, bytes)).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while store.sem.available_permits() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("scan released its slot once it ended");
+        assert!(store.evidence_path("evt-a").is_none(), "timed-out scan wrote no evidence");
+        assert!(!store.pcap_path("evt-a").with_extension("pcap.tmp").exists());
+
+        // With the slot free, a new extraction runs.
+        std::fs::remove_file(&fifo).unwrap();
+        assert!(matches!(store.snapshot("evt-b", &macs, 0, u32::MAX).await, SnapshotOutcome::Done(_)));
     }
 }

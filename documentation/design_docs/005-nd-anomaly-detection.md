@@ -286,7 +286,12 @@ Extraction is expensive (scans the ring), so it is guarded:
 - **In-flight de-dup** — a duplicate while extracting returns 409.
 - **Concurrency limit** — `tokio::Semaphore`, `MAX_CONCURRENT_EXTRACTIONS = 1`;
   over-limit returns 503 + `Retry-After`.
-- **Deadline** — `EXTRACTION_DEADLINE = 90 s`; partial output is discarded.
+- **Deadline** — `EXTRACTION_DEADLINE = 90 s`; the request returns 503 and the
+  scan aborts itself (checked per chunk and record); partial output is
+  discarded. The in-flight marker and semaphore permit move into the blocking
+  scan, so a scan stuck in I/O past the deadline still holds its slot.
+- **Write errors fail the extraction** — a failed pcap write returns 503 and
+  removes the temp file instead of reporting a truncated pcap as done.
 - **Bounded storage** — `evidence_max_bytes` (default 500 MiB), oldest pruned.
 - **Path-traversal-safe ids** for the download handler.
 
