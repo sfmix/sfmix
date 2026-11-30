@@ -646,9 +646,9 @@ mod tests {
     fn asn_filter_encapsulated_subif_excludes_parent_lag() {
         let pmap = encapsulated_port_map();
         let output = CommandOutput::InterfacesStatus(vec![
-            interface_status("Ethernet11/1", "Transit: Donkeybrains", Some("Port-Channel111")),
-            interface_status("Port-Channel111", "Transit: Donkeybrains", None),
-            interface_status("Port-Channel111.1401", "Transit: Donkeybrains", None),
+            interface_status("Ethernet11/1", "Transit: Monkeysmarts", Some("Port-Channel111")),
+            interface_status("Port-Channel111", "Transit: Monkeysmarts", None),
+            interface_status("Port-Channel111.1401", "Transit: Monkeysmarts", None),
             interface_status("Port-Channel111.1426", "Peer: Sand Francisco (AS64505)", None),
         ]);
         let CommandOutput::InterfacesStatus(v) = apply_asn_filter(output, DEVICE, 64505, &pmap) else {

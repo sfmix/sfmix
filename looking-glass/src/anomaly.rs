@@ -981,7 +981,7 @@ mod tests {
             "0a:00:00:00:be:ef",
             "IPv6",
             Some(64510),
-            Some("VeriSigh Registry"),
+            Some("VeriSure Registry"),
             &["2001:db8::1".into(), "2001:db8::2".into()],
             Some(lg_types::structured::EVENT_CLASSIFICATION_REFLECTION),
             t,
@@ -1002,7 +1002,7 @@ mod tests {
         s.record_mac_sweep("0a:rogue", "IPv6", None, None, &["2001:db8::1".into()], None, base).unwrap();
         // A later fold carries the reflection signal + resolved owner → upgrade.
         s.record_mac_sweep(
-            "0a:rogue", "IPv6", Some(64510), Some("VeriSigh Registry"), &["2001:db8::2".into()],
+            "0a:rogue", "IPv6", Some(64510), Some("VeriSure Registry"), &["2001:db8::2".into()],
             Some("reflection"), base + Duration::seconds(60),
         )
         .unwrap();

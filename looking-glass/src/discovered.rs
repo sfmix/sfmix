@@ -1566,7 +1566,7 @@ mod tests {
         // Victim IP owned by its real MAC; the reflector owns a separate IP.
         let assignments = vec![
             assign("2001:db8::victim", 64500, "Acme"),
-            assign("2001:db8::reflector", 64510, "VeriSigh Registry"),
+            assign("2001:db8::reflector", 64510, "VeriSure Registry"),
         ];
         // Poll 1: establish both legitimate bindings (victim's real MAC on its IP,
         // reflector's own MAC on its own IP — the latter is how we attribute).
@@ -1618,7 +1618,7 @@ mod tests {
         let assignments = vec![
             assign("2001:db8::v1", 64500, "Acme"),
             assign("2001:db8::v2", 64501, "Globex"),
-            assign("2001:db8::reflector", 64510, "VeriSigh Registry"),
+            assign("2001:db8::reflector", 64510, "VeriSure Registry"),
         ];
         // Establish the two victims' real MACs and the reflector's own identity.
         store.update_at(
