@@ -411,20 +411,31 @@ async fn shell_collect(
     Ok(String::from_utf8_lossy(&output).to_string())
 }
 
-/// Open a PTY+shell channel for a streaming command (ping/traceroute) and send
-/// the command (no `exit` — let it run). Returns the channel; the caller streams
-/// from it.
+/// Open a channel running a streaming command (ping/traceroute). Arista EOS
+/// runs it via SSH exec: in a PTY it sends a DSR (`ESC[5n`) and waits for a
+/// terminal reply that never comes. SR-OS needs PTY+shell, so the command is
+/// typed into the shell (no `exit` — let it run). The caller streams from it.
 async fn open_stream_channel(
     handle: &client::Handle<ClientHandler>,
+    platform: Platform,
     cli: &str,
 ) -> Result<Channel<Msg>, OpError> {
+    if platform == Platform::AristaEos {
+        let channel = handle
+            .channel_open_session()
+            .await
+            .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to open SSH channel: {e}")))?;
+        channel
+            .exec(true, cli)
+            .await
+            .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to exec SSH command: {e}")))?;
+        return Ok(channel);
+    }
     let channel = open_pty_shell(handle, 0).await?;
-    let cmd_line = format!("{}\n", cli);
     channel
-        .data(cmd_line.as_bytes())
+        .data(format!("{cli}\n").as_bytes())
         .await
         .map_err(|e| OpError::Retryable(anyhow::anyhow!("failed to send command: {e}")))?;
-
     Ok(channel)
 }
 
@@ -470,8 +481,7 @@ pub(crate) async fn ssh_exec(pool: &ConnectionPool, config: &DeviceConfig, cli: 
 /// stream's lifetime** (so the connection stays alive), then simply drops it —
 /// never disconnecting, since other commands share the connection.
 ///
-/// Uses PTY + shell mode for Nokia SR-OS compatibility. Long-running commands like
-/// ping/traceroute stream incrementally.
+/// Long-running commands like ping/traceroute stream incrementally.
 pub(crate) async fn ssh_exec_stream(
     pool: &ConnectionPool,
     config: &DeviceConfig,
@@ -483,12 +493,12 @@ pub(crate) async fn ssh_exec_stream(
     // pooled connection turns out to be dead at channel-open time.
     let reuse = reuse_connection(config);
     let mut handle = pool.stream_handle(config, reuse).await?;
-    let channel = match open_stream_channel(&handle, cli).await {
+    let channel = match open_stream_channel(&handle, config.platform, cli).await {
         Ok(ch) => ch,
         Err(OpError::Retryable(_)) => {
             pool.invalidate(&config.name, &handle).await;
             handle = pool.stream_handle(config, reuse).await?;
-            open_stream_channel(&handle, cli)
+            open_stream_channel(&handle, config.platform, cli)
                 .await
                 .map_err(OpError::into_inner)?
         }
