@@ -82,6 +82,7 @@ impl Drop for InflightMarker {
 impl EvidenceStore {
     pub fn new(dir: PathBuf, ring_dir: PathBuf, max_bytes: u64) -> std::io::Result<Self> {
         std::fs::create_dir_all(&dir)?;
+        remove_stale_temps(&dir);
         Ok(Self {
             dir,
             ring_dir,
@@ -130,7 +131,7 @@ impl EvidenceStore {
             // Both slots live as long as the scan, not as long as the caller waits.
             let _slots = (marker, permit);
             let counts = extract(&ring_dir, &mac_set, start_sec, end_sec, deadline, &path)?;
-            prune(&dir, max_bytes);
+            prune(&dir, max_bytes, &path);
             Ok::<_, io::Error>(counts)
         });
 
@@ -185,8 +186,19 @@ impl EvidenceStore {
     }
 }
 
-/// Prune the oldest evidence pcaps in `dir` until under `max_bytes`.
-fn prune(dir: &Path, max_bytes: u64) {
+/// Remove temp files a crashed or killed extraction left behind.
+fn remove_stale_temps(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().ends_with(".pcap.tmp") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Prune the oldest evidence pcaps in `dir` until under `max_bytes`, never
+/// deleting `keep` (the pcap just written, which alone may exceed the budget).
+fn prune(dir: &Path, max_bytes: u64, keep: &Path) {
     let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -204,7 +216,7 @@ fn prune(dir: &Path, max_bytes: u64) {
         if total <= max_bytes {
             break;
         }
-        if std::fs::remove_file(p).is_ok() {
+        if p != keep && std::fs::remove_file(p).is_ok() {
             total = total.saturating_sub(*len);
         }
     }
@@ -236,9 +248,28 @@ fn count_frames(path: &Path) -> u64 {
     n
 }
 
+/// A temp file that is removed on drop unless persisted, so an error or a panic
+/// mid-extraction leaves nothing behind.
+struct TempFile(Option<PathBuf>);
+
+impl TempFile {
+    fn persist(mut self, to: &Path) -> io::Result<()> {
+        std::fs::rename(self.0.as_ref().expect("not yet persisted"), to)?;
+        self.0 = None;
+        Ok(())
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Run the filtered extraction synchronously into `out`, via a temp file that is
-/// renamed into place only on success (and removed on failure); returns
-/// (frame_count, byte_count).
+/// renamed into place only on success; returns (frame_count, byte_count).
 fn extract(
     ring_dir: &Path,
     macs: &HashSet<[u8; 6]>,
@@ -247,14 +278,12 @@ fn extract(
     deadline: Instant,
     out: &Path,
 ) -> io::Result<(u64, u64)> {
-    let tmp = out.with_extension("pcap.tmp");
-    let result = std::fs::File::create(&tmp)
-        .and_then(|f| write_filtered(BufWriter::new(f), ring_dir, macs, start_sec, end_sec, deadline))
-        .and_then(|counts| std::fs::rename(&tmp, out).map(|()| counts));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    let path = out.with_extension("pcap.tmp");
+    let file = std::fs::File::create(&path)?;
+    let tmp = TempFile(Some(path));
+    let counts = write_filtered(BufWriter::new(file), ring_dir, macs, start_sec, end_sec, deadline)?;
+    tmp.persist(out)?;
+    Ok(counts)
 }
 
 /// Write the window's kept frames as a pcap to `out`; any write error fails it.
@@ -484,6 +513,46 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(!out.exists(), "no evidence on timeout");
         assert!(!out.with_extension("pcap.tmp").exists(), "temp file cleaned up");
+    }
+
+    #[test]
+    fn a_panicking_extraction_leaves_no_temp_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("evt.pcap.tmp");
+        std::fs::write(&path, b"partial").unwrap();
+        let result = std::panic::catch_unwind(|| {
+            let _tmp = TempFile(Some(path.clone()));
+            panic!("mid-extraction");
+        });
+        assert!(result.is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn startup_removes_temps_left_by_a_crash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snaps = tmp.path().join("snap");
+        std::fs::create_dir_all(&snaps).unwrap();
+        std::fs::write(snaps.join("evt-a.pcap.tmp"), b"partial").unwrap();
+        std::fs::write(snaps.join("evt-b.pcap"), b"kept").unwrap();
+        EvidenceStore::new(snaps.clone(), tmp.path().join("ring"), 500 << 20).unwrap();
+        assert!(!snaps.join("evt-a.pcap.tmp").exists());
+        assert!(snaps.join("evt-b.pcap").exists());
+    }
+
+    #[test]
+    fn prune_never_deletes_the_pcap_just_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old.pcap"), tmp.path().join("new.pcap"));
+        std::fs::write(&old, [0u8; 100]).unwrap();
+        std::fs::write(&new, [0u8; 300]).unwrap();
+        // Make `new` the older file, so oldest-first order alone would delete it.
+        let t = std::time::SystemTime::now() - Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&new).unwrap().set_modified(t).unwrap();
+
+        prune(tmp.path(), 200, &new);
+        assert!(new.exists(), "the fresh pcap survives even over budget");
+        assert!(!old.exists(), "older evidence makes room");
     }
 
     #[test]

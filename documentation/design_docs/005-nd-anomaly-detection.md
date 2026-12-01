@@ -291,8 +291,12 @@ Extraction is expensive (scans the ring), so it is guarded:
   discarded. The in-flight marker and semaphore permit move into the blocking
   scan, so a scan stuck in I/O past the deadline still holds its slot.
 - **Write errors fail the extraction** — a failed pcap write returns 503 and
-  removes the temp file instead of reporting a truncated pcap as done.
+  removes the temp file instead of reporting a truncated pcap as done. A panic
+  removes it too, and startup sweeps `*.pcap.tmp` left by a crash or kill.
 - **Bounded storage** — `evidence_max_bytes` (default 500 MiB), oldest pruned.
+  The pruner never deletes the pcap it was just called for, so a single
+  oversize capture is kept (the cap is soft by one file) rather than reported
+  as done and then deleted.
 - **Path-traversal-safe ids** for the download handler.
 
 The result is small (typically a few MB) and valid classic libpcap, openable in
