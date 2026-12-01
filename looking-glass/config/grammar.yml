@@ -5,7 +5,10 @@
 #
 # Node types:
 #   keyword children  — named子nodes matched by abbreviation
-#   _arg              — positional argument (value captured as target)
+#   _arg, _asn, ...   — positional argument slot (value captured as $arg); a
+#                       node may have several, each with `accepts`
+#   accepts           — asn | interface: what an argument slot takes (default
+#                       any); a token goes to the most specific slot
 #   command           — if present, this node can be executed (produces a Command)
 #   help              — description shown by ? and Tab
 #   optional          — if true, this keyword can be skipped during parsing
@@ -20,17 +23,23 @@ commands:
   show:
     help: Display device information
     children:
-      interfaces:
-        help: Interface status summary
+      interface:
+        help: Interface status summary, or one port's detail
         command: { verb: show, resource: interfaces_status }
         children:
           status:
             help: Interface status summary (default)
             command: { verb: show, resource: interfaces_status }
-          _arg:
+          _asn:
             name: "<asn>"
+            accepts: asn
             help: Filter by participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: interfaces_status, filter_asn: "$arg" }
+          _port:
+            name: "<port>"
+            accepts: interface
+            help: One port's link state and counters (e.g. Ethernet5/1, 1/1/c1/1)
+            command: { verb: show, resource: interface_detail, target: "$arg" }
       optics:
         help: Transceiver/DOM information
         command: { verb: show, resource: optics }
@@ -38,10 +47,16 @@ commands:
           inventory:
             help: Transceiver hardware inventory (vendor/model/serial) — admin only
             command: { verb: show, resource: optics_inventory }
-          _arg:
+          _asn:
             name: "<asn>"
+            accepts: asn
             help: Filter by participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: optics, filter_asn: "$arg" }
+          _port:
+            name: "<port>"
+            accepts: interface
+            help: One port's transceiver levels, per lane (e.g. Ethernet5/1)
+            command: { verb: show, resource: optics_detail, target: "$arg" }
       mac:
         help: MAC address table
         command: { verb: show, resource: mac_address_table }
@@ -89,6 +104,7 @@ commands:
         children:
           _arg:
             name: "<asn>"
+            accepts: asn
             help: Show detail for a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: participant_detail, target: "$arg" }
       ix-ip-assignments:
@@ -97,6 +113,7 @@ commands:
         children:
           _arg:
             name: "<asn>"
+            accepts: asn
             help: Filter to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: ix_ip_assignments, filter_asn: "$arg" }
       discovered-neighbors:
@@ -105,6 +122,7 @@ commands:
         children:
           _arg:
             name: "<asn>"
+            accepts: asn
             help: Filter to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: discovered_neighbors, filter_asn: "$arg" }
       lan-events:
@@ -130,6 +148,7 @@ commands:
             command: { verb: show, resource: nd_evidence }
           _arg:
             name: "<asn>"
+            accepts: asn
             help: Filter events to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: nd_events, filter_asn: "$arg" }
       netbox:

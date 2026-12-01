@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use crate::command::{AddressFamily, Command, ParseError, Resource, Verb};
+use crate::command::{is_valid_interface_name, parse_asn, AddressFamily, Command, ParseError, Resource, Verb};
 
 const GRAMMAR_YAML: &str = include_str!("../config/grammar.yml");
 
@@ -33,8 +33,57 @@ pub struct GrammarNode {
     #[serde(default)]
     #[allow(dead_code)] // documentation-only field; not used by the tree walker
     pub optional: bool,
-    /// Display name for _arg nodes (e.g. "<name>", "<address>")
+    /// Display name for argument nodes (e.g. "<name>", "<address>")
     pub name: Option<String>,
+    /// What an argument node accepts; `None` accepts any token.
+    pub accepts: Option<ArgKind>,
+}
+
+/// The kind of value an argument node accepts. A node with several argument
+/// children (keys starting with `_`) gives each one a kind; a token goes to the
+/// most specific kind that accepts it, so `64496` is an ASN even though it is
+/// also a well-formed port name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArgKind {
+    /// `64496`, `AS64496`, `asn64496`. Declared first: most specific.
+    Asn,
+    /// A port name such as `Ethernet5/1` or `1/1/c1/1`.
+    Interface,
+}
+
+impl ArgKind {
+    fn accepts(self, token: &str) -> bool {
+        match self {
+            ArgKind::Asn => parse_asn(token).is_some(),
+            ArgKind::Interface => is_valid_interface_name(token),
+        }
+    }
+}
+
+/// Argument children are keyed `_arg`, `_asn`, `_port`, ...; keywords are not.
+fn is_arg_key(key: &str) -> bool {
+    key.starts_with('_')
+}
+
+/// The argument child of `children` that takes `token`: the most specific
+/// kind that accepts it (an untyped slot takes anything, last).
+fn arg_child<'a>(children: &'a BTreeMap<String, GrammarNode>, token: &str) -> Option<&'a GrammarNode> {
+    children
+        .iter()
+        .filter(|(k, _)| is_arg_key(k))
+        .map(|(_, n)| n)
+        .filter(|n| n.accepts.is_none_or(|kind| kind.accepts(token)))
+        .min_by_key(|n| n.accepts.map_or(u8::MAX, |kind| kind as u8))
+}
+
+/// Display names of `children`'s argument slots, for error messages.
+fn arg_names(children: &BTreeMap<String, GrammarNode>) -> Vec<String> {
+    children
+        .iter()
+        .filter(|(k, _)| is_arg_key(k))
+        .map(|(_, n)| n.name.clone().unwrap_or_else(|| "<value>".to_string()))
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,7 +164,7 @@ fn resolve_completions(
 
     let keywords: Vec<&str> = children
         .keys()
-        .filter(|k| k.as_str() != "_arg")
+        .filter(|k| !is_arg_key(k))
         .map(|k| k.as_str())
         .collect();
 
@@ -136,7 +185,7 @@ fn resolve_completions(
 fn node_completion_list(children: &BTreeMap<String, GrammarNode>) -> Vec<(String, String)> {
     let mut result = Vec::new();
     for (key, node) in children {
-        if key == "_arg" {
+        if is_arg_key(key) {
             let display = node.name.as_deref().unwrap_or("<value>");
             let help = node.help.as_deref().unwrap_or("");
             result.push((display.to_string(), help.to_string()));
@@ -153,7 +202,7 @@ fn node_completion_list(children: &BTreeMap<String, GrammarNode>) -> Vec<(String
 /// Parse user input into a structured Command using the grammar tree.
 ///
 /// Device targeting: Use `@device` anywhere in the command to target a specific
-/// device (e.g., `show interfaces @cr1.sjc01.transit`). Without `@device`, the
+/// device (e.g., `show interface @cr1.sjc01.transit`). Without `@device`, the
 /// command fans out to all configured devices.
 pub fn parse_command(input: &str) -> Result<Command, ParseError> {
     let input = input.trim();
@@ -205,13 +254,13 @@ pub fn parse_builtin(input: &str) -> Option<Builtin> {
         let keywords: Vec<&str> = children
             .keys()
             .map(String::as_str)
-            .filter(|k| *k != "_arg")
+            .filter(|k| !is_arg_key(k))
             .collect();
         let node = match try_abbrev(token, &keywords) {
             Some(k) => &children[k],
             None => {
                 arg = Some(token);
-                children.get("_arg")?
+                arg_child(children, token)?
             }
         };
         if i + 1 == tokens.len() {
@@ -261,10 +310,10 @@ fn walk_parse(
     let token = tokens[0];
     let rest = &tokens[1..];
 
-    // Collect keyword children (everything except _arg)
+    // Collect keyword children (everything except argument slots)
     let keyword_entries: Vec<(&str, &GrammarNode)> = children
         .iter()
-        .filter(|(k, _)| k.as_str() != "_arg")
+        .filter(|(k, _)| !is_arg_key(k))
         .map(|(k, v)| (k.as_str(), v))
         .collect();
     let keywords: Vec<&str> = keyword_entries.iter().map(|(k, _)| *k).collect();
@@ -279,9 +328,11 @@ fn walk_parse(
             resolve_node(node, rest, captured_arg)
         }
         Err(e) => {
-            // No keyword match — try _arg
-            if let Some(arg_node) = children.get("_arg") {
+            // No keyword match — try the argument slots
+            if let Some(arg_node) = arg_child(children, token) {
                 resolve_node(arg_node, rest, Some(token))
+            } else if matches!(e, ParseError::UnknownCommand(_)) && !arg_names(children).is_empty() {
+                Err(ParseError::InvalidArgument(token.to_string(), arg_names(children).join(" or ")))
             } else {
                 Err(e)
             }
@@ -322,7 +373,7 @@ fn build_command(tpl: &CommandTemplate, captured_arg: Option<&str>) -> Result<Co
     };
 
     let filter_asn = match tpl.filter_asn.as_deref() {
-        Some("$arg") => captured_arg.and_then(crate::command::parse_asn),
+        Some("$arg") => captured_arg.and_then(parse_asn),
         _ => None,
     };
 
@@ -545,6 +596,54 @@ mod tests {
         }
     }
 
+    #[test]
+    fn interface_takes_an_asn_or_a_port() {
+        for input in ["show interface", "show interface status", "show interfaces status", "sh int st"] {
+            let c = parse_command(input).unwrap();
+            assert_eq!((c.resource, c.filter_asn, c.target), (Resource::InterfacesStatus, None, None), "{input}");
+        }
+        for input in ["show interface 64496", "show interface AS64496", "sh int asn64496"] {
+            let c = parse_command(input).unwrap();
+            assert_eq!((c.resource, c.filter_asn), (Resource::InterfacesStatus, Some(64496)), "{input}");
+        }
+        for (input, port) in [("show interface Ethernet5/1", "Ethernet5/1"), ("sh int 1/1/c1/1 @cr1.sjc01", "1/1/c1/1")] {
+            let c = parse_command(input).unwrap();
+            assert_eq!((c.resource, c.target.as_deref()), (Resource::InterfaceDetail, Some(port)), "{input}");
+        }
+        assert_eq!(parse_command("sh int 1/1/c1/1 @cr1.sjc01").unwrap().device.as_deref(), Some("cr1.sjc01"));
+    }
+
+    #[test]
+    fn optics_takes_an_asn_or_a_port() {
+        let c = parse_command("show optics 64496").unwrap();
+        assert_eq!((c.resource, c.filter_asn), (Resource::Optics, Some(64496)));
+        let c = parse_command("show optics Et5/1").unwrap();
+        assert_eq!((c.resource, c.target.as_deref()), (Resource::OpticsDetail, Some("Et5/1")));
+        assert_eq!(parse_command("show optics inventory").unwrap().resource, Resource::OpticsInventory);
+    }
+
+    #[test]
+    fn an_argument_no_slot_accepts_is_an_error_not_ignored() {
+        for (input, expected) in [
+            ("show interface Et5/1;reload", "<asn> or <port>"),
+            ("show participants example", "<asn>"),
+            ("show discovered-neighbors nope", "<asn>"),
+        ] {
+            match parse_command(input) {
+                Err(ParseError::InvalidArgument(_, e)) => assert_eq!(e, expected, "{input}"),
+                other => panic!("{input}: expected InvalidArgument, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn completions_list_every_argument_slot() {
+        let c: Vec<String> = get_completions(&["show", "interface"], "").into_iter().map(|c| c.keyword).collect();
+        for want in ["status", "<asn>", "<port>", "<cr>"] {
+            assert!(c.iter().any(|k| k == want), "missing {want} in {c:?}");
+        }
+    }
+
     // --- Abbreviation tests ---
 
     #[test]
@@ -623,7 +722,7 @@ mod tests {
     #[test]
     fn test_show_completions() {
         let c = get_completions(&["show"], "");
-        assert!(c.iter().any(|x| x.keyword == "interfaces"));
+        assert!(c.iter().any(|x| x.keyword == "interface"));
         assert!(c.iter().any(|x| x.keyword == "lldp"));
     }
 
@@ -631,12 +730,12 @@ mod tests {
     fn test_show_int_completions() {
         let c = get_completions(&["show"], "int");
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].keyword, "interfaces");
+        assert_eq!(c[0].keyword, "interface");
     }
 
     #[test]
-    fn test_show_interfaces_completions() {
-        let c = get_completions(&["show", "interfaces"], "");
+    fn test_show_interface_completions() {
+        let c = get_completions(&["show", "interface"], "");
         assert!(c.iter().any(|x| x.keyword == "status"));
         assert!(c.iter().any(|x| x.keyword == "<cr>"));
     }
@@ -644,7 +743,7 @@ mod tests {
     #[test]
     fn test_tab_complete_unambiguous() {
         let result = tab_complete(&["show"], "int");
-        assert_eq!(result, Some("erfaces ".to_string()));
+        assert_eq!(result, Some("erface ".to_string()));
     }
 
     #[test]

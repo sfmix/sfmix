@@ -5,7 +5,7 @@ use arc_swap::ArcSwap;
 use thiserror::Error;
 
 use crate::backend::pool::DevicePool;
-use crate::command::{Command, Resource};
+use crate::command::{is_valid_interface_name, Command, Resource};
 use crate::config::DeviceCacheConfig;
 use crate::format::{self, ColorMode};
 use crate::identity::Identity;
@@ -243,7 +243,7 @@ impl LookingGlass {
             r if r.is_port_scoped() => {
                 // A port-scoped target is an interface/port name that gets
                 // interpolated directly into a device CLI command (e.g.
-                // `show interfaces {t}`, `port {t} transceiver`). Enforce a
+                // `show interfaces {t}` on EOS, `port {t} transceiver` on SR-OS). Enforce a
                 // strict charset unconditionally — for every identity and
                 // even when the port map is empty (cold start) — so neither
                 // an admin nor a NetBox outage can open a CLI-injection path.
@@ -361,22 +361,6 @@ fn is_valid_destination(s: &str) -> bool {
             && !label.starts_with('-')
             && !label.ends_with('-')
     })
-}
-
-/// Check if a string is a syntactically valid interface/port name before it is
-/// interpolated into a device CLI command.
-///
-/// Accepts only the characters that appear in real Arista/Nokia interface names
-/// (e.g. `Ethernet21/1`, `Port-Channel114.998`, `1/1/c1/1`, `lag-1`) and
-/// rejects everything else — crucially every shell/CLI metacharacter (spaces,
-/// quotes, `|`, `;`, `$`, backticks, newlines, `*`, parentheses) — so a target
-/// cannot smuggle additional commands into the device session.
-fn is_valid_interface_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || b == b'/' || b == b'.' || b == b'-' || b == b'_'
-        })
 }
 
 // ---------------------------------------------------------------------------

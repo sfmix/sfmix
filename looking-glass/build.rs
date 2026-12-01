@@ -32,6 +32,10 @@ enum AddressFamily {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ArgKind { Asn, Interface }
+
+#[derive(Deserialize)]
 struct GrammarFile {
     commands: BTreeMap<String, GrammarNode>,
 }
@@ -53,6 +57,8 @@ struct GrammarNode {
     optional: bool,
     #[serde(default)]
     name: Option<String>,
+    #[serde(default)]
+    accepts: Option<ArgKind>,
 }
 
 #[derive(Deserialize)]
@@ -67,7 +73,8 @@ struct CommandTemplate {
 }
 
 fn validate_node(path: &str, node: &GrammarNode) {
-    if node.help.is_none() && !path.ends_with("._arg") {
+    let is_arg = path.rsplit('.').next().is_some_and(|k| k.starts_with('_'));
+    if node.help.is_none() && !is_arg {
         eprintln!("  warning: {path} has no help text");
     }
 
@@ -86,6 +93,14 @@ fn validate_node(path: &str, node: &GrammarNode) {
     }
 
     if let Some(ref children) = node.children {
+        // With several argument slots, each must say what it accepts: the
+        // parser picks a token's slot by kind (see grammar::arg_child).
+        let args: Vec<_> = children.iter().filter(|(k, _)| k.starts_with('_')).collect();
+        if args.len() > 1 {
+            for (key, child) in &args {
+                assert!(child.accepts.is_some(), "{path}.{key}: one of several argument slots needs `accepts`");
+            }
+        }
         for (key, child) in children {
             validate_node(&format!("{path}.{key}"), child);
         }

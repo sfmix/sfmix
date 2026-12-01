@@ -92,7 +92,7 @@ impl PolicyEngine {
                         authenticated: Some(false),
                     }),
                     allow: vec![
-                        "show interfaces status".to_string(),
+                        "show interface status".to_string(),
                         "show optics".to_string(),
                         "show lldp neighbors".to_string(),
                         "show mac address-table".to_string(),
@@ -168,7 +168,7 @@ impl PolicyEngine {
             }
         }
 
-        // ASN-filtered commands (show interfaces <asn>, show optics <asn>)
+        // ASN-filtered commands (show interface <asn>, show optics <asn>)
         // require auth + ownership, same as port-scoped commands.
         if let Some(asn) = command.filter_asn {
             if let Some(decision) = self.check_participant_asn(identity, participants, asn) {
@@ -265,7 +265,7 @@ fn command_to_match_string(command: &Command) -> String {
         Verb::Traceroute => "traceroute",
     };
     let resource = match command.resource {
-        Resource::InterfacesStatus => "interfaces status",
+        Resource::InterfacesStatus => "interface status",
         Resource::InterfaceDetail => {
             return format!("show interface {}", command.target.as_deref().unwrap_or("*"));
         }

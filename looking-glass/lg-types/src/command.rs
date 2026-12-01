@@ -13,7 +13,7 @@ pub struct Command {
     pub target: Option<String>,
     pub device: Option<String>,
     pub address_family: AddressFamily,
-    /// Filter output to ports belonging to this ASN (show interfaces/optics).
+    /// Filter output to ports belonging to this ASN (show interface/optics).
     pub filter_asn: Option<u32>,
     /// Filter output to this VLAN ID (show mac address-table).
     pub filter_vlan: Option<String>,
@@ -37,6 +37,20 @@ pub fn parse_asn(input: &str) -> Option<u32> {
         },
     };
     digits.parse::<u32>().ok()
+}
+
+/// Check if a string is a syntactically valid interface/port name before it is
+/// interpolated into a device CLI command.
+///
+/// Accepts only the characters that appear in real Arista/Nokia interface names
+/// (e.g. `Ethernet21/1`, `Port-Channel114.998`, `1/1/c1/1`, `lag-1`) and
+/// rejects everything else — crucially every shell/CLI metacharacter (spaces,
+/// quotes, `|`, `;`, `$`, backticks, newlines, `*`, parentheses) — so a target
+/// cannot smuggle additional commands into the device session.
+pub fn is_valid_interface_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'.' || b == b'-' || b == b'_')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +167,9 @@ pub enum ParseError {
     UnknownCommand(String),
     AmbiguousCommand(String, Vec<String>),
     MissingArgument(&'static str),
+    /// A positional argument none of the node's argument slots accepts;
+    /// carries the token and the slots' display names (`<asn> or <port>`).
+    InvalidArgument(String, String),
 }
 
 impl fmt::Display for ParseError {
@@ -164,6 +181,9 @@ impl fmt::Display for ParseError {
                 write!(f, "Ambiguous command '{}': could be {}", input, candidates.join(", "))
             }
             ParseError::MissingArgument(what) => write!(f, "Missing argument: {what}"),
+            ParseError::InvalidArgument(token, expected) => {
+                write!(f, "Invalid argument '{token}': expected {expected}")
+            }
         }
     }
 }

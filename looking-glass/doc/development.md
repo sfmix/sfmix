@@ -26,27 +26,33 @@ commands:
   show:                              # keyword
     help: Display device information  # shown in ? help
     children:
-      interfaces:
-        help: Interface status summary
+      interface:
+        help: Interface status summary, or one port's detail
         command: { verb: show, resource: interfaces_status }  # leaf → Command
         children:
           status:
             help: Interface status summary (default)
             command: { verb: show, resource: interfaces_status }
-          _arg:                      # positional argument slot
-            name: "<name>"           # display name for help
-            help: Specific interface (e.g. Ethernet1)
+          _asn:                      # positional argument slot
+            name: "<asn>"            # display name for help
+            accepts: asn             # 64496, AS64496
+            help: Filter by participant ASN
+            command: { verb: show, resource: interfaces_status, filter_asn: "$arg" }
+          _port:
+            name: "<port>"
+            accepts: interface       # Ethernet5/1, 1/1/c1/1
+            help: One port's link state and counters
             command: { verb: show, resource: interface_detail, target: "$arg" }
 ```
 
 Key concepts:
 - **`children`**: nested keywords forming the command tree
 - **`command`**: a leaf that produces a `Command` struct with `verb`, `resource`, optional `target` and `address_family`
-- **`_arg`**: a special child that matches any user input as a positional argument; `target: "$arg"` substitutes the captured value
+- **`_arg`, `_asn`, `_port`, ...**: argument slots (any child key starting with `_`) that capture a positional token; `target: "$arg"` substitutes it. `accepts: asn | interface` types a slot; with several slots, each needs `accepts` and a token goes to the most specific kind that takes it (so `64496` is an ASN). A token no slot accepts is an error, never silently dropped
 - **`builtin`**: for commands handled by the frontend directly (e.g. `help`, `quit`)
 - **`optional: true`**: documentation hint that a keyword is optional in the path (e.g. `unicast` in `show bgp ipv6 unicast summary`)
 
-Nodes can have both a `command` (making them a valid endpoint) and `children` (allowing further refinement). For example, `show interfaces` resolves to `interfaces_status` but also accepts `show interfaces status` or `show interfaces Ethernet1`.
+Nodes can have both a `command` (making them a valid endpoint) and `children` (allowing further refinement). For example, `show interface` resolves to `interfaces_status` but also accepts `show interface status`, `show interface 64496` or `show interface Ethernet1`.
 
 ## Adding a New Command
 

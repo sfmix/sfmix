@@ -195,7 +195,7 @@ policies:
     match:
       authenticated: false
     allow:
-      - "show interfaces status"
+      - "show interface status"
       - "show interface *"
       - "show optics"
       - "show optics *"

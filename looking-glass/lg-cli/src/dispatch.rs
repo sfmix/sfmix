@@ -16,28 +16,29 @@ use crate::session::SessionWriter;
 
 pub const HELP_TEXT: &str = "\
 Available commands:
-  show interfaces status          Interface summary (name, status, speed)
-  show interfaces <asn>           Filter interfaces by participant ASN
-  show optics                     Transceiver DOM levels (all ports)
-  show optics <asn>               Filter optics by participant ASN
-  show optics inventory           Transceiver inventory (vendor/model/serial) [admin]
-  show mac address-table          MAC address table
-  show mac vlan <id>              Filter MAC table by VLAN ID
-  show arp                         ARP table (IPv4 neighbor-to-MAC mapping)
-  show ipv6 neighbors              IPv6 neighbor table (NDP)
-  show lldp neighbors              LLDP neighbor table
-  show participants                IXP participant list
-  show participants <asn>         Detail for a specific participant
-  show netbox                      NetBox cache status
-  ping <destination>               Ping from the looking glass host
-  traceroute <destination>         Traceroute from the looking glass host
-  login                            Authenticate via OIDC (opens browser)
-  whoami                           Show current identity and permissions
-  logout                           Drop authentication (return to public tier)
-  terminal length <n|0|auto>       Pager page length (0 = no paging; auto = window size)
-  help                             Show this help
-  quit / exit                      Disconnect
-
+  show interface status        Interface summary (name, status, speed)
+  show interface <asn>         Filter interfaces by participant ASN
+  show interface <port>        One port's link state and counters
+  show optics                  Transceiver DOM levels (all ports)
+  show optics <asn>            Filter optics by participant ASN
+  show optics <port>           One port's transceiver levels, per lane
+  show optics inventory        Transceiver inventory (vendor/model/serial) [admin]
+  show mac address-table       MAC address table
+  show mac vlan <id>           Filter MAC table by VLAN ID
+  show arp                     ARP table (IPv4 neighbor-to-MAC mapping)
+  show ipv6 neighbors          IPv6 neighbor table (NDP)
+  show lldp neighbors          LLDP neighbor table
+  show participants            IXP participant list
+  show participants <asn>      Detail for a specific participant
+  show netbox                  NetBox cache status
+  ping <destination>           Ping from the looking glass host
+  traceroute <destination>     Traceroute from the looking glass host
+  login                        Authenticate via OIDC (opens browser)
+  whoami                       Show current identity and permissions
+  logout                       Drop authentication (return to public tier)
+  terminal length <n|0|auto>   Pager page length (0 = no paging; auto = window size)
+  help                         Show this help
+  quit / exit                  Disconnect
 Device targeting:
   @<device> anywhere in command   Target a specific device (e.g. show int @switch01.sfo02)
                                   Without @device, commands run on all devices

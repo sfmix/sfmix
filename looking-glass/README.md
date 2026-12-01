@@ -83,14 +83,16 @@ Default ports: RPC `127.0.0.1:9090`, telnet `:23`, SSH `:2222`, HTTP `:8080`. Pr
 
 ## Commands
 
-All frontends accept the same command set. Commands support IOS-style abbreviations (e.g. `sh int st`, `sh ip bgp sum`).
+All frontends accept the same command set. Commands support IOS-style abbreviations (e.g. `sh int st`, `sh ip bgp sum`); a word that extends a keyword also matches it, so `show interfaces status` works too. An argument after `show interface` or `show optics` is an ASN filter when it parses as one (`64496`, `AS64496`) and a port name otherwise.
 
 | Command | Description |
 |---------|-------------|
 | `help` | Show available commands |
-| `show interfaces status` | Interface summary (name, link state, speed, VLAN) |
+| `show interface status` | Interface summary (name, link state, speed, VLAN) |
+| `show interface <asn>` | Interface summary filtered to one participant's ports |
 | `show interface <port>` | Detailed counters for a specific interface |
 | `show optics` | Transceiver DOM optical power levels (all ports) |
+| `show optics <asn>` | Optics filtered to one participant's ports |
 | `show optics <port>` | Detailed DOM for a specific port |
 | `show lldp neighbors` | LLDP neighbor table |
 | `show mac address-table` | MAC address table, with the participant on participant-facing ports |
