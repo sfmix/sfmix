@@ -138,8 +138,9 @@ type Batch = (Vec<u32>, Result<Vec<PeeringdbNetwork>>);
 /// Merge fetched batches into `current`, stamping new entries with `now`.
 ///
 /// Successful batches replace their entries; ASNs a successful batch asked for
-/// but PeeringDB did not return get a tombstone (if not already cached). ASNs
-/// in failed batches keep whatever was cached. Departed ASNs are pruned.
+/// but PeeringDB did not return become fresh tombstones, so they are not asked
+/// for again until the TTL expires. ASNs in failed batches keep whatever was
+/// cached. Departed ASNs are pruned.
 /// Errors only when there were batches and every one failed.
 fn merge_batches(
     current: &PeeringdbCache,
@@ -161,9 +162,9 @@ fn merge_batches(
             merged.networks.insert(net.asn, PeeringdbNetwork { fetched_at: now.to_string(), ..net });
         }
         fetched += returned.len();
-        // Tombstones for ASNs not returned by PeeringDB (private networks)
+        // Tombstones for ASNs PeeringDB has no record of (never had, or deleted)
         for asn in requested {
-            if !returned.contains(&asn) && !merged.networks.contains_key(&asn) {
+            if !returned.contains(&asn) {
                 merged.networks.insert(asn, PeeringdbNetwork { asn, fetched_at: now.to_string(), ..Default::default() });
             }
         }
@@ -343,7 +344,7 @@ mod tests {
 
     fn old_cache() -> PeeringdbCache {
         let mut cache = PeeringdbCache { last_refresh: Some(OLD.to_string()), ..Default::default() };
-        for (asn, name) in [(64496, "Old A"), (64497, "Old B"), (64498, "Old C"), (64511, "Departed")] {
+        for (asn, name) in [(64496, "Old A"), (64497, "Old B"), (64498, "Old C"), (64500, "Gone"), (64511, "Departed")] {
             cache.networks.insert(asn, net(asn, name, OLD));
         }
         cache
@@ -351,10 +352,11 @@ mod tests {
 
     #[test]
     fn merge_partial_failure_keeps_old_entries_for_failed_batch() {
-        let participants = [64496, 64497, 64498, 64499, 65536, 65537];
+        let participants = [64496, 64497, 64498, 64499, 64500, 65536, 65537];
         let batches: Vec<Batch> = vec![
-            // ok: 64496 updated, 64499 new, 65536 asked but not returned → tombstone
-            (vec![64496, 64499, 65536], Ok(vec![net(64496, "New A", ""), net(64499, "New D", "")])),
+            // ok: 64496 updated, 64499 new; 64500 (cached) and 65536 asked but
+            // not returned → fresh tombstones
+            (vec![64496, 64499, 64500, 65536], Ok(vec![net(64496, "New A", ""), net(64499, "New D", "")])),
             // failed: 64497 keeps its old entry, 65537 (uncached) stays absent
             (vec![64497, 65537], Err(anyhow::anyhow!("PeeringDB returned HTTP 429"))),
         ];
@@ -364,6 +366,7 @@ mod tests {
         assert_eq!(merged.networks[&64496].fetched_at, NOW);
         assert_eq!(merged.networks[&64499].name, "New D");
         assert_eq!((merged.networks[&65536].name.as_str(), merged.networks[&65536].fetched_at.as_str()), ("", NOW));
+        assert_eq!((merged.networks[&64500].name.as_str(), merged.networks[&64500].fetched_at.as_str()), ("", NOW));
         assert_eq!((merged.networks[&64497].name.as_str(), merged.networks[&64497].fetched_at.as_str()), ("Old B", OLD));
         assert!(!merged.networks.contains_key(&65537), "failed-batch ASN must not be tombstoned");
         assert_eq!(merged.networks[&64498].name, "Old C", "fresh entry not in any batch is untouched");
