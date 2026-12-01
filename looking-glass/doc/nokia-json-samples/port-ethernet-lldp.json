@@ -1,0 +1,91 @@
+{
+    "nokia-state:port": [
+        {
+            "port-id": "1/1/c1/1",
+            "ethernet": {
+                "lldp": {
+                    "dest-mac": [
+                        {
+                            "mac-type": "nearest-bridge",
+                            "remote-system": [
+                                {
+                                    "remote-time-mark": 816584711,
+                                    "remote-index": 8,
+                                    "age": "20068648",
+                                    "chassis-id": "02:00:00:00:02:01",
+                                    "chassis-id-subtype": "mac-address",
+                                    "remote-port-id": "Ethernet31/1",
+                                    "remote-port-id-subtype": "interface-name",
+                                    "port-description": "Core: cr1.example:1/1/c1",
+                                    "system-name": "switch09.example.net"
+                                }
+                            ],
+                            "statistics": {
+                                "transmit": {
+                                    "frames": 926088,
+                                    "length-error-frames": 0
+                                },
+                                "receive": {
+                                    "age-outs": 0,
+                                    "frames": 1174475,
+                                    "frame-discards": 0,
+                                    "frame-errors": 0,
+                                    "tlv-discards": 0,
+                                    "tlv-unknown": 0
+                                }
+                            },
+                            "tx-mgmt-address": [
+                                {
+                                    "mgmt-address-system-type": "system",
+                                    "mgmt-address": "192.0.2.1",
+                                    "mgmt-address-subtype": "ipv4"
+                                }
+                            ]
+                        },
+                        {
+                            "mac-type": "nearest-non-tpmr"
+                        },
+                        {
+                            "mac-type": "nearest-customer"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "port-id": "1/1/c2/1",
+            "ethernet": {
+                "lldp": {
+                    "dest-mac": [
+                        {
+                            "mac-type": "nearest-bridge",
+                            "remote-system": [
+                                {
+                                    "remote-index": 3,
+                                    "age": "100",
+                                    "chassis-id": "02:00:00:00:02:02",
+                                    "chassis-id-subtype": "mac-address",
+                                    "remote-port-id": "xe-0/0/1",
+                                    "remote-port-id-subtype": "interface-name",
+                                    "system-name": ""
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "port-id": "1/1/c3/1",
+            "ethernet": {
+                "lldp": {
+                    "dest-mac": [
+                        {
+                            "mac-type": "nearest-bridge"
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

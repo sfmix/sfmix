@@ -1,0 +1,36 @@
+{
+    "nokia-state:down-reason": "none",
+    "nokia-state:hardware-mac-address": "02:00:00:00:01:01",
+    "nokia-state:if-index": 1610899520,
+    "nokia-state:oper-state": "up",
+    "nokia-state:oper-state-last-changed": "2026-01-17T07:01:12.4+00:00",
+    "nokia-state:port-class": "none",
+    "nokia-state:port-state": "up",
+    "nokia-state:type": "100-gig-ethernet",
+    "nokia-state:statistics": {
+        "in-discards": "0",
+        "in-errors": "0",
+        "in-octets": "912345678901234",
+        "in-packets": "1234567890123",
+        "in-broadcast-packets": "4321",
+        "in-multicast-packets": "98765",
+        "in-unicast-packets": "1234567787037",
+        "out-discards": "0",
+        "out-errors": "2",
+        "out-octets": "812345678901234",
+        "out-packets": "1134567890123",
+        "out-broadcast-packets": "12",
+        "out-multicast-packets": "54321",
+        "out-unicast-packets": "1134567835790"
+    },
+    "nokia-state:ethernet": {
+        "oper-speed": 100000,
+        "oper-duplex": "full",
+        "oper-mtu": 9212,
+        "statistics": {
+            "in-octets": "912345678901234",
+            "out-octets": "812345678901234",
+            "fcs-errors": "0"
+        }
+    }
+}

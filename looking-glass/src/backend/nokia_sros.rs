@@ -822,27 +822,31 @@ mod tests {
         );
     }
 
+    /// A sample from doc/nokia-json-samples, so the docs show what the parsers
+    /// are tested against.
+    fn sample(text: &str) -> Value {
+        serde_json::from_str(text).expect("sample is valid JSON")
+    }
+
+    #[test]
+    fn documented_samples_parse() {
+        let val = sample(include_str!("../../doc/nokia-json-samples/router-interface.json"));
+        assert!(!parse_interfaces_status(&val).is_empty());
+    }
+
     #[test]
     fn interface_detail_from_single_port_state() {
-        // Shape of `info json /state port "1/1/c1/1"`: the entry's leaves at the
-        // top level, prefixed, with 64-bit counters as strings.
-        let val = json!({
-            "nokia-state:oper-state": "up",
-            "nokia-state:port-state": "up",
-            "nokia-state:type": "100-gig-ethernet",
-            "nokia-state:hardware-mac-address": "02:00:00:00:00:01",
-            "nokia-state:statistics": {"in-octets": "7", "in-errors": "0", "out-errors": "2",
-                "in-unicast-packets": "1234567890123"},
-            "nokia-state:ethernet": {"oper-speed": 100000, "statistics": {"in-octets": "999"}}
-        });
+        // `info json /state port "1/1/c1/1"`: the entry's leaves at the top
+        // level, prefixed, with 64-bit counters as strings.
+        let val = sample(include_str!("../../doc/nokia-json-samples/port-single.json"));
         let d = parse_interface_detail("1/1/c1/1", &val);
         assert_eq!(d.name, "1/1/c1/1");
         assert_eq!((d.link_status.as_str(), d.protocol_status.as_str()), ("up", "up"));
         assert_eq!(d.hardware_type, "100-gig-ethernet");
-        assert_eq!(d.mac_address, "02:00:00:00:00:01");
+        assert_eq!(d.mac_address, "02:00:00:00:01:01");
         assert_eq!(d.speed, "100Gbps");
-        assert_eq!(d.counters.in_octets, 7);
-        assert_eq!(d.counters.in_unicast_packets, 1_234_567_890_123);
+        assert_eq!(d.counters.in_octets, 912_345_678_901_234);
+        assert_eq!(d.counters.in_unicast_packets, 1_234_567_787_037);
         assert_eq!(d.counters.out_errors, 2);
     }
 
@@ -856,24 +860,13 @@ mod tests {
 
     #[test]
     fn lldp_from_port_ethernet_lldp_state() {
-        // Shape of `info json /state port * ethernet lldp`.
-        let val = json!({"nokia-state:port": [
-            {"port-id": "1/1/c2/1", "ethernet": {"lldp": {"dest-mac": [
-                {"mac-type": "nearest-bridge", "remote-system": [
-                    {"remote-index": 3, "age": "100", "chassis-id": "02:00:00:00:00:02",
-                     "remote-port-id": "Ethernet31/1", "system-name": "switch09.example.net"}]},
-                {"mac-type": "nearest-non-tpmr"}]}}},
-            {"port-id": "1/1/c1/1", "ethernet": {"lldp": {"dest-mac": [
-                {"mac-type": "nearest-bridge", "remote-system": [
-                    {"chassis-id": "02:00:00:00:00:03", "remote-port-id": "xe-0/0/1", "system-name": ""}]}]}}},
-            {"port-id": "1/1/c3/1", "ethernet": {"lldp": {"dest-mac": [{"mac-type": "nearest-bridge"}]}}}
-        ]});
+        let val = sample(include_str!("../../doc/nokia-json-samples/port-ethernet-lldp.json"));
         let n = parse_lldp_neighbors(&val);
         assert_eq!(n.len(), 2);
         assert_eq!((n[0].local_interface.as_str(), n[0].neighbor_device.as_str(), n[0].neighbor_port.as_str()),
-            ("1/1/c1/1", "02:00:00:00:00:03", "xe-0/0/1"));
+            ("1/1/c1/1", "switch09.example.net", "Ethernet31/1"));
         assert_eq!((n[1].local_interface.as_str(), n[1].neighbor_device.as_str(), n[1].neighbor_port.as_str()),
-            ("1/1/c2/1", "switch09.example.net", "Ethernet31/1"));
-        assert_eq!(n[1].ttl, "");
+            ("1/1/c2/1", "02:00:00:00:02:02", "xe-0/0/1"), "no system-name: fall back to chassis-id");
+        assert_eq!(n[0].ttl, "");
     }
 }
