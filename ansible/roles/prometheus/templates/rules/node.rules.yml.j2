@@ -91,6 +91,39 @@ groups:
             limit show up here too (see the birdwatcher GOMEMLIMIT episode).
           dashboard: >-
             https://grafana.sfmix.org/d/sfmix-host-view/host-view?var-host={{ $labels.host }}&from=now-3h&to=now
+
+      # ZFS pool health on the Proxmox hosts. A suspended pool freezes every
+      # guest on it: TCP still handshakes but TLS/SSH never answer, and the
+      # guests' own node_exporters just go quiet (2026-12-02: pve01.sfo02
+      # `tank` single SSD dropped off the P440ar -> teleport, metrics01 and
+      # k8s01-sfo02 hung ~15 min with nothing alerting).
+      - alert: ZfsPoolUnavailable
+        expr: node_zfs_zpool_state{state=~"suspended|faulted|unavail"} == 1
+        for: 1m
+        labels: {severity: critical, component: hosts}
+        annotations:
+          summary: "{{ $labels.host }}: ZFS pool {{ $labels.zpool }} is {{ $labels.state }}"
+          description: >-
+            I/O to {{ $labels.zpool }} has stopped, so every VM disk on it is
+            frozen. `zpool status -x` and `dmesg -T | tail -50` on the host
+            show which device failed. If the device has come back (by-id link
+            present, e.g. after an HBA reset), `zpool clear {{ $labels.zpool }}`
+            resumes I/O; then `zpool scrub` and check the guests.
+          dashboard: >-
+            https://grafana.sfmix.org/d/sfmix-host-view/host-view?var-host={{ $labels.host }}&from=now-3h&to=now
+
+      - alert: ZfsPoolDegraded
+        expr: node_zfs_zpool_state{state=~"degraded|offline|removed"} == 1
+        for: 5m
+        labels: {severity: warning, component: hosts}
+        annotations:
+          summary: "{{ $labels.host }}: ZFS pool {{ $labels.zpool }} is {{ $labels.state }}"
+          description: >-
+            {{ $labels.zpool }} lost redundancy but is still serving I/O. One
+            more device failure can take it down. `zpool status -x` names the
+            missing or faulted device; replace it with `zpool replace`.
+          dashboard: >-
+            https://grafana.sfmix.org/d/sfmix-host-view/host-view?var-host={{ $labels.host }}&from=now-3h&to=now
 {% endraw %}
 
       # Sustained I/O pressure (PSI). The Proxmox hosts sit at ~20% iowait on

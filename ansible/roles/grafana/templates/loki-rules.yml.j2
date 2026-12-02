@@ -209,19 +209,27 @@ groups:
             regexp cannot find a device in the line the label is empty, which
             still fires rather than swallowing the warning.
 
+      # zed's syslog lines carry no "zed"/"zfs" text of their own (that is
+      # only the syslog identifier), so match its `class=` events and the
+      # kernel's suspend warning directly. The old "(zed|zfs).*DEGRADED"
+      # pattern missed both the 2026-11-16 pve02.scl04 rpool vdev fault and
+      # the 2026-12-02 pve01.sfo02 tank suspension. Pool *state* is also
+      # alerted from node_exporter (ZfsPoolUnavailable/ZfsPoolDegraded); this
+      # rule adds the I/O and checksum errors a still-ONLINE pool absorbs.
       - alert: ZfsPoolUnhealthy
         expr: >
           sum by (host) (
-            count_over_time({job="journal"} |~ "(?i)(zed|zfs).*(DEGRADED|FAULTED|UNAVAIL|checksum error|io error)" !~ "COMMAND=|Invoked with" [30m])
+            count_over_time({job="journal"} |~ `class=(io_failure|probe_failure|io|data|checksum|deadman|vdev\.[a-z_]+) pool=|vdev_state=(DEGRADED|FAULTED|UNAVAIL|REMOVED)|Pool '.+' has encountered an uncorrectable I/O failure` !~ "COMMAND=|Invoked with" [30m])
           ) > 0
         labels: {severity: critical, component: storage}
         annotations:
           dashboard: >-
-            https://grafana.sfmix.org/d/sfmix-host-logs/host-logs?var-host={{ $labels.host }}&var-search=zed%7Czfs%7CDEGRADED%7CFAULTED&from=now-6h&to=now
-          summary: "ZFS event on {{ $labels.host }}"
+            https://grafana.sfmix.org/d/sfmix-host-logs/host-logs?var-host={{ $labels.host }}&var-search=class%3D%7Cvdev_state%7Cuncorrectable&from=now-6h&to=now
+          summary: "ZFS I/O or vdev errors on {{ $labels.host }}"
           description: >-
-            zed logged a degraded/faulted vdev or data errors on
-            {{ $labels.host }}. Run `zpool status -v` immediately; VM disks
+            zed logged I/O, checksum or data errors, or a vdev went
+            degraded/faulted/removed, on {{ $labels.host }}. Run
+            `zpool status -v` and `dmesg -T | tail -50` immediately; VM disks
             live on these pools.
 
       - alert: CertbotRenewFailed

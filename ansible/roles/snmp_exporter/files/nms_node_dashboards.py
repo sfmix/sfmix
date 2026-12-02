@@ -452,6 +452,35 @@ def host_view_dashboard():
         f'node_filesystem_avail_bytes{{{H}, {FS_SEL}}}', "{{mountpoint}}")],
         {"h": 8, "w": 12, "x": 12, "y": y}, unit="bytes", legend_right=True))
     y += 8
+    # Pool state as one code per pool, so a suspended pool reads as a red band
+    # (the ZfsPoolUnavailable / ZfsPoolDegraded alerts link here). Hosts
+    # without ZFS have no node_zfs_zpool_state series and show the noValue text.
+    zfs = ('max by (zpool) (node_zfs_zpool_state{%s, state=~"degraded|offline|removed"})'
+           ' + 2 * max by (zpool) (node_zfs_zpool_state{%s, state=~"suspended|faulted|unavail"})'
+           % (H, H))
+    p.append({
+        "type": "state-timeline", "title": "ZFS pool state",
+        "description": "From node_exporter's node_zfs_zpool_state. Red = I/O "
+                       "stopped (suspended / faulted / unavail): every VM disk "
+                       "on that pool is frozen. Amber = lost redundancy but "
+                       "still serving. `zpool status -x` on the host.",
+        "gridPos": {"h": 5, "w": 24, "x": 0, "y": y},
+        "datasource": DS_PROM,
+        "targets": [_t(zfs, "{{zpool}}")],
+        "fieldConfig": {"defaults": {
+            "color": {"mode": "thresholds"},
+            "noValue": "no ZFS pools on this host",
+            "mappings": [{"type": "value", "options": {
+                "0": {"color": GREEN, "text": "online"},
+                "1": {"color": AMBER, "text": "degraded"},
+                "2": {"color": RED, "text": "suspended / faulted"}}}],
+            "thresholds": {"mode": "absolute", "steps": [
+                {"color": "#c8ccd1", "value": None}]}},
+            "overrides": []},
+        "options": {"showValue": "auto", "mergeValues": True,
+                    "rowHeight": 0.8, "legend": {"showLegend": False}},
+    })
+    y += 5
 
     # ── Network
     p.append(_row("Network", y)); y += 1
