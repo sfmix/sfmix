@@ -29,7 +29,7 @@
   ansible.builtin.template:
     src: password_file.j2
     dest: /opt/mosquitto/data/password_file
-    mode: ug=rw,o=r
+    mode: u=rw,go=
     owner: "1883"
     group: "1883"
 - name: "UFW: accept MQTT from sensor sites"
