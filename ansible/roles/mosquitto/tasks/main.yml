@@ -1,38 +1,46 @@
 ---
+# uid/gid 1883 is the image's mosquitto user; its entrypoint chowns these to it.
 - name: Create /opt/mosquitto/config directory
   become: true
   ansible.builtin.file:
     path: /opt/mosquitto/config
     state: directory
-    recurse: true
     mode: ug=rwx,o=rx
-    owner: root
-    group: root
+    owner: "1883"
+    group: "1883"
 - name: Create /opt/mosquitto/data directory
   become: true
   ansible.builtin.file:
     path: /opt/mosquitto/data
     state: directory
-    recurse: true
     mode: ug=rwx,o=rx
-    owner: root
-    group: root
+    owner: "1883"
+    group: "1883"
 - name: Template /opt/mosquitto/config/mosquitto.conf
   become: true
   ansible.builtin.template:
     src: mosquitto.conf.j2
     dest: /opt/mosquitto/config/mosquitto.conf
     mode: ug=rw,o=r
-    owner: root
-    group: root
+    owner: "1883"
+    group: "1883"
 - name: Template /opt/mosquitto/data/password_file
   become: true
   ansible.builtin.template:
     src: password_file.j2
     dest: /opt/mosquitto/data/password_file
     mode: ug=rw,o=r
-    owner: root
-    group: root
+    owner: "1883"
+    group: "1883"
+- name: "UFW: accept MQTT from sensor sites"
+  become: true
+  community.general.ufw:
+    rule: allow
+    proto: tcp
+    src: "{{ item }}"
+    to_port: "1883"
+    comment: mqtt
+  loop: "{{ mosquitto_client_sources }}"
 - name: Run docker container eclipse-mosquitto
   become: true
   community.docker.docker_container:
@@ -40,9 +48,8 @@
     image: eclipse-mosquitto
     state: started
     restart_policy: always
-    ports:
-      - 1883:1883
-      - 9001:9001
+    # Host networking, so UFW applies: Docker's published ports bypass it.
+    network_mode: host
     volumes:
       - /opt/mosquitto/config:/mosquitto/config
       - /opt/mosquitto/data:/mosquitto/data

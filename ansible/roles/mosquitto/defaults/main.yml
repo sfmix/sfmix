@@ -1,3 +1,7 @@
 ---
 mosquitto_mqtt:
   users: {}
+
+# Off-host MQTT publishers allowed through UFW to 1883.
+mosquitto_client_sources:
+  - 198.35.53.246  # openwrt.sfo02 (air sensor)

@@ -1,6 +1,6 @@
 ---
 mqtt:
-  server: tcp://{{ mqtt.broker.hostname }}:{{ mqtt.broker.port }}
+  server: tcp://{{ mosquitto_mqtt.broker.hostname }}:{{ mosquitto_mqtt.broker.port }}
   user: mqtt
   password: {{ mosquitto_mqtt.users.mqtt.password }}
   topic_path: sfmix/air_sensor/+/sensor/+/+
