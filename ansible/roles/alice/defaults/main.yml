@@ -18,10 +18,23 @@ alice_rate_limit_exempt_subnets: >-
      + (sfmix_host_local_admin_source_subnets | default([], true)) }}
 
 # Paths crawlers are told to stay out of (served as /robots.txt by nginx).
+# Alice is for people; Anubis (below) enforces this for crawlers that ignore it.
 alice_robots_disallow:
-  - /search
-  - /api/
-  - /routeservers/
+  - /
+
+# Anubis (https://anubis.techaro.lol) sits between nginx and Alice. Declared bots
+# and non-browser clients get a 403; browsers solve a short proof-of-work once a
+# week. Sources in alice_rate_limit_exempt_subnets (the portal calls the API
+# server-side) skip it in nginx.
+alice_anubis_version: "1.29.0"
+alice_anubis_deb_sha256: 0898b9933b89283902f4d2cda19718b9288286a38c27df5ccaa06e0e49406019
+alice_anubis_bind: 127.0.0.1:8923
+alice_anubis_metrics_bind: 127.0.0.1:8924
+# Leading zero hex digits. Running JavaScript at all is the barrier, so keep it cheap.
+alice_anubis_difficulty: 2
+# Known research crawlers let through as {name, addresses}. Unlike the exempt
+# subnets they still count against the per-IP rate limit.
+alice_anubis_allowed_clients: []
 # Browser cache lifetime for theme and font assets (seconds). /static/ is
 # content-hashed and always cached for a year.
 alice_static_cache_max_age: 604800

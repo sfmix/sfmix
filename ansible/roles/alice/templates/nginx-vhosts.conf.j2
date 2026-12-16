@@ -8,6 +8,21 @@ server {
     return 301 https://$host$request_uri;
 }
 
+# Public clients reach Alice through Anubis. If Anubis is down nginx falls back to
+# Alice directly (fail open). max_fails=0 and "proxy_next_upstream error" keep a
+# merely slow Alice from marking Anubis down or having its request sent twice.
+upstream alice_direct {
+    server 127.0.0.1:7340;
+}
+upstream alice_anubis {
+    server {{ alice_anubis_bind }} max_fails=0;
+    server 127.0.0.1:7340 backup;
+}
+map $alice_limit_exempt $alice_upstream {
+    0 alice_anubis;
+    1 alice_direct;
+}
+
 # Alice LG (alice.sfmix.org)
 server {
     listen 443 ssl http2;
@@ -45,7 +60,8 @@ server {
 
     location / {
         limit_req zone=alice_ip burst={{ alice_rate_limit_burst }}{% if alice_rate_limit_nodelay %} nodelay{% else %} delay={{ alice_rate_limit_delay }}{% endif %};
-        proxy_pass http://127.0.0.1:7340;
+        proxy_pass http://$alice_upstream;
+        proxy_next_upstream error;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

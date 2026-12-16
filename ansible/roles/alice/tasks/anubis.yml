@@ -1,0 +1,42 @@
+---
+- name: Download Anubis package
+  ansible.builtin.get_url:
+    url: "https://github.com/TecharoHQ/anubis/releases/download/v{{ alice_anubis_version }}/anubis_{{ alice_anubis_version }}_amd64.deb"
+    dest: "/opt/alice/anubis_{{ alice_anubis_version }}_amd64.deb"
+    checksum: "sha256:{{ alice_anubis_deb_sha256 }}"
+    mode: "0644"
+
+- name: Install Anubis package
+  ansible.builtin.apt:
+    deb: "/opt/alice/anubis_{{ alice_anubis_version }}_amd64.deb"
+  # The .deb is not on disk yet in a first --check run.
+  ignore_errors: "{{ ansible_check_mode }}"
+  notify: Restart anubis
+
+- name: Ensure Anubis config directory
+  ansible.builtin.file:
+    path: /etc/anubis
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Template Anubis config
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {src: anubis.env.j2, dest: /etc/anubis/alice.env}
+    - {src: anubis-policy.yaml.j2, dest: /etc/anubis/alice.policy.yaml}
+  notify: Restart anubis
+
+- name: Enable and start Anubis
+  ansible.builtin.systemd_service:
+    name: anubis@alice
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"

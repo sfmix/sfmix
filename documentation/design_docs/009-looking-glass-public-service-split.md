@@ -272,4 +272,14 @@ touched and the down/up bracket is the same either way.
   "Transit: … (AS<N>)" EOS ports as core (they are `transit_peer` with the participant set),
   and lg-server no longer hard-codes Nokia "-peering" SAPs as public; the port map now
   matches NetBox "VPRN/<iface>" names against the bare interface name the router reports.
+- **Anubis in front of Alice (2026-12-16).** Meta's web indexer rendered every
+  neighbor page with "not exported" on, ignoring `robots.txt`; those queries overlapped Alice's
+  full-table refresh and birdwatcher on rs-linux was OOM-killed at its 1280 MiB cap on
+  2026-12-15 and 12-16 (BIRD unaffected). Alice is for people, so nginx now sends public clients
+  through Anubis: declared bots and non-browser clients get a 403, browsers solve a short
+  proof-of-work weekly. The stock Anubis policy allows `python-requests` and friends, hence our
+  own in `roles/alice/templates/anubis-policy.yaml.j2`. The portal and admin subnets
+  (`alice_rate_limit_exempt_subnets`) skip it, and nginx fails open to Alice if Anubis is down.
+  Two research crawlers (University of Kassel, BENOCS) are allowed through for now
+  (`alice_anubis_allowed_clients`); a bulk route export would serve them better.
 - **Manage `pf` via Ansible** on the three OpenBSD hosts (unmanaged today).

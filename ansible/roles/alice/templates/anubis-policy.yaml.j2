@@ -1,0 +1,44 @@
+{{ ansible_managed | comment }}
+# First matching rule wins. The stock policy lets any client that does not claim
+# to be a browser straight through, so this one is written from scratch.
+bots:
+  - import: (data)/common/keep-internet-working.yaml
+{% for client in alice_anubis_allowed_clients %}
+  - name: allowed-{{ client.name }}
+    action: ALLOW
+    remote_addresses: {{ client.addresses | to_json }}
+{% endfor %}
+  - import: (data)/meta/ai-block-aggressive.yaml
+  - import: (data)/bots/headless-browsers.yaml
+  # CUBOT is a phone brand.
+  - name: declared-bot
+    action: DENY
+    expression:
+      all:
+        - userAgent.matches("(?i:bot|crawl|spider|scrap|indexer|externalhit|externalagent)")
+        - '!userAgent.matches("(?i:cubot)")'
+  - name: not-a-browser
+    action: DENY
+    expression: '!userAgent.matches("^(Mozilla|Opera)/")'
+  - name: browser
+    path_regex: .*
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: {{ alice_anubis_difficulty }}
+
+honeypot:
+  enabled: false
+
+# The stock 200s hide the refusal from scripts and from the UI's own API calls.
+status_codes:
+  CHALLENGE: 403
+  DENY: 403
+
+metrics:
+  bind: "{{ alice_anubis_metrics_bind }}"
+  network: tcp
+
+store:
+  backend: memory
+  parameters: {}

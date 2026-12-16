@@ -34,5 +34,12 @@ alice_theme_repo_version: sfmix
 alice_rate_limit_burst: 40
 alice_rate_limit_nodelay: true
 
+# Interim, until there is a bulk export for researchers.
+alice_anubis_allowed_clients:
+  - name: uni-kassel
+    addresses: ["141.51.110.129/32"]
+  - name: benocs
+    addresses: ["91.102.13.130/32"]
+
 # lg-ng moved to lg-web.sfmix.org (design doc 009); nothing else is hosted here.
 alice_additional_vhosts: []

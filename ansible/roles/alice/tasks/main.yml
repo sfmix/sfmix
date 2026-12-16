@@ -122,6 +122,9 @@
           limit_req_zone $alice_limit_key zone=alice_ip:10m rate=5r/s;
         nginx_vhosts: []
 
+    - name: "Install Anubis in front of Alice"
+      ansible.builtin.include_tasks: anubis.yml
+
     - name: "Template nginx vhosts config"
       ansible.builtin.template:
         src: nginx-vhosts.conf.j2
