@@ -281,6 +281,9 @@ hidden_neighbors = 100.64.0.0/10
 [source.rs-linux.birdwatcher]
 api = http://mgmt.rs-linux.sfmix.org:29184/
 type = single_table
+# Without both, the routes store (global search) only gets master4, i.e. no IPv6.
+main_table4 = master4
+main_table6 = master6
 show_last_reboot = true
 servertime = 2006-01-02T15:04:05Z07:00
 servertime_short = 2006-01-02 15:04:05

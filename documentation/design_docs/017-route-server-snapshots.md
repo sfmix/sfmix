@@ -1,6 +1,7 @@
 # 017 — RIB snapshots in Alice: from looking glass to data portal
 
-Status: Proposed 2026-12-17. Nothing built yet.
+Status: Proposed 2026-12-17. Upstream proposal: https://github.com/alice-lg/alice-lg/issues/234.
+The `rs-linux` IPv6 gap was fixed 2026-12-20. The snapshots themselves are not built yet.
 
 ## Problem
 
@@ -43,8 +44,7 @@ RIPE RIS.
 | `rs-openbsd` | openbgpd-bgplgd | 214 | 170,723 | 5,351 |
 | `looking_glass` (collector) | openbgpd-bgplgd | 214 | 269,946 | — |
 
-These are the neighbor counters. Alice's routes store holds less for `rs-linux`; see "Model
-fidelity".
+These are the neighbor counters.
 
 Rough estimate: 100 bytes per path before compression, so a few MB per source per day for the MRT
 files and about the same again for Parquet. Keeping everything forever is on the order of 10 GB a
@@ -145,7 +145,7 @@ and 7,372 from the collector:
 
 | Gap | Where | Evidence | Fix |
 |---|---|---|---|
-| **No IPv6 from `rs-linux`** | SFMIX config | Store has 104,106 accepted routes; the neighbors add up to 104,099 IPv4 and 61,861 IPv6. Global prefix search misses them too. | Set `main_table4 = master4` and `main_table6 = master6` |
+| No IPv6 from `rs-linux` | SFMIX config | The store had only the 104,106 IPv4 routes, so global search missed IPv6 too. | **Fixed 2026-12-20** with `main_table4`/`main_table6`: 165,996 accepted routes |
 | Named communities lost | OpenBGPD decoder | `BLACKHOLE`, `NO_EXPORT` decode to an empty community. 62 sampled routes on each server carry `BLACKHOLE`. | Map the well-known names to their values |
 | MED never read | OpenBGPD decoder | Sent as `metric`. None was non-zero in the samples. | Decode `metric` |
 | AGGREGATOR, ATOMIC_AGGREGATE | model, all decoders | OpenBGPD sends them in `attributes`: 746 and 343 of the 4,153 `rs-openbsd` routes. birdwatcher passes through named `BGP.*` lines. | Add fields and decode |
@@ -269,9 +269,9 @@ sessions over time and RPKI and filtering statistics over time.
 ## SFMIX deployment
 
 - **Sources:** `rs-linux`, `rs-openbsd` and `looking_glass`. Never `quarantine_looking_glass`.
-- **Prerequisite:** set `main_table4`/`main_table6` for `rs-linux`. This adds about 64,500 IPv6
-  routes to every store refresh. birdwatcher on rs-linux has run out of memory before, so check
-  its headroom first and watch it afterwards.
+- **birdwatcher memory:** with IPv6 included, birdwatcher on rs-linux peaks at about 1.9 GiB of
+  its 2,560 MiB cap. BIRD is protected from memory pressure (see `bird_oom.yml` in
+  `sfmix_route_server_linux`).
 - **Host:** `alice.sfmix.org/data/` for now. It moves with Alice to lg-web when the doc 009
   follow-up happens.
 - **Ansible (`alice` role only):**
@@ -320,14 +320,14 @@ this repo, so the repo itself still has a single license.
 
 ## Rollout
 
-1. **Fix the inputs:** the `rs-linux` IPv6 tables, then the decoder fixes on the fork, each sent
-   upstream as its own small PR.
+1. **Fix the inputs:** the `rs-linux` IPv6 tables (done), then the decoder fixes on the fork, each
+   sent upstream as its own small PR.
 2. **Build on the fork:** `pkg/snapshots` with golden-file tests, including the hidden-neighbor
    test. Check the output with bgpkit-parser and `bgpdump`. Add the `/data` page and SFMIX theme.
 3. **Deploy at SFMIX:** `alice` role changes, `--check --diff`, push. Compare per-family path
    counts with the neighbor counters, check that no hidden or quarantine peer appears, then send
    the research group the manifest URL.
-4. **Upstream:** open the design issue before building, then send the work as small PRs. Also
+4. **Upstream:** the design issue is open (#234). Send the work as small PRs. Also
    finish PR #143 (hidden neighbors), which is waiting on us for requested changes.
 5. **Federation:** propose the manifest to bgpkit-broker and BGPStream.
 
