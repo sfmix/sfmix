@@ -1,0 +1,66 @@
+---
+# Applied live: no task here reloads or restarts bird.
+- name: Ensure systemd drop-in directories for BIRD memory protection
+  become: true
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - bird.service
+    - system.slice
+
+- name: Reserve memory for BIRD and make it the last OOM victim
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/bird.service.d/10-memory-protection.conf
+    content: |
+      # Managed by Ansible (sfmix_route_server_linux)
+      [Service]
+      OOMScoreAdjust={{ sfmix_route_server_linux_bird_oom_score_adj }}
+      MemoryMin={{ sfmix_route_server_linux_bird_memory_min }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: bird_memory_dropin
+
+- name: Pass BIRD's memory reservation through system.slice
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/system.slice.d/10-bird-memory-protection.conf
+    content: |
+      # Managed by Ansible (sfmix_route_server_linux)
+      # A unit's MemoryMin only counts up to what its parent slice reserves.
+      [Slice]
+      MemoryMin={{ sfmix_route_server_linux_bird_memory_min }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: system_slice_memory_dropin
+
+- name: Load the BIRD memory protection
+  become: true
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: bird_memory_dropin is changed or system_slice_memory_dropin is changed
+
+# A daemon-reload does not push either setting to a service that is already
+# running, so apply both to the live BIRD.
+- name: Apply the memory protection to the running BIRD
+  become: true
+  ansible.builtin.shell: |
+    set -eu
+    pid=$(systemctl show bird.service --property MainPID --value)
+    [ "$pid" -gt 0 ] || exit 0
+    apply() {
+      [ "$(cat "$2")" = "$1" ] && return 0
+      echo "$1" > "$2"
+      echo "changed $2"
+    }
+    apply '{{ sfmix_route_server_linux_bird_oom_score_adj }}' "/proc/$pid/oom_score_adj"
+    apply "$(systemctl show bird.service --property MemoryMin --value)" \
+      "/sys/fs/cgroup$(systemctl show bird.service --property ControlGroup --value)/memory.min"
+  register: bird_memory_live
+  changed_when: "'changed' in bird_memory_live.stdout"

@@ -2,21 +2,19 @@
 sfmix_route_server_linux_birdwatcher_directory: "/opt/birdwatcher"
 sfmix_route_server_linux_birdwatcher_repo: "https://github.com/alice-lg/birdwatcher"
 sfmix_route_server_linux_birdwatcher_version: "master"
-# birdwatcher serves a ~1.1M-route RIB; the parsed master table is cached live as
-# nested Go maps (~512MiB working set) that dwarf the 3MB JSON response. With the
-# old 768m cap, Go's default GC pacing (GOGC=100) tried to grow the heap to ~2x the
-# live set (~1GiB) before collecting and hit the cgroup limit first -> memcg OOM-kill
-# (exit 137) every ~8 min. Fix is NOT a bigger host: cap stays a HARD ceiling that
-# contains birdwatcher so it can never trigger a global OOM and threaten bird. We
-# just lift it enough for the GC to breathe and set GOMEMLIMIT below it so the Go
-# runtime self-throttles (trades CPU for memory) instead of being killed. GOMEMLIMIT
-# keeps *steady* usage modest (~565-690MiB sawtooth observed), but alice-lg poll
-# bursts parse the full master table as a live allocation that briefly blows past
-# the soft limit to ~1GiB (live, un-GC-able mid-request); a 1024m cap left zero
-# headroom at that peak, so the hard cap is 1280m to absorb the spike with margin.
-# Worst case host use: bird (~407MiB) + birdwatcher (1280m) + OS << 3.8GiB.
-sfmix_route_server_linux_birdwatcher_memory_limit: "1280m"
-sfmix_route_server_linux_birdwatcher_gomemlimit: "896MiB"
+# BIRD must never be an OOM victim. -900 leaves it killable only if BIRD itself is
+# using nearly all memory. memory_min keeps it out of swap (usage ~640MiB, peak ~725MiB).
+sfmix_route_server_linux_bird_oom_score_adj: -900
+sfmix_route_server_linux_bird_memory_min: "1G"
+# birdwatcher caches parsed tables as Go maps far larger than their JSON, and
+# alice-lg polls parse a whole table as live, un-GC-able memory. The cap is a HARD
+# ceiling, so birdwatcher dies in its own cgroup and never puts the host under
+# pressure. GOMEMLIMIT sits below it so the Go GC works hard before the cap is hit.
+# No swap: at the cap it gets killed instead of thrashing the disk bird shares.
+# Sized for the 6GiB VM: bird (~0.7GiB) + everything else (~0.7GiB) + this cap
+# leaves ~2GiB free.
+sfmix_route_server_linux_birdwatcher_memory_limit: "2560m"
+sfmix_route_server_linux_birdwatcher_gomemlimit: "1792MiB"
 sfmix_route_server_linux_birdwatcher_cpus_limit: 2
 # Make birdwatcher the first OOM victim if the host ever hits global memory
 # pressure, so bird (mission-critical) is never the one killed.

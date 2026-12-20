@@ -9,6 +9,11 @@
 - name: "Install and configure BIRD"
   ansible.builtin.import_tasks: bird.yml
 
+- name: "Protect BIRD from memory pressure"
+  tags:
+    - bird_oom
+  ansible.builtin.import_tasks: bird_oom.yml
+
 - name: "Install and configure birdwatcher"
   tags:
     - birdwatcher
