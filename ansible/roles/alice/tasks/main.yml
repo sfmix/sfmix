@@ -20,8 +20,10 @@
 - name: Trigger alice rebuilt and old container destruction
   ansible.builtin.meta: flush_handlers
 
+# alice_theme: only the theme, which Alice reads on every request.
 - name: "Checkout Alice Theme Repository"
   become: true
+  tags: [alice_theme]
   ansible.builtin.git:
     repo: "{{ alice_theme_repo_url }}"
     version: "{{ alice_theme_repo_version }}"
