@@ -318,10 +318,8 @@ api = http://mgmt.rs-openbsd.sfmix.org/api/
 
 [source.looking_glass]
 name = Looking Glass Service
-# No such sessions today; keeps any later one out of the public snapshots.
+# Not in the snapshots: those are only for the route servers (design doc 017).
 hidden_neighbors = 100.64.0.0/10
-snapshot = true
-snapshot_bgp_id = {{ hostvars[groups['looking_glass'][0]].sfmix_looking_glass_router_id }}
 [source.looking_glass.openbgpd-bgplgd]
 api = http://mgmt.lg.sfmix.org/api/
 

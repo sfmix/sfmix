@@ -269,7 +269,8 @@ sessions over time and RPKI and filtering statistics over time.
 
 ## SFMIX deployment
 
-- **Sources:** `rs-linux`, `rs-openbsd` and `looking_glass`. Never `quarantine_looking_glass`.
+- **Sources:** only the route servers, `rs-linux` and `rs-openbsd`. Not the `looking_glass`
+  collector, and never `quarantine_looking_glass`.
 - **birdwatcher memory:** with IPv6 included, birdwatcher on rs-linux peaks at about 1.9 GiB of
   its 2,560 MiB cap. BIRD is protected from memory pressure (see `bird_oom.yml` in
   `sfmix_route_server_linux`).
@@ -346,7 +347,9 @@ this repo, so the repo itself still has a single license.
 | `rs-openbsd` | 165,991 | 5,525 | 9.4 MB | 29 s |
 | `looking_glass` | 270,773 | 0 | 10.1 MB | 18 s |
 
-- About 26 MB a day, so roughly 10 GB a year.
+- `looking_glass` was dropped later the same day, and its one snapshot was deleted: we only want to
+  publish route server data.
+- The two route servers are about 16 MB a day, so roughly 6 GB a year.
 - Checked with mrtparse and DuckDB: counts and checksums match the manifest, MRT and Parquet have
   the same routes, and no hidden or quarantine session is in any file.
 - MED is common after all: about 95% of the route server paths carry one, nearly all from one
@@ -362,4 +365,4 @@ this repo, so the repo itself still has a single license.
 ## Open questions
 
 - **Root `LICENSE`.** Add BSD-2-Clause for the whole repo, once the other contributors agree?
-- **Retention.** Keep everything forever (on the order of 10 GB a year), or thin out after a year?
+- **Retention.** Keep everything forever (about 6 GB a year), or thin out after a year?
