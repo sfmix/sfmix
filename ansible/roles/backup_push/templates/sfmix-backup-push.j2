@@ -25,6 +25,18 @@ cd /    # dump commands may drop privileges (runuser) and can't enter $WORK
 # ──
 {% endif %}
 
+{% if backup_push_incremental_paths %}
+# ── incremental paths: only the files no earlier push carried ──
+# To push everything again, delete $PUSHED. Dot files are still being written.
+PUSHED=/var/lib/sfmix-backup-push/pushed
+install -d -m 0700 "${PUSHED%/*}"
+touch "$PUSHED"
+find {{ backup_push_incremental_paths | map('regex_replace', '^/+', '') | map('quote') | join(' ') }} \
+  -type f ! -name '.*' -printf '%T@\t%s\t%p\n' | LC_ALL=C sort >"$WORK/present"
+LC_ALL=C comm -13 "$PUSHED" "$WORK/present" | cut -f3- >"$WORK/new"
+# ──
+
+{% endif %}
 BUNDLE=$WORK/$NAME-$STAMP.tar.zst
 # GNU tar exits 1 for "file changed as we read it" (live files); only >1 is fatal.
 rc=0
@@ -36,6 +48,9 @@ tar --zstd -cf "$BUNDLE" --warning=no-file-changed \
 {% for p in backup_push_paths %}
   -C / {{ p | regex_replace('^/+', '') | quote }} \
 {% endfor %}
+{% if backup_push_incremental_paths %}
+  -C / --verbatim-files-from --files-from="$WORK/new" \
+{% endif %}
   || rc=$?
 (( rc <= 1 )) || { echo "tar failed (rc=$rc)" >&2; exit "$rc"; }
 
@@ -43,4 +58,8 @@ rsync -t \
   -e "ssh -i {{ backup_push_key }} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile={{ backup_push_known_hosts }}" \
   "$BUNDLE" {{ (backup_push_user ~ '@' ~ backup_push_target ~ ':') | quote }}
 
+{% if backup_push_incremental_paths %}
+mv -f "$WORK/present" "$PUSHED"
+echo "incremental: $(wc -l <"$WORK/new") new of $(wc -l <"$PUSHED") files"
+{% endif %}
 echo "pushed ${BUNDLE##*/} ($(stat -c %s "$BUNDLE") bytes) to {{ backup_push_target }}"

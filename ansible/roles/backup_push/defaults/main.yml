@@ -6,6 +6,10 @@
 # Files/directories (absolute) bundled as-is, and tar --exclude patterns.
 backup_push_paths: []
 backup_push_excludes: []
+# Directories that only ever gain files (an archive). Each bundle carries just
+# the files no earlier push did, so the target never prunes this host's bundles
+# and a restore needs all of them. Set it in group_vars: the target reads it too.
+backup_push_incremental_paths: []
 # Bash run before bundling with $DUMP set to an empty, root-only directory;
 # whatever it writes there lands in the bundle under dump/ (database dumps).
 backup_push_dump_script: ""

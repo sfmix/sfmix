@@ -44,3 +44,11 @@ alice_anubis_allowed_clients:
 
 # lg-ng moved to lg-web.sfmix.org (design doc 009); nothing else is hosted here.
 alice_additional_vhosts: []
+
+# Fleet backups (design doc 013, deploy_backups.playbook.yml). Only the RIB
+# snapshots (design doc 017): they can't be regenerated, everything else on this
+# host can. Alice takes them at 00:00 UTC.
+backup_push_on_calendar: "*-*-* 02:00:00"   # UTC
+backup_push_max_age_hours: 30
+backup_push_incremental_paths:
+  - /var/lib/alice/snapshots

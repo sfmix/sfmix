@@ -1,6 +1,7 @@
 # 013 — Fleet backups (push to backup01.scl04)
 
-Status: live for NetBox, Teleport, LibreNMS and authentik (login.sfmix.org), 2026-11-10.
+Status: live for NetBox, Teleport, LibreNMS and authentik (login.sfmix.org), 2026-11-10;
+Alice's RIB snapshots, 2026-12-20.
 
 ## Problem
 
@@ -29,6 +30,13 @@ with fleet-wide credentials.
   uploads and moves them into root-only `archive/`, or into `quarantine/` if
   they fail (see Integrity). It prunes bundles past 30 days but always keeps
   the newest 10, and writes `sfmix_backup_*` textfile metrics.
+- **Incremental clients** (`backup_push_incremental_paths`): for archives that only
+  ever gain files. Each bundle holds only the files no earlier push carried,
+  by mtime, size and path. The client lists those in
+  `/var/lib/sfmix-backup-push/pushed`, updated only after a successful rsync, so
+  a failed push is caught up by the next one. A restore needs every bundle, so
+  the target puts a `keep-forever` marker in the client's directory and the seal
+  job never prunes it. The marker stays if the host leaves the inventory.
 - **Verify** (weekly, as root): re-checks every sealed bundle's zstd checksum.
 - **Alerts** (`rules/backup.rules.yml`):
   - `BackupStale`: one rule per client. Fires when the newest bundle is older
@@ -80,6 +88,9 @@ less often: set `backup_push_on_calendar` and `backup_push_max_age_hours`
 together (LibreNMS: daily, 30h), then also rerun
 `push_servers.playbook.yml --tags prometheus` so `BackupStale` picks it up.
 
+For an archive that only grows, use `backup_push_incremental_paths` instead of
+`backup_push_paths`.
+
 ## Clients
 
 | Client | Schedule | Bundle | Contents |
@@ -88,6 +99,7 @@ together (LibreNMS: daily, 30h), then also rerun
 | teleport | 6-hourly | — | SQLite snapshots + `tctl get all`, `/etc/teleport.yaml`, `/var/lib/teleport` |
 | librenms | daily 11:20 UTC | ~1G | `mariadb-dump`, RRDs (flushed from rrdcached first), `.env`, `config.php` |
 | login (authentik) | 6-hourly | ~69M | `pg_dump` in the compose `postgresql` container, `/opt/authentik/{.env,docker-compose.yml,media,certs,custom-templates}` |
+| alice | daily 02:00 UTC | ~16M, incremental | `/var/lib/alice/snapshots` (doc 017) |
 
 ## Restore (NetBox)
 
@@ -155,6 +167,20 @@ and migrations only run forward.
     cd /opt/authentik && docker compose up -d postgresql
     docker compose exec -T postgresql sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --clean --if-exists' <"$OLDPWD/dump/authentik.pgdump"
     docker compose up -d
+
+## Restore (Alice snapshots)
+
+Copy every bundle from `/srv/backup/alice/archive/` to the restore host and
+unpack them oldest first, so that the newest manifest and indexes win:
+
+    for b in alice-*.tar.zst; do tar --zstd -xf "$b"; done
+    rsync -a var/lib/alice/snapshots/ /var/lib/alice/snapshots/
+    chown -R 65534:65534 /var/lib/alice/snapshots
+    docker restart alice
+
+Every file's sha256 is in its source's `index.json`. If a bundle was lost or
+quarantined, delete `/var/lib/sfmix-backup-push/pushed` on Alice and start
+`sfmix-backup-push`: that pushes everything again.
 
 ## Limits
 

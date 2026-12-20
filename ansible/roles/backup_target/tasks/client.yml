@@ -27,6 +27,18 @@
   loop_control:
     label: "{{ item.path }}"
 
+# Incremental bundles are only complete together, so the seal job must not prune
+# any. A marker on disk keeps that true if the host ever leaves the inventory.
+- name: "Backup target: {{ _name }}: keep-forever marker"
+  ansible.builtin.file:
+    path: "{{ _dir }}/keep-forever"
+    state: "{{ 'touch' if hostvars[_client].backup_push_incremental_paths | default([]) else 'absent' }}"
+    owner: root
+    group: root
+    mode: u=rw,go=r
+    modification_time: preserve
+    access_time: preserve
+
 - name: "Backup target: {{ _name }}: authorized key (rrsync, add-only)"
   ansible.builtin.copy:
     dest: "{{ _dir }}/.ssh/authorized_keys"
