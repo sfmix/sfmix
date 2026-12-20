@@ -39,6 +39,23 @@ interval = 5
 # Try to release memory via a forced GC/SCVG run on every housekeeping run
 force_release_memory = true
 
+# Daily RIB snapshots for researchers (design doc 017). nginx serves the
+# directory at url_base. Sources opt in with "snapshot = true".
+[snapshots]
+enabled = true
+directory = {{ alice_snapshots_directory }}
+url_base = /data/
+schedule = 00:00
+formats = mrt, parquet
+# 0 = keep forever
+retention_days = 0
+license = CC-BY-4.0
+license_url = https://creativecommons.org/licenses/by/4.0/
+contact = {{ ixp_primary_tech_contact_email }}
+publisher_name = SFMIX
+publisher_url = https://sfmix.org/
+publisher_asn = 12276
+
 [theme]
 path = {{ alice_theme_directory }}
 Optional:
@@ -278,6 +295,8 @@ bgp.next_hop = Next Hop
 [source.rs-linux]
 name = BIRD/Linux Route Server
 hidden_neighbors = 100.64.0.0/10
+snapshot = true
+snapshot_bgp_id = {{ hostvars[groups['rs_linux'][0]].arouteserver_router_id }}
 [source.rs-linux.birdwatcher]
 api = http://mgmt.rs-linux.sfmix.org:29184/
 type = single_table
@@ -292,15 +311,22 @@ servertime_ext = 2006-01-02 15:04:05
 [source.rs-openbsd]
 name = OpenBGPD/OpenBSD Route Server
 hidden_neighbors = 100.64.0.0/10
+snapshot = true
+snapshot_bgp_id = {{ hostvars[groups['rs_openbsd'][0]].arouteserver_router_id }}
 [source.rs-openbsd.openbgpd-bgplgd]
 api = http://mgmt.rs-openbsd.sfmix.org/api/
 
 [source.looking_glass]
 name = Looking Glass Service
+# No such sessions today; keeps any later one out of the public snapshots.
+hidden_neighbors = 100.64.0.0/10
+snapshot = true
+snapshot_bgp_id = {{ hostvars[groups['looking_glass'][0]].sfmix_looking_glass_router_id }}
 [source.looking_glass.openbgpd-bgplgd]
 api = http://mgmt.lg.sfmix.org/api/
 
 [source.quarantine_looking_glass]
+# Never snapshot this one.
 name = Quarantine VLAN Looking Glass
 [source.quarantine_looking_glass.openbgpd-bgplgd]
 api = http://mgmt.quarantine-lg.sfmix.org/api/

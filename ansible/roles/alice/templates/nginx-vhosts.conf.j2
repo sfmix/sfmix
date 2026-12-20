@@ -23,6 +23,14 @@ map $alice_limit_exempt $alice_upstream {
     1 alice_direct;
 }
 
+# Snapshot downloads (/data/) per client address.
+limit_conn_zone $binary_remote_addr zone=alice_data:1m;
+# The manifest and indexes change with every snapshot, all other files never do.
+map $uri $alice_data_cache_control {
+    default "public, max-age=86400";
+    ~\.json$ "no-cache";
+}
+
 # Alice LG (alice.sfmix.org)
 server {
     listen 443 ssl http2;
@@ -56,6 +64,28 @@ server {
         proxy_set_header Host $host;
         proxy_hide_header Cache-Control;
         add_header Cache-Control "public, max-age={{ alice_static_cache_max_age }}";
+    }
+
+    # RIB snapshots (design doc 017), static files written by Alice. Bulk data is
+    # for machines, so this skips Anubis. The page listing them is /data.
+    location = /data/ {
+        return 302 /data;
+    }
+    location ^~ /data/ {
+        alias {{ alice_snapshots_directory }}/;
+        limit_conn alice_data {{ alice_snapshots_limit_conn }};
+        limit_conn_status 429;
+        types {
+            application/json json;
+            application/gzip gz;
+            application/vnd.apache.parquet parquet;
+        }
+        add_header Access-Control-Allow-Origin "*";
+        add_header Cache-Control $alice_data_cache_control;
+        # Files still being written
+        location ~ /\. {
+            return 404;
+        }
     }
 
     location / {

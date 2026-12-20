@@ -37,6 +37,16 @@
     group: root
     mode: ug=rw,o=r
 
+# 65534 is nobody, the user in the container.
+- name: "Ensure snapshots directory"
+  become: true
+  ansible.builtin.file:
+    path: "{{ alice_snapshots_directory }}"
+    state: directory
+    owner: "65534"
+    group: "65534"
+    mode: "0755"
+
 - name: "Run alice-lg docker container"
   become: true
   community.docker.docker_container:
@@ -47,6 +57,7 @@
     volumes:
       - "{{ alice_config_file }}:{{ alice_config_file }}"
       - "{{ alice_theme_directory }}:{{ alice_theme_directory }}"
+      - "{{ alice_snapshots_directory }}:{{ alice_snapshots_directory }}"
     user: nobody
     command: "alice-lg -config {{ alice_config_file }}"
 

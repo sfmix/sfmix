@@ -43,6 +43,13 @@ alice_theme_directory: /opt/alice/theme
 alice_theme_repo_url: https://github.com/alice-lg/alice-theme-example
 alice_theme_repo_version: master
 
+# Daily RIB snapshots (design doc 017), public at https://<alice_domain>/data/.
+# Alice writes them, nginx serves the directory.
+alice_snapshots_directory: /var/lib/alice/snapshots
+# Parallel requests per client address. DuckDB reads Parquet files with many
+# small range requests at once.
+alice_snapshots_limit_conn: 20
+
 # Additional vhosts on this host (list of dicts with domain, upstream_port)
 alice_additional_vhosts: []
 # Example:

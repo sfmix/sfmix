@@ -16,8 +16,10 @@ postgresql_users:
 
 # FIXME: Remove these overrides once this PR lands:
 ## https://github.com/alice-lg/alice-lg/pull/143 (per-source hidden_neighbors)
-# jof/sfmix-2026-11 = upstream main@0cb142c + hidden neighbors + ext-comm error
-# messages. Previous build (jof/sfmix, 2024) stays tagged on the host for rollback.
+# jof/sfmix-2026-11 = upstream main@0cb142c + hidden neighbors + RIB snapshots
+# (design doc 017) + decoder fixes. Rollback: the tag sfmix-deployed-2026-11-05 is
+# the build before snapshots, also kept as an image on the host. It ignores the
+# snapshot settings in alice.conf.
 alice_git_repo_version: "jof/sfmix-2026-11"
 alice_git_repo_url: "https://github.com/jof/alice-lg.git"
 

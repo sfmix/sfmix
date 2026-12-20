@@ -1,7 +1,8 @@
 # 017 — RIB snapshots in Alice: from looking glass to data portal
 
 Status: Proposed 2026-12-17. Upstream proposal: https://github.com/alice-lg/alice-lg/issues/234.
-The `rs-linux` IPv6 gap was fixed 2026-12-20. The snapshots themselves are not built yet.
+Live at SFMIX since 2026-12-20 (https://alice.sfmix.org/data), built from our fork. Not yet
+sent upstream as PRs. Alerting and backups are still to do.
 
 ## Problem
 
@@ -330,6 +331,29 @@ this repo, so the repo itself still has a single license.
 4. **Upstream:** the design issue is open (#234). Send the work as small PRs. Also
    finish PR #143 (hidden neighbors), which is waiting on us for requested changes.
 5. **Federation:** propose the manifest to bgpkit-broker and BGPStream.
+
+## Rollout record
+
+2026-12-20, first snapshots:
+
+| Source | Accepted | Filtered | Size | Time to write |
+|---|---|---|---|---|
+| `rs-linux` | 165,916 | 5,516 | 6.9 MB | 36 s |
+| `rs-openbsd` | 165,991 | 5,525 | 9.4 MB | 29 s |
+| `looking_glass` | 270,773 | 0 | 10.1 MB | 18 s |
+
+- About 26 MB a day, so roughly 10 GB a year.
+- Checked with mrtparse and DuckDB: counts and checksums match the manifest, MRT and Parquet have
+  the same routes, and no hidden or quarantine session is in any file.
+- MED is common after all: about 95% of the route server paths carry one, nearly all from one
+  large peer.
+- `rs-openbsd` has no `NO_EXPORT`, because our filters move it to an internal extended community
+  (`soo 65535:65281`). `rs-linux` and the collector keep it.
+- `rs-linux` sets no RPKI communities on most filtered routes, so their RPKI state is empty there.
+- Config keys added while building: `min_size_ratio` (default 0.5) and `publisher_*`. The manifest
+  also has `counts` per snapshot.
+- The doc 013 backup makes a full bundle on every push. That does not fit an archive that only
+  grows, so the snapshots need an incremental copy instead.
 
 ## Open questions
 
