@@ -21,6 +21,21 @@ alice_rate_limit_exempt_subnets: >-
 # Alice is for people; Anubis (below) enforces this for crawlers that ignore it.
 alice_robots_disallow:
   - /
+# Exact paths robots may fetch, in robots.txt and through Anubis: the front page,
+# the page listing the RIB snapshots, and the API calls needed to render them.
+# Only add what Alice answers from memory, without asking a route server.
+alice_robots_allow_pages:
+  - /
+  - /data
+  - /api/v1/config
+  - /api/v1/routeservers
+  - /api/v1/snapshots
+# Prefixes robots may fetch. nginx serves these without Anubis.
+alice_robots_allow_prefixes:
+  - /data/
+  - /static/
+  - /theme/
+  - /assets/
 
 # Anubis (https://anubis.techaro.lol) sits between nginx and Alice. Declared bots
 # and non-browser clients get a 403; browsers solve a short proof-of-work once a

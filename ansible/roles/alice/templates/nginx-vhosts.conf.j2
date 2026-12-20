@@ -23,6 +23,11 @@ map $alice_limit_exempt $alice_upstream {
     1 alice_direct;
 }
 
+# nginx has no escape for a literal "$".
+geo $dollar {
+    default "$";
+}
+
 # Snapshot downloads (/data/) per client address.
 limit_conn_zone $binary_remote_addr zone=alice_data:1m;
 # The manifest and indexes change with every snapshot, all other files never do.
@@ -43,10 +48,11 @@ server {
 
     # Alice is a live BGP tool, not content worth indexing. Crawlers (Googlebot
     # especially) were walking /search pagination endlessly, each hit fanning
-    # out into route-server lookups.
+    # out into route-server lookups. Only the cheap pages and the RIB
+    # snapshots are open to robots. "$" ends an exact path (RFC 9309).
     location = /robots.txt {
         default_type text/plain;
-        return 200 "User-agent: *\n{% for path in alice_robots_disallow %}Disallow: {{ path }}\n{% endfor %}";
+        return 200 "User-agent: *\n{% for path in alice_robots_allow_pages %}Allow: {{ path }}${dollar}\n{% endfor %}{% for path in alice_robots_allow_prefixes %}Allow: {{ path }}\n{% endfor %}{% for path in alice_robots_disallow %}Disallow: {{ path }}\n{% endfor %}";
     }
 
     # Static assets. Alice serves these with no cache headers, so every visit

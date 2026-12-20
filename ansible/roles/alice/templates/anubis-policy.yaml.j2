@@ -8,6 +8,14 @@ bots:
     action: ALLOW
     remote_addresses: {{ client.addresses | to_json }}
 {% endfor %}
+  # Cheap pages for robots, same list as in robots.txt. Browsers still get the
+  # challenge here, as people need the cookie for everything else.
+  - name: robots-cheap-pages
+    action: ALLOW
+    expression:
+      all:
+        - path in {{ alice_robots_allow_pages | to_json }}
+        - '!userAgent.matches("^(Mozilla|Opera)/") || userAgent.matches("(?i:bot|crawl|spider|scrap|indexer|externalhit|externalagent)")'
   - import: (data)/meta/ai-block-aggressive.yaml
   - import: (data)/bots/headless-browsers.yaml
   # CUBOT is a phone brand.

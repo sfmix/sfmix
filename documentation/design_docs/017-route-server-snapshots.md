@@ -280,6 +280,10 @@ sessions over time and RPKI and filtering statistics over time.
   - the `[snapshots]` section in `alice.conf.j2`;
   - an nginx `location /data/` that serves the directory directly, skipping Anubis (machines
     are the audience), with `limit_conn` per IP and no `limit_req`.
+  - robots.txt and Anubis let robots fetch the snapshots, the front page and the `/data` page,
+    with the few API calls needed to render them. Everything that asks a route server stays
+    closed. Browsers are still challenged on both pages, because people need the cookie for
+    the rest of Alice.
   - Nothing changes on the route servers.
 - **Monitoring:** alert when a source's `latest.time` is more than 26 h old, read from the
   manifest.
