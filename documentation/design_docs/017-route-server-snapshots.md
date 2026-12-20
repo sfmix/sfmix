@@ -2,7 +2,7 @@
 
 Status: Proposed 2026-12-17. Upstream proposal: https://github.com/alice-lg/alice-lg/issues/234.
 Live at SFMIX since 2026-12-20 (https://alice.sfmix.org/data), built from our fork. Not yet
-sent upstream as PRs. Alerting and backups are still to do.
+sent upstream as PRs.
 
 ## Problem
 
@@ -286,10 +286,13 @@ sessions over time and RPKI and filtering statistics over time.
     closed. Browsers are still challenged on both pages, because people need the cookie for
     the rest of Alice.
   - Nothing changes on the route servers.
-- **Monitoring:** alert when a source's `latest.time` is more than 26 h old, read from the
-  manifest.
-- **Backups:** the snapshot directory goes into the doc 013 backup set, because past snapshots
-  cannot be regenerated.
+- **Monitoring:** Prometheus probes each source's public `index.json` through blackbox_exporter
+  (`alice-snapshots` job). Alice rewrites that file only when it publishes a snapshot, so its
+  `Last-Modified` is the snapshot's age. `AliceSnapshotStale` fires at 26 h, and
+  `AliceSnapshotProbeFailing` when the file can't be fetched. The sources are listed in
+  `alice_snapshot_sources` (`group_vars/metrics.yml`).
+- **Backups:** the snapshot directory is pushed daily at 02:00 UTC as an incremental client of
+  the doc 013 backups, because past snapshots cannot be regenerated. They are kept forever.
 - **Cleanup:** once the research group fetches the bulk files, remove their Anubis allowlist
   entry from `group_vars/alice.yml`.
 
@@ -359,8 +362,8 @@ this repo, so the repo itself still has a single license.
 - `rs-linux` sets no RPKI communities on most filtered routes, so their RPKI state is empty there.
 - Config keys added while building: `min_size_ratio` (default 0.5) and `publisher_*`. The manifest
   also has `counts` per snapshot.
-- The doc 013 backup makes a full bundle on every push. That does not fit an archive that only
-  grows, so the snapshots need an incremental copy instead.
+- Alert and backups added the same day. Doc 013 bundles were always full copies, which does not
+  fit an archive that only grows, so incremental clients were added for this.
 
 ## Open questions
 

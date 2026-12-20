@@ -1,0 +1,37 @@
+{#
+  Alice's daily RIB snapshots (design doc 017), probed at their public URL by
+  the alice-snapshots job. The backup of the same files has its own alert
+  (BackupStale, backup.rules.yml).
+#}
+---
+groups:
+{% raw %}
+  - name: alice-snapshot-alerts
+    rules:
+      - alert: AliceSnapshotStale
+        expr: >
+          time() - probe_http_last_modified_timestamp_seconds{job="alice-snapshots"} > 26 * 3600
+        for: 10m
+        labels: {severity: warning, component: alice}
+        annotations:
+          dashboard: https://alice.sfmix.org/data
+          summary: "No new RIB snapshot of {{ $labels.source }} in {{ $value | humanizeDuration }}"
+          description: >-
+            Alice should publish one a day at 00:00 UTC, and a missed day can't be
+            recovered later. https://alice.sfmix.org/api/v1/status has the last
+            error per source, then `docker logs alice` on alice.sfmix.org. Alice
+            skips a snapshot when a refresh fails or returns less than half of the
+            previous one's routes or peers.
+
+      - alert: AliceSnapshotProbeFailing
+        expr: probe_success{job="alice-snapshots"} == 0
+        for: 30m
+        labels: {severity: warning, component: alice}
+        annotations:
+          dashboard: https://alice.sfmix.org/data
+          summary: "RIB snapshot index of {{ $labels.source }} can't be fetched"
+          description: >-
+            {{ $labels.instance }} does not answer with a 2xx and a Last-Modified
+            header, so downloads are likely broken and AliceSnapshotStale is blind.
+            Check nginx on alice.sfmix.org and /var/lib/alice/snapshots.
+{% endraw %}

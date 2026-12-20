@@ -265,6 +265,33 @@ scrape_configs:
           - target_label: __address__
             replacement: 127.0.0.1:{{ blackbox_exporter_listen_port | default(9115) }}
 {% endfor %}
+    # Age of Alice's newest RIB snapshot per route server (design doc 017). Alice
+    # rewrites a source's index.json only when it publishes a snapshot. Read by
+    # alice.rules.yml. The TLS metrics are dropped because blackbox-tls already
+    # covers this host and tls.rules.yml would alert twice.
+    - job_name: alice-snapshots
+      metrics_path: /probe
+      scrape_interval: 120s
+      scrape_timeout: 15s
+      params:
+          module: [http_last_modified]
+      static_configs:
+{% for source in alice_snapshot_sources %}
+          - targets:
+              - https://alice.sfmix.org/data/{{ source }}/index.json
+            labels: {source: {{ source }}}
+{% endfor %}
+      relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: 127.0.0.1:{{ blackbox_exporter_listen_port | default(9115) }}
+      metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: probe_ssl_.*
+            action: drop
     - job_name: bird_exporer
       scheme: http
       scrape_interval: 60s

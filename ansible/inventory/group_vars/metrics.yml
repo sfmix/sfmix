@@ -44,6 +44,12 @@ blackbox_tls_targets:
 blackbox_tls_ipv6_exclude:
   - snappy.sfmix.org:443
 
+# Alice sources with daily RIB snapshots (design doc 017): those with
+# `snapshot = true` in roles/alice/templates/alice.conf.j2.
+alice_snapshot_sources:
+  - rs-linux
+  - rs-openbsd
+
 # node_exporter scrape credential (plaintext); hosts carry only the bcrypt
 # hash (roles/sfmix_server defaults sfmix_node_exporter_basic_auth_hash).
 sfmix_node_exporter_basic_auth_password: !vault |
