@@ -166,6 +166,9 @@ class Switch:
                 out += [name, *(self.room_for_host(port, x) for x in kept), "!"]
         return "\n".join(out + ["end", ""])
 
+    def backbone(self, ports):
+        return {i: a for i, a in self.underlay().items() if i in ports}
+
     def underlay(self):
         """{interface: address} for backbone links in use."""
         return {i: x.split()[2] for i in self.used for x in self.interfaces[i] if x.startswith("ip address")}
@@ -216,6 +219,9 @@ def main():
             if peer in switches and n["port"].startswith("Ethernet"):
                 links.add(tuple(sorted([(s.name, n["port"]), (peer, n["neighborPort"])])))
     connected = {end[0] for link in links for end in link}
+    connected_ports = collections.defaultdict(set)
+    for switch, port in (end for link in links for end in link):
+        connected_ports[switch].add(port)
     skipped = sorted(set(switches) - connected)
     switches = {k: v for k, v in switches.items() if k in connected}
 
@@ -287,8 +293,8 @@ def main():
         "topology": {"nodes": nodes, "links": [{"endpoints": e} for e in topology_links]},
     }, indent=1))
     (BUILD / "lab.json").write_text(json.dumps({
-        "stand_in": args.stand_in, "hosts": hosts,
-        "switches": {s.name: {"loopback": s.loopback, "vlans": sorted(s.vlans - s.suspended), "flood": s.flood,
+        "stand_in": args.stand_in, "hosts": hosts, "links": sorted(links),
+        "switches": {s.name: {"loopback": s.loopback, "links": s.backbone(connected_ports[s.name]), "vlans": sorted(s.vlans - s.suspended), "flood": s.flood,
                               "old_bgp": next((k for k in s.sections if k.startswith("router bgp")), None)} for s in switches.values()},
     }, indent=1))
     vlans = collections.Counter(a["vlan"] for h in hosts for a in h["attachments"])

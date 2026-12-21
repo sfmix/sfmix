@@ -30,7 +30,7 @@ VLANs, VNIs, flood lists, LAGs, port types.
 ## Use
 
 ```bash
-make up                                                      # build, start, wait for OSPF (about 1.5 minutes)
+make up                                                      # build, start, wait until traffic is clean (about 2 minutes)
 make check                                                   # is every frame delivered exactly once?
 ./migrate.py show vlan 998                                   # the exact config for a migration step
 ./check.py --duration 60 --during "./migrate.py apply bgp"   # keep checking while something changes
@@ -38,8 +38,14 @@ make check                                                   # is every frame de
 make down
 ```
 
-The whole EVPN window: `./migrate.py apply bgp`, then `apply vlan all`, then `apply noflood`, then `apply bfd`. To roll back, `undo` the
-same steps in reverse order.
+The steps of doc 018, in order. Each has an `undo`; to roll back, undo them in reverse.
+
+| Before the window | In the window | Later |
+|---|---|---|
+| `addresses`, `ospfv3`, `links`, `bgp` | `vlan all`, `noflood`, `vtep`, `bfd` | `cleanup` |
+
+`links` drains and changes one link at a time, and takes about 12 minutes for all of them. `routerid` exists to show
+why we leave the router IDs alone.
 
 `check.py` sends broadcast, unknown unicast and known unicast from every host in every VLAN and counts each copy at
 every other host. It fails on a loop, a duplicate or a frame in the wrong VLAN, and reports loss with its longest gap.
