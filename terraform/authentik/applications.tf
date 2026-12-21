@@ -37,6 +37,15 @@ resource "authentik_application" "portal" {
   policy_engine_mode = "any"
 }
 
+resource "authentik_application" "netbox" {
+  name               = "NetBox"
+  slug               = "netbox"
+  protocol_provider  = authentik_provider_oauth2.netbox.id
+  open_in_new_tab    = false
+  meta_launch_url    = "https://netbox.sfmix.org"
+  policy_engine_mode = "any"
+}
+
 # Admin-only tools behind the embedded outpost (see var.proxied_apps).
 resource "authentik_application" "proxied" {
   for_each = var.proxied_apps

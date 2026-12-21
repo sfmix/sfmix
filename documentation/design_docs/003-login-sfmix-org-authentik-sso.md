@@ -106,10 +106,26 @@ like `as12276`).
 
 #### User Identity Canonicalization
 
-Both sources use `email_link` matching mode and set `username = email`. This
-ensures that a user who logs in via both GitHub and PeeringDB with the same
-email address is linked to a single Authentik user. Groups from both sources
-are merged onto that user.
+Both sources use `email_link` matching mode, so someone who signs in through
+both GitHub and PeeringDB with the same email address is one Authentik user,
+with the groups from both. Once a source is linked, it is matched by its own
+ID, and PeeringDB keeps ownership of the email of an account linked to both.
+
+#### Usernames
+
+A participant's username is their email. IX Administrators and IX Volunteers
+choose a short username instead, which every application receives as
+`preferred_username`:
+
+1. The source mapping keeps a username that was already chosen. If the person
+   has a role and none yet, it leaves the username out.
+2. The source flow sees the missing username and asks for one. It must be 2 to
+   31 characters (`a-z`, `0-9`, `-`, `_`, starting with a letter) and not taken
+   or reserved. The database enforces uniqueness as well.
+3. The choice is saved as the Authentik username. Only an administrator can
+   change it, and it stays if the person loses the role.
+
+The flows, prompt and rules are in `terraform/authentik/usernames.tf`.
 
 #### Session Duration
 
@@ -118,9 +134,11 @@ before requiring re-authentication.
 
 #### Group Sync on Every Login
 
-A `UserWriteStage` (`default-source-authentication-write`) has been added to
-the `default-source-authentication` flow with `user_creation_mode=never_create`.
-This ensures that on every returning login (not just first enrollment):
+Both sources use our own flows, `sfmix-source-authentication` and
+`sfmix-source-enrollment` (`terraform/authentik/usernames.tf`), instead of
+Authentik's `default-source-*` flows. Each one is: username prompt (only if
+needed), user write, login. Because the authentication flow writes too, on
+every returning login (not just first enrollment):
 
 1. The source's user property mapping is re-evaluated against the fresh
    OAuth token / OIDC claims.
@@ -129,12 +147,8 @@ This ensures that on every returning login (not just first enrollment):
    lose `IX Administrators` on next login.
 4. If a user loses PeeringDB admin access to AS12276, same applies.
 
-The `never_create` mode ensures this stage only updates existing users and
-cannot accidentally create new ones during the authentication flow.
-
-**Authentication flow stages:**
-1. `default-source-authentication-write` (UserWriteStage, order=5) — re-evaluate user attributes and groups
-2. `default-source-authentication-login` (UserLoginStage, order=10) — create session
+The `never_create` mode ensures the authentication flow only updates existing
+users and cannot accidentally create new ones.
 
 Combined with the 8-hour session duration, group membership is re-evaluated
 at least every 8 hours.
@@ -252,17 +266,18 @@ no custom Python code — only DB-stored property mappings for ASN logic.
 **User identity model:**
 
 One Authentik user per PeeringDB identity (not per ASN). Username is the
-user's email address. All administered ASNs become group memberships.
+user's email address (role holders choose one, see "Usernames" above). All administered ASNs become group memberships.
 
 **Authentik configuration details:**
 
 - Source `user_path_template`: `users` (creates internal users, not external)
-- `default-source-enrollment-write` stage: `user_type=internal`
+- `SFMIX Source Enrollment Write` stage: `user_type=internal`
 
 **Property mappings (two custom `OAuthSourcePropertyMapping` objects):**
 
 1. **PeeringDB User Mapping** — Username is email, attributes store full
-   PeeringDB profile including all administered networks.
+   PeeringDB profile including all administered networks. Simplified here; the
+   live version is in `terraform/authentik/property_mappings.tf`.
 
    ```python
    pdb_name = info.get("name", "")

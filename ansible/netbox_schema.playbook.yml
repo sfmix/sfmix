@@ -1,4 +1,5 @@
-# NetBox schema-as-code: custom fields, choice sets, tags, and custom links.
+# NetBox schema-as-code: custom fields, choice sets, tags, custom links, and the
+# permissions of the SSO role groups (`--tags roles` for just those).
 #
 # These objects are the structural contract between NetBox and everything that
 # reads it (discovery.py, arouteserver clients.yml, the portal, mapbuild,
@@ -261,6 +262,25 @@
             ports: {type: integer, title: "Ports"}
             capacity_gbps: {type: integer, title: "Capacity (Gbps)"}
 
+    # Read-only role for the "IX Volunteers" SSO group: every public object type
+    # in these apps, plus the listed extras. Left out on purpose: users/tokens,
+    # config revisions, webhooks and scripts, and the types that hold keys.
+    netbox_volunteer_view_apps: [circuits, dcim, ipam, netbox_services, tenancy, virtualization, vpn, wireless]
+    netbox_volunteer_view_types:
+      - core.objectchange
+      - extras.customfield
+      - extras.customfieldchoiceset
+      - extras.customlink
+      - extras.imageattachment
+      - extras.journalentry
+      - extras.savedfilter
+      - extras.tableconfig
+      - extras.tag
+    netbox_volunteer_hidden_types:
+      - vpn.ikepolicy          # preshared_key
+      - wireless.wirelesslan   # auth_psk
+      - wireless.wirelesslink  # auth_psk
+
     netbox_custom_links:
       - name: "Participant Documentation"
         object_types: ["tenancy.tenant"]
@@ -371,3 +391,44 @@
         or item.json.results[0].schema != item.item.schema
         or item.json.results[0].description != item.item.description
       changed_when: true
+
+    - name: List NetBox object types
+      ansible.builtin.uri:
+        url: "{{ netbox_schema_url }}/api/core/object-types/?public=true&limit=0"
+        headers:
+          Authorization: "Token {{ netbox_schema_token }}"
+      register: netbox_schema_object_types
+      check_mode: false
+      tags: roles
+
+    - name: Ensure the volunteer view permission
+      netbox.netbox.netbox_permission:
+        netbox_url: "{{ netbox_schema_url }}"
+        netbox_token: "{{ netbox_schema_token }}"
+        data:
+          name: volunteer_view
+          description: "Read-only access for the IX Volunteers SSO group"
+          enabled: true
+          actions: [view]
+          object_types: >-
+            {{ (netbox_schema_object_types.json.results
+                | selectattr('app_label', 'in', netbox_volunteer_view_apps)
+                | map(attribute='app_label')
+                | zip(netbox_schema_object_types.json.results
+                      | selectattr('app_label', 'in', netbox_volunteer_view_apps)
+                      | map(attribute='model'))
+                | map('join', '.') | list
+                + netbox_volunteer_view_types)
+               | difference(netbox_volunteer_hidden_types) | sort }}
+        state: present
+      tags: roles
+
+    - name: Ensure the volunteer group
+      netbox.netbox.netbox_user_group:
+        netbox_url: "{{ netbox_schema_url }}"
+        netbox_token: "{{ netbox_schema_token }}"
+        data:
+          name: IX Volunteers
+          permissions: [volunteer_view]
+        state: present
+      tags: roles

@@ -3,8 +3,10 @@ terraform {
 
   required_providers {
     authentik = {
-      source  = "goauthentik/authentik"
-      version = "~> 2026.5"
+      source = "goauthentik/authentik"
+      # Keep on the server's minor version (ansible authentik_authentik.tag): a
+      # newer provider rejects the older server's API responses.
+      version = "~> 2026.8.0"
     }
   }
 }

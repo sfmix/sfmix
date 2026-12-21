@@ -187,6 +187,44 @@ resource "authentik_provider_oauth2" "portal" {
   ]
 }
 
+resource "authentik_provider_oauth2" "netbox" {
+  name               = "NetBox"
+  client_id          = "netbox"
+  client_secret      = var.netbox_client_secret
+  client_type        = "confidential"
+  authorization_flow = data.authentik_flow.default_implicit_consent.id
+  invalidation_flow  = data.authentik_flow.default_invalidation.id
+  signing_key        = data.authentik_certificate_key_pair.self_signed.id
+
+  allowed_redirect_uris = [
+    {
+      matching_mode     = "strict"
+      url               = "https://netbox.sfmix.org/oauth/complete/oidc/"
+      redirect_uri_type = "authorization"
+    },
+  ]
+
+  # A new provider gets no grant types by default, and then refuses every
+  # request as "otherwise malformed".
+  grant_types = ["authorization_code"]
+
+  # NetBox only uses the tokens during sign-in and keeps its own session, so
+  # there is no refresh token (no offline_access scope).
+  access_code_validity       = "minutes=1"
+  access_token_validity      = "hours=1"
+  refresh_token_validity     = "days=30"
+  sub_mode                   = "hashed_user_id"
+  issuer_mode                = "per_provider"
+  include_claims_in_id_token = true
+
+  property_mappings = [
+    data.authentik_property_mapping_provider_scope.openid.id,
+    data.authentik_property_mapping_provider_scope.email.id,
+    data.authentik_property_mapping_provider_scope.profile.id,
+    authentik_property_mapping_provider_scope.groups.id,
+  ]
+}
+
 # -------------------------------------------------------------------
 # Proxy Providers (served by the embedded outpost, see outposts.tf)
 # -------------------------------------------------------------------

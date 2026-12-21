@@ -16,6 +16,48 @@ State that matters lives in two places: the `netbox` Postgres database and `/srv
 `generated_secret_pepper`, without which v2 API tokens cannot be verified). `requests.log` there is
 multi-GB and disposable.
 
+## Users and sign-in
+
+People sign in with "SFMIX SSO" (authentik, `login.sfmix.org`). NetBox access follows their authentik
+group, which comes from a team in the `sfmix` GitHub org:
+
+| GitHub team | authentik group | NetBox access |
+|---|---|---|
+| `ix-administrators` (or AS12276 admin on PeeringDB) | IX Administrators | superuser |
+| `ix-volunteers` | IX Volunteers | read-only (`volunteer_view` permission) |
+| anything else | - | refused |
+
+The role is set again at every sign-in, so a promotion or demotion applies at the next one. After a team
+change the person has to sign in to authentik again **with GitHub** (sign out of `login.sfmix.org` first),
+because that is when authentik reads the teams.
+
+Where it lives:
+
+- `terraform/authentik/`: team to group mapping (`property_mappings.tf`), and who may open the NetBox
+  application (`policies.tf`).
+- `ansible/roles/ixp_netbox/files/netbox_local_settings.py`: group to NetBox role. NetBox loads it as
+  `local_settings.py`. The OIDC settings are in `netbox_config` (`ansible/inventory/group_vars/netbox.yml`).
+- `ansible/netbox_schema.playbook.yml`: what volunteers can see (`--tags roles`). It leaves out users,
+  tokens, config revisions, scripts and types that hold keys. Re-run it after a NetBox upgrade to pick up
+  new object types.
+
+Operating notes:
+
+- **New people** need nothing in NetBox. The first sign-in creates their user, named after the username they
+  chose in authentik (design doc 003, "Usernames"). If NetBox already has an unlinked user by that name, the new
+  one gets a random suffix, so link the old user first (next point).
+- **Accounts are matched on authentik's subject ID, not on email.** Someone who has both a PeeringDB
+  and a GitHub identity in authentik has two subject IDs, and would get two NetBox users. To join them,
+  add a second `UserSocialAuth` row (`provider="oidc"`, `uid=<User.uid from authentik>`) for the
+  existing NetBox user.
+- **Removing someone** takes two steps. Leaving the GitHub team stops new sign-ins, but NetBox sessions and
+  API tokens keep working until the NetBox user is deactivated. A deactivated user is refused even if they
+  still hold a role.
+- **`admin`** is the break-glass account, for when authentik is down. It uses the local password form,
+  and its password is `ixp_netbox_superuser_password` in the vault. `lae.netbox` re-creates it on
+  every run.
+- **Service users** (`looking-glass`, `ansible_user`, ...) only use API tokens and have no password.
+
 ## Upgrading
 
 Upgrade from a restored copy first. A `pg_dump -Fc` restored into a `postgres:16` container plus

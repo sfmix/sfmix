@@ -40,26 +40,42 @@ try:
 except Exception:
     teams = []
 
-# Check for sfmix/ix-administrators team membership
-is_ix_admin = any(
-    t.get("slug") == "ix-administrators"
-    and t.get("organization", {}).get("login", "").lower() == "sfmix"
-    for t in teams
-)
+# Roles come from sfmix GitHub teams
+sfmix_teams = {
+    t.get("slug") for t in teams
+    if t.get("organization", {}).get("login", "").lower() == "sfmix"
+}
+is_ix_admin = "ix-administrators" in sfmix_teams
+
+# The account signing in: by its link to this source, else by email
+from authentik.core.models import User
+from authentik.sources.oauth.models import UserOAuthSourceConnection
+connection = UserOAuthSourceConnection.objects.filter(source__slug="github", identifier=str(info.get("id"))).first()
+existing = connection.user if connection else User.objects.filter(email=gh_email, is_active=True).first()
 
 # Preserve manually-assigned groups not managed by OAuth sources
-try:
-    from authentik.core.models import User
-    existing = User.objects.filter(email=gh_email, is_active=True).first()
-    groups = [g.name for g in existing.groups.all() if g.name in {"authentik Admins"}] if existing else []
-except Exception:
-    groups = []
+groups = [g.name for g in existing.groups.all() if g.name in {"authentik Admins"}] if existing else []
+
+# PeeringDB owns the email of an account linked to both
+if existing and UserOAuthSourceConnection.objects.filter(source__slug="peeringdb", user=existing).exists():
+    gh_email = existing.email
 
 if is_ix_admin and "${var.admin_group_name}" not in groups:
     groups.append("${var.admin_group_name}")
+if "ix-volunteers" in sfmix_teams:
+    groups.append("${var.volunteer_group_name}")
+
+# Keep a chosen username. Someone with a role who has none yet gets None, which
+# makes the source flows ask for one (usernames.tf). Everyone else is their email.
+if existing and "@" not in existing.username:
+    username = existing.username
+elif {"${var.admin_group_name}", "${var.volunteer_group_name}"} & set(groups):
+    username = None
+else:
+    username = gh_email
 
 return {
-    "username": gh_email,
+    "username": username,
     "email": gh_email,
     "name": gh_name,
     "groups": groups,
@@ -112,20 +128,31 @@ is_ix_admin = any(
     isinstance(n, dict) and n.get("asn") in sfmix_asns
     for n in networks
 )
-# Preserve manually-assigned groups not managed by OAuth sources
-try:
-    from authentik.core.models import User
-    existing = User.objects.filter(email=pdb_email, is_active=True).first()
-    preserved = [g.name for g in existing.groups.all() if g.name in {"authentik Admins"}] if existing else []
-    asn_groups = preserved + asn_groups
-except Exception:
-    pass
+# The account signing in: by its link to this source, else by email
+from authentik.core.models import User
+from authentik.sources.oauth.models import UserOAuthSourceConnection
+connection = UserOAuthSourceConnection.objects.filter(source__slug="peeringdb", identifier=str(pdb_sub)).first()
+existing = connection.user if connection else User.objects.filter(email=pdb_email, is_active=True).first()
+
+# Preserve manually-assigned groups not managed by OAuth sources. The volunteer
+# group is GitHub-managed; a PeeringDB sign-in must not drop it.
+preserved = [g.name for g in existing.groups.all() if g.name in {"authentik Admins", "${var.volunteer_group_name}"}] if existing else []
+asn_groups = preserved + asn_groups
 
 if is_ix_admin and "${var.admin_group_name}" not in asn_groups:
     asn_groups.append("${var.admin_group_name}")
 
+# Same rule as the GitHub mapping: keep a chosen username, ask role holders who
+# have none (None triggers the prompt), and use the email for participants.
+if existing and "@" not in existing.username:
+    username = existing.username
+elif {"${var.admin_group_name}", "${var.volunteer_group_name}"} & set(asn_groups):
+    username = None
+else:
+    username = pdb_email
+
 return {
-    "username": pdb_email,
+    "username": username,
     "name": pdb_name,
     "email": pdb_email,
     "groups": asn_groups,
@@ -151,11 +178,12 @@ resource "authentik_property_mapping_source_oauth" "peeringdb_group" {
 resource "authentik_property_mapping_provider_scope" "groups" {
   name        = "SFMIX: OpenID 'groups'"
   scope_name  = "groups"
-  description = "Include ASN groups and ${var.admin_group_name}"
+  description = "Include ASN groups, ${var.admin_group_name} and ${var.volunteer_group_name}"
   expression  = <<-EOT
 import re
 groups = [g.name for g in request.user.ak_groups.all()]
-# Filter to asNNNN pattern or admin group
-return {"groups": [g for g in groups if re.match(r'^as\d+$', g, re.I) or g == "${var.admin_group_name}"]}
+# Filter to asNNNN pattern or the role groups
+roles = {"${var.admin_group_name}", "${var.volunteer_group_name}"}
+return {"groups": [g for g in groups if re.match(r'^as\d+$', g, re.I) or g in roles]}
 EOT
 }

@@ -24,6 +24,29 @@ netbox_config:
       - [peering_lan, Peering LAN]
       - [peering, Peering]
       - [private_vlan, Private VLAN]
+  # SSO through authentik (login.sfmix.org); roles are mapped from its groups in
+  # roles/ixp_netbox/files/netbox_local_settings.py. The local
+  # password form stays for the break-glass `admin` account.
+  REMOTE_AUTH_BACKEND: social_core.backends.open_id_connect.OpenIdConnectAuth
+  SOCIAL_AUTH_OIDC_OIDC_ENDPOINT: https://login.sfmix.org/application/o/netbox
+  SOCIAL_AUTH_OIDC_KEY: netbox
+  SOCIAL_AUTH_OIDC_SECRET: "{{ netbox_oidc_client_secret }}"
+  SOCIAL_AUTH_OIDC_SCOPE: [groups]
+  SOCIAL_AUTH_OIDC_USE_PKCE: true
+  SOCIAL_AUTH_BACKEND_ATTRS:
+    oidc: [SFMIX SSO, login]
+  # NetBox's default pipeline plus the two netbox.local_settings steps
+  SOCIAL_AUTH_PIPELINE:
+    - social_core.pipeline.social_auth.social_details
+    - social_core.pipeline.social_auth.social_uid
+    - netbox.local_settings.require_role
+    - social_core.pipeline.social_auth.social_user
+    - social_core.pipeline.user.get_username
+    - social_core.pipeline.user.create_user
+    - social_core.pipeline.social_auth.associate_user
+    - netbox.local_settings.apply_role
+    - social_core.pipeline.social_auth.load_extra_data
+    - social_core.pipeline.user.user_details
   # NetBox 4.7 removed SENTRY_DSN; the DSN lives under SENTRY_CONFIG
   SENTRY_CONFIG:
     dsn: !vault |
@@ -35,6 +58,18 @@ netbox_config:
       36396630313465613836636265323638353733353730633063323762623336373838656161663466
       36653237333365633764376434326564653738663132623734396565393564333637643065376264
       326164313036653635303431333264666661
+# OIDC client secret for SSO; the authentik side is terraform/authentik
+netbox_oidc_client_secret: !vault |
+          $ANSIBLE_VAULT;1.1;AES256
+          34336432633433633163373764643436353833346332636231353332343532623233663965373232
+          6466646166663666636535356365363634623339363331320a636633376132323861363366326165
+          31316636616233346435646363633663653332653232316264643237356535663964303536623866
+          6564323835346333310a313163393632396461666232386561323239343131373666613532383639
+          63666338336232623761373230313534346538613561353632366530616365623766616365366365
+          32386266383134386162336336383737316462316163333130393865623266393333616362633566
+          38333238333462393166613834636435336133646236356639366536356338383562396338626233
+          62346430393130386333
+netbox_local_settings_file: "{{ playbook_dir }}/roles/ixp_netbox/files/netbox_local_settings.py"
 netbox_database_user: netbox
 netbox_metrics_enabled: true
 postgresql_users:

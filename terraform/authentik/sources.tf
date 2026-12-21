@@ -18,8 +18,8 @@ resource "authentik_source_oauth" "github" {
   group_matching_mode = "name_link"
   pkce                = "S256"
 
-  authentication_flow = data.authentik_flow.default_source_authentication.id
-  enrollment_flow     = data.authentik_flow.default_source_enrollment.id
+  authentication_flow = authentik_flow.source["authentication"].uuid
+  enrollment_flow     = authentik_flow.source["enrollment"].uuid
   user_path_template  = "users"
 
   # Set live in Authentik; declared here to match state (eliminates drift).
@@ -48,8 +48,8 @@ resource "authentik_source_oauth" "peeringdb" {
   # secrets. Must use client_secret_post (POST body) instead.
   authorization_code_auth_method = "post_body"
 
-  authentication_flow = data.authentik_flow.default_source_authentication.id
-  enrollment_flow     = data.authentik_flow.default_source_enrollment.id
+  authentication_flow = authentik_flow.source["authentication"].uuid
+  enrollment_flow     = authentik_flow.source["enrollment"].uuid
   user_path_template  = "users"
 
   oidc_well_known_url = "https://auth.peeringdb.com/.well-known/openid-configuration"

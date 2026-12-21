@@ -31,10 +31,22 @@ variable "looking_glass_api_client_secret" {
   sensitive   = true
 }
 
+variable "netbox_client_secret" {
+  description = "NetBox OIDC provider client secret"
+  type        = string
+  sensitive   = true
+}
+
 variable "admin_group_name" {
   description = "Name of the administrative group in Authentik (e.g. IX Administrators)"
   type        = string
   default     = "IX Administrators"
+}
+
+variable "volunteer_group_name" {
+  description = "Name of the read-only volunteer group in Authentik"
+  type        = string
+  default     = "IX Volunteers"
 }
 
 # Internal tools with no auth of their own, exposed through the embedded

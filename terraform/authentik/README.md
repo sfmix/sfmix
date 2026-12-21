@@ -5,14 +5,14 @@ Infrastructure-as-code for the SFMIX Authentik SSO instance at `login.sfmix.org`
 ## What's managed
 
 - **Sources**: GitHub and PeeringDB OAuth federation
-- **Groups**: Admin group (default: IX Administrators), authentik Admins, ASN-based groups
+- **Groups**: IX Administrators, IX Volunteers (GitHub team `sfmix/ix-volunteers`), authentik Admins, ASN-based groups
 - **Property mappings**: Custom user/group mappings for both sources, custom `groups` scope
-- **Providers**: Grafana, IXP Participant Portal, Looking Glass (OIDC); Alertmanager (proxy)
-- **Applications**: Grafana, Portal, Looking Glass, Alertmanager
+- **Providers**: Grafana, IXP Participant Portal, Looking Glass, NetBox (OIDC); Alertmanager (proxy)
+- **Applications**: Grafana, Portal, Looking Glass, NetBox, Alertmanager
 - **Outposts**: the embedded outpost, with its list of proxy providers
-- **Policies**: one shared admin-group policy, bound to Grafana and Alertmanager
+- **Policies**: one shared admin-group policy, bound to Grafana and the proxied tools; NetBox also admits IX Volunteers
 
-Default flows, stages, and built-in scope mappings are referenced as **data sources** (read-only) — they remain managed by authentik's internal blueprints.
+Stock flows and built-in scope mappings that we don't change are referenced as **data sources** (read-only) — they remain managed by authentik's internal blueprints.
 
 ## Prerequisites
 
@@ -29,12 +29,12 @@ everything fresh via `imports.tf`.
 ### 1. Set up credentials
 
 `setup-env.sh` SSHs to `login.sfmix.org`, creates a short-lived API token
-for your Authentik user, and fetches the four OAuth client secrets:
+for your Authentik user, and fetches the OAuth client secrets:
 
 ```bash
 cd terraform/authentik/
 source setup-env.sh            # uses $(whoami) as Authentik username
-source setup-env.sh jof        # or pass an explicit username
+source setup-env.sh jof        # or pass an explicit username (your email until you have chosen one)
 ```
 
 You must have SSH access to `login.sfmix.org` and IX Administrator privileges.
@@ -60,7 +60,8 @@ terraform apply
 ### Adding a new OIDC application
 
 1. Add a `variable` for the new client secret in `variables.tf`
-2. Add an `authentik_provider_oauth2` resource in `providers.tf`
+2. Add an `authentik_provider_oauth2` resource in `providers.tf`; set `grant_types`
+   (it defaults to empty, which refuses every sign-in)
 3. Add an `authentik_application` resource in `applications.tf`
 4. Add any custom scope mappings in `property_mappings.tf`
 5. Add any access policies in `policies.tf`
@@ -119,6 +120,8 @@ ASN groups (e.g. `as12276`, `as64500`) are created dynamically by PeeringDB sour
 | `groups.tf`            | User groups                                                    |
 | `property_mappings.tf` | Custom source and scope mappings                               |
 | `flows.tf`             | Custom authentication flow (source-only, no username/password) |
+| `usernames.tf`         | Source sign-in flows, and the username prompt for role holders |
+| `system.tf`            | Instance-wide settings, and stock objects we changed           |
 | `brands.tf`            | SFMIX brand styling for login.sfmix.org                        |
 | `sources.tf`           | GitHub + PeeringDB OAuth sources                               |
 | `providers.tf`         | OIDC providers (Grafana, Portal)                               |
