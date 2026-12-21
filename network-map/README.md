@@ -13,7 +13,7 @@ for the deploy runbook. This file is the day-to-day atlas + circuit guide.
 
 ```
 laptop (offline):  provider KMZ  --map_kmz_mine.py (Tier 1, NetBox-hinted)-->  atlas_precise/  (GITIGNORED)
-                                 --map_coarsen.py  (Tier 2, DP + round)     -->  portal/mapbuild/data/atlas/<ID>.geojson  (committed)
+                                 --map_coarsen.py  (Tier 2, smooth + grid)  -->  portal/mapbuild/data/atlas/<NetBox id>.geojson  (committed)
                                                                                         | git commit + ansible deploy_portal
 portal.sfmix.org:  mapbuild + Django-Q2 (qcluster)   daily schedule + on-demand
                      joins NetBox (devices, circuits, cabling, speeds) + committed geometry
@@ -34,27 +34,27 @@ renderer); all *data* comes from portal.sfmix.org.
 - **KMZ files are shared under NDA. They never enter this repo and their exact
   path points must never be revealed.** They live only on laptops; the full-res
   mined geometry (`network-map/atlas_precise/`) is **gitignored**.
-- `map_coarsen.py` is the privacy gate: it emits a **deliberately coarsened**
-  approximation (Douglas–Peucker `~0.0008°` ≈ 89 m, rounded to 4 decimals ≈ 11 m)
-  into the committed `portal/mapbuild/data/atlas/`. It reads as "roughly this
-  corridor", not an engineering route — exact splice/vault points are gone.
+- `map_coarsen.py` is the privacy gate: it smooths each route over 600 m, then
+  resamples it every 800 m onto a 0.002° grid (~200 m) in the committed
+  `portal/mapbuild/data/atlas/`. It reads as "roughly this corridor", not an
+  engineering route, and none of its points are copied from the KMZ. Never use a
+  line simplifier such as Douglas–Peucker here: it keeps a subset of the real points.
 - The public `map.json` carries an **opaque per-generation id** for each cable —
-  no circuit id, provider, or port name. **Note:** the committed atlas files
-  themselves *do* carry `circuit` metadata (provider name + circuit id + endpoints
-  + status) and the coarse corridor geometry — so the repo source discloses more
-  than the served map. The private `map-links.json` (opaque id → ports/circuit) is
+  no circuit id, provider, or port name. The committed atlas files hold only NetBox
+  ids, sites, status and the coarse shape: never a carrier name or circuit id.
+  `portal/mapbuild/tests.py` checks both rules. The private `map-links.json` (opaque id → ports/circuit) is
   written only to the portal's db volume and never served or committed.
 
 ## Cable atlas format
 
-One file per circuit: `portal/mapbuild/data/atlas/<CIRCUIT-ID>.geojson`, a GeoJSON
+One file per leased circuit: `portal/mapbuild/data/atlas/<NetBox id>.geojson`, a GeoJSON
 `FeatureCollection` with a foreign member `circuit` (build-time metadata) and one
 Feature per segment. See `atlas/_TEMPLATE.geojson`.
 
-- `circuit.match`: list of normalized tokens matched against **NetBox transport
-  circuit CIDs** (the builder joins atlas geometry to the circuit a switch port
-  traces to). Duplex/BiDi cores of one leased fibre share a stem, e.g.
-  `FID-2025-0740-1/-2` → match `[FID-2025-0740, …]`.
+- `circuit.netbox_ids`: NetBox ids of the circuits this shape belongs to (the builder
+  joins them to the circuit a switch port traces to). Duplex/BiDi cores of one leased
+  fibre share a file. The number in the circuit's NetBox URL is its id. A route whose
+  circuit is deleted and re-created in NetBox needs regenerating.
 - `medium` on each segment ∈ `underground | aerial | submarine | bridge | building`
   — drives line styling and whimsy placement (water crossings get wave treatment).
 - `status` ∈ `active | planned | retired | …` (mirrors the NetBox circuit lifecycle).
@@ -90,11 +90,11 @@ still used by the **traffic** endpoint for utilisation, not by the structure bui
 2. On a laptop, mine + coarsen the provider KMZ into the committed atlas:
    ```
    scripts/map_kmz_mine.py            # Tier 1: NetBox-hinted mine -> atlas_precise/ (gitignored)
-   scripts/map_coarsen.py             # Tier 2: DP + round -> portal/mapbuild/data/atlas/<ID>.geojson
+   scripts/map_coarsen.py             # Tier 2: smooth + grid -> portal/mapbuild/data/atlas/<NetBox id>.geojson
    ```
    For a single hand-traced KMZ, `scripts/map_trace_path.py <file.kmz> --list` then
-   `--placemark … --circuit-id … --a-site … --z-site …` still works; pipe the output
-   through the coarsener. For circuits with no KMZ (HE, DRT), the builder routes over
+   `--placemark … --netbox-ids … --a-site … --z-site …` still works; its output is
+   already coarsened. For circuits with no KMZ (HE, DRT), the builder routes over
    committed rail/highway rights-of-way, or hand-draw a corridor into a copy of
    `_TEMPLATE.geojson`.
 3. `git add` the atlas file + commit. Deploy with
@@ -185,7 +185,7 @@ network-map/
   dev/screenshot.mjs         headless-Chrome map screenshot (visual verification)
   dev/deploy_demo.sh         publish frontend → demo.sfmix.org (points at live portal)
 portal/mapbuild/data/
-  atlas/<ID>.geojson         committed coarsened circuit shapes (+ _TEMPLATE)
+  atlas/<NetBox id>.geojson  committed coarsened circuit shapes (+ _TEMPLATE)
   basemap-*.json             water rings + road corridors (build inputs, image-baked)
   rights-of-way.json         rail/pipeline corridors for KMZ-less routing
 ```

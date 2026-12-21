@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tier 2: coarsen an EXACT mined path (network-map/atlas_precise/, gitignored)
-into a committable, published-safe atlas file (network-map/atlas/).
+into a committable atlas file (portal/mapbuild/data/atlas/).
 
-This is the one-way privacy gate: Douglas-Peucker generalization + coordinate
-rounding (map_kmz.coarsen) turns the exact NDA path into a "roughly this
-corridor" shape. It is the ONLY sanctioned way to derive a committed geometry
-from a mined one. Input coordinates never appear in the output at full fidelity.
+This is the one-way privacy gate: map_kmz.coarsen() smooths the exact NDA path and
+resamples it onto a coarse grid, and map_kmz.public_fc() drops the carrier and
+circuit id. It is the ONLY sanctioned way to derive a committed geometry from a
+mined one. No input point appears in the output.
 
     # coarsen every mined path into the committed atlas:
     scripts/map_coarsen.py
@@ -26,23 +26,11 @@ PRECISE_DIR = os.path.join(ROOT, "network-map", "atlas_precise")
 ATLAS_DIR = os.path.join(ROOT, "portal", "mapbuild", "data", "atlas")
 
 
-def coarsen_fc(precise_fc):
-    """Return a new FeatureCollection with every feature's coordinates coarsened
-    and the geometry tag downgraded exact-kmz -> approx-kmz."""
-    c = precise_fc.get("circuit", {})
-    out = {
-        "type": "FeatureCollection",
-        "circuit": {**c, "geometry": "approx-kmz"},
-        "features": [],
-    }
-    for feat in precise_fc.get("features", []):
-        pts = [(x[0], x[1]) for x in feat["geometry"]["coordinates"]]
-        out["features"].append({
-            "type": "Feature",
-            "properties": feat.get("properties", {"seq": 0, "medium": "underground"}),
-            "geometry": {"type": "LineString", "coordinates": K.coarsen(pts)},
-        })
-    return out
+def coarsen_fc(precise):
+    c = precise["circuit"]
+    return K.public_fc(c["netbox_ids"], c["a_site"], c["z_site"], c["status"],
+                       [(f["properties"]["medium"], [(x[0], x[1]) for x in f["geometry"]["coordinates"]])
+                        for f in precise["features"]])
 
 
 def main():
@@ -60,16 +48,16 @@ def main():
     n = 0
     for f in files:
         fc = json.load(open(f))
-        cid = fc.get("circuit", {}).get("circuit_id") or os.path.basename(f)[:-8]
+        cid = fc["circuit"]["circuit_id"]
         if args.cid and cid not in args.cid:
             continue
         coarse = coarsen_fc(fc)
         before = sum(len(ft["geometry"]["coordinates"]) for ft in fc["features"])
         after = sum(len(ft["geometry"]["coordinates"]) for ft in coarse["features"])
-        # reuse the precise file's (already slash-sanitized) basename; the real
-        # circuit_id (which may contain '/') stays intact inside the FeatureCollection
-        out = os.path.join(args.atlas_dir, os.path.basename(f))
-        json.dump(coarse, open(out, "w"), indent=2)
+        out = os.path.join(args.atlas_dir, "%d.geojson" % coarse["circuit"]["netbox_ids"][0])
+        with open(out, "w") as fh:
+            json.dump(coarse, fh, indent=2)
+            fh.write("\n")
         print("COARSENED %-22s %d -> %d pts -> %s" % (cid, before, after, out))
         n += 1
     print("\n%d atlas file(s) written (committable)." % n)

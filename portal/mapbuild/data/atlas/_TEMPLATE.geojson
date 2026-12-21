@@ -1,13 +1,10 @@
 {
   "type": "FeatureCollection",
   "circuit": {
-    "circuit_id": "REPLACE-ME",
-    "provider": "REPLACE-ME",
+    "netbox_ids": [0],
     "a_site": "sfo02",
     "z_site": "fmt01",
-    "status": "active",
-    "geometry": "hand-drawn",
-    "match": ["REPLACE-ME"]
+    "status": "active"
   },
   "features": [
     {
@@ -16,8 +13,8 @@
       "geometry": {
         "type": "LineString",
         "coordinates": [
-          [-122.398125, 37.723214],
-          [-121.920111, 37.47181]
+          [-122.398, 37.724],
+          [-121.92, 37.472]
         ]
       }
     }

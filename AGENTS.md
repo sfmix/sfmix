@@ -119,7 +119,7 @@ test.
   `scripts/.env`, `sensors/secrets.yaml`, or unencrypted vault material.
   Secrets in inventory are `ansible-vault` encrypted.
 - `*.kmz` files and `network-map/atlas_precise/` hold NDA'd fiber paths and
-  must never be committed. Only the coarsened `network-map/atlas/*.geojson`
+  must never be committed. Only the coarsened `portal/mapbuild/data/atlas/*.geojson`
   is publishable.
 - Portal and LG dev fixtures must be **synthetic**. Don't copy real
   participant data into fixtures, tests, or docs examples.

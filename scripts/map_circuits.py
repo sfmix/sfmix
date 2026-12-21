@@ -9,7 +9,7 @@ its NetBox termination must be cabled to that interface. Signals fused:
   1. `show running-config` `!! CID:` (canonical circuit id) + `!! PP` (ODF landing) + BiDi/duplex.
   2. `show interfaces status` linkStatus (connected|notconnect|disabled) — delivery truth.
   3. NetBox dark-fibre circuits + terminations + the cable trace through patch panels.
-  4. network-map/atlas/*.geojson (geometry, keyed by cid).
+  4. portal/mapbuild/data/atlas/*.geojson (geometry, keyed by NetBox circuit id).
 
 Configs/status are read from --configs-dir (files `cfg.<device>` and `st.<device>.json`).
 Fetch e.g.:
@@ -99,18 +99,13 @@ def parse_link_state(configs_dir):
     return out
 
 
-def atlas_cids():
-    out = {}
+def atlas_ids():
+    """NetBox circuit ids that have a committed route."""
+    out = set()
     for path in glob.glob(os.path.join(ATLAS_DIR, "*.geojson")):
-        if os.path.basename(path).startswith("_"):
-            continue
-        try:
-            c = json.load(open(path)).get("circuit", {})
-        except Exception:
-            continue
-        for k in [c.get("circuit_id", "")] + list(c.get("match", [])):
-            if k:
-                out[norm(k)] = os.path.basename(path)
+        if not os.path.basename(path).startswith("_"):
+            with open(path) as fh:
+                out.update(json.load(fh)["circuit"]["netbox_ids"])
     return out
 
 
@@ -163,7 +158,7 @@ def gather(nb, sess, ep, configs, links):
         if circ:
             rec["trace"] = trace_terminus(sess, ep, i.id)
         records.append(rec)
-    return circuits, cid_by_norm, term_sites, term_by_cid_side, records, atlas_cids()
+    return circuits, cid_by_norm, term_sites, term_by_cid_side, records, atlas_ids()
 
 
 def cmd_audit(circuits, term_sites, records, atlas):
@@ -178,7 +173,7 @@ def cmd_audit(circuits, term_sites, records, atlas):
         ts = term_sites.get(c.cid, {})
         print("   %-22s %-11s %-11s atlas=%-3s %s" % (
             c.cid, "%s-%s" % (ts.get("A", "?"), ts.get("Z", "?")), str(c.status)[:11],
-            "yes" if norm(c.cid) in atlas else "NO", ", ".join(by_circuit.get(c.cid, [])) or "(no port)"))
+            "yes" if c.id in atlas else "NO", ", ".join(by_circuit.get(c.cid, [])) or "(no port)"))
     so = [c.cid for c in circuits if str(c.cid).upper().startswith("SO-")]
     if so:
         print("\nCID CONVENTION: rename when delivered -> " + ", ".join("%s->DF-%s" % (c, c[3:]) for c in so))

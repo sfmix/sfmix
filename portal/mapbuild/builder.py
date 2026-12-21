@@ -62,7 +62,7 @@ def site_of(name):
 
 
 def norm_token(tok):
-    """Normalize a circuit token for atlas matching (strip spaces, '#')."""
+    """Normalize a circuit token (strip spaces, '#')."""
     return re.sub(r"[\s#]", "", tok or "").upper()
 
 
@@ -115,8 +115,7 @@ def load_atlas():
         c = d.get("circuit", {})
         atlas.append({
             "file": fn, "a_site": c.get("a_site"), "z_site": c.get("z_site"),
-            "status": c.get("status", "active"), "provider": c.get("provider", ""),
-            "match": [norm_token(m) for m in c.get("match", [])],
+            "status": c.get("status", "active"), "netbox_ids": set(c.get("netbox_ids", [])),
             "segments": [{"medium": f["properties"].get("medium", "underground"),
                           "coordinates": f["geometry"]["coordinates"]} for f in d["features"]],
         })
@@ -301,7 +300,7 @@ def netbox_cables(topology, facts, cids, nb):
     topology trace (``cids``), so we group by leased stem here without re-tracing —
     each interface attributes to its OWN circuit (a passive-site chain like
     scl02->scl03 + sfo02->scl03 stays two segments). Geometry matches the atlas by
-    CID tokens; map_exclude circuits are dropped; status from the circuit lifecycle
+    NetBox circuit id; map_exclude circuits are dropped; status from the circuit lifecycle
     (active->up, planned->planned, else down). A circuit whose traced port
     dead-ends at a passive site's termination (delivered span, onward span not
     yet patched) is still drawn, single-ended, as a planned segment."""
@@ -356,6 +355,7 @@ def netbox_cables(topology, facts, cids, nb):
             "key": ("nb", gc), "a_site": a, "z_site": z, "members": mlist,
             "member_speed": dict(mem),
             "tokens": sorted({norm_token(t) for t in h.get("match", [])}),
+            "netbox_ids": h["netbox_ids"],
             "provider": h.get("provider") or "", "capacity_bps": cap, "status": status,
         })
     return cables
@@ -377,9 +377,8 @@ def bezier_arc(p0, p1, bulge=0.1, steps=18):
 
 
 def match_atlas(cable, atlas):
-    toks = set(cable["tokens"])
     for a in atlas:
-        if toks & set(a["match"]):
+        if a["netbox_ids"].intersection(cable["netbox_ids"]):
             return a
     pair = frozenset([cable["a_site"], cable["z_site"]])
     for a in atlas:

@@ -4,10 +4,10 @@
 This is the common library behind the three-tier atlas flow:
 
   Tier 1  map_kmz_mine.py   KMZ + NetBox hints -> EXACT per-circuit path
-                            (network-map/atlas_precise/<CID>.geojson, GITIGNORED)
-  Tier 2  map_coarsen.py    exact path -> COARSENED atlas (DP + rounding)
-                            (network-map/atlas/<CID>.geojson, committed, NDA-safe)
-  Tier 3  gen_map_structure builder reads the coarse atlas by CID
+                            (network-map/atlas_precise/, GITIGNORED)
+  Tier 2  map_coarsen.py    exact path -> COARSENED atlas
+                            (portal/mapbuild/data/atlas/<NetBox id>.geojson, committed)
+  Tier 3  portal/mapbuild   the map builder reads the coarse atlas by NetBox circuit id
 
 Nothing here reveals NDA data on its own; the coarsening in `coarsen()` is the
 one-way privacy gate and must be the only path from an exact point to a
@@ -18,12 +18,10 @@ import math
 import re
 import zipfile
 
-# Coarsening tolerances (Tier 2) — ~80 m Douglas-Peucker + ~11 m grid. Enough to
-# keep a route recognizably following its corridor while generalizing away exact
-# conduit positions. Only `coarsen()` may be used to derive committed geometry.
-DP_TOLERANCE_DEG = 0.0008
-ROUND_DECIMALS = 4
-
+# Coarsening (Tier 2). Only `coarsen()` may be used to derive committed geometry.
+SMOOTH_M = 600     # moving-average window: rounds off individual turns
+SPACING_M = 800    # distance between published points
+GRID_DEG = 0.002   # published points are corners of this grid (~175 x 220 m)
 
 # ---------------------------------------------------------------------------
 # KML / KMZ reading
@@ -159,60 +157,75 @@ def orient_a_to_z(pts, a_ll, z_ll):
     return pts
 
 
-def _perp_dist(p, a, b):
-    if a == b:
-        return math.hypot(p[0] - a[0], p[1] - a[1])
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
-    t = max(0.0, min(1.0, t))
-    px, py = a[0] + t * dx, a[1] + t * dy
-    return math.hypot(p[0] - px, p[1] - py)
+def _resample(xy, step):
+    """Points at an even spacing of about `step` along a polyline, ends included."""
+    along = [0.0]
+    for a, b in zip(xy, xy[1:]):
+        along.append(along[-1] + math.dist(a, b))
+    n = max(2, round(along[-1] / step))
+    out, j = [], 0
+    for k in range(n + 1):
+        want = along[-1] * k / n
+        while j < len(along) - 2 and along[j + 1] < want:
+            j += 1
+        span = along[j + 1] - along[j]
+        f = (want - along[j]) / span if span else 0.0
+        out.append(tuple(p + f * (q - p) for p, q in zip(xy[j], xy[j + 1])))
+    return out
 
 
-def douglas_peucker(pts, tol):
-    if len(pts) < 3:
-        return pts[:]
-    dmax, idx = 0.0, 0
-    for i in range(1, len(pts) - 1):
-        d = _perp_dist(pts[i], pts[0], pts[-1])
-        if d > dmax:
-            dmax, idx = d, i
-    if dmax > tol:
-        left = douglas_peucker(pts[:idx + 1], tol)
-        right = douglas_peucker(pts[idx:], tol)
-        return left[:-1] + right
-    return [pts[0], pts[-1]]
+def coarsen(pts):
+    """The privacy gate: smooth the route, then resample it onto a coarse grid.
 
-
-def coarsen(pts, tol=DP_TOLERANCE_DEG, decimals=ROUND_DECIMALS):
-    """The privacy gate: Douglas-Peucker generalize + coordinate rounding.
-    Consecutive duplicates after rounding are dropped."""
-    pts = douglas_peucker(pts, tol)
+    No output point is an input point. Line simplifiers such as Douglas-Peucker
+    must not be used here: they return a subset of the real points."""
+    fine = _resample([(lon * _M_PER_DEG_LON, lat * _M_PER_DEG_LAT) for lon, lat in pts], 50)
+    half = SMOOTH_M // 100
+    smooth = []
+    for k in range(len(fine)):
+        w = min(half, k, len(fine) - 1 - k)
+        near = fine[k - w:k + w + 1]
+        smooth.append((sum(p[0] for p in near) / len(near), sum(p[1] for p in near) / len(near)))
     out = []
-    for lon, lat in pts:
-        c = [round(lon, decimals), round(lat, decimals)]
+    for x, y in _resample(smooth, SPACING_M):
+        c = [round(round(x / _M_PER_DEG_LON / GRID_DEG) * GRID_DEG, 4),
+             round(round(y / _M_PER_DEG_LAT / GRID_DEG) * GRID_DEG, 4)]
         if not out or out[-1] != c:
             out.append(c)
     return out
 
 
 # ---------------------------------------------------------------------------
-# Atlas FeatureCollection (both precise and coarse use this shape)
+# Atlas files
 # ---------------------------------------------------------------------------
-def atlas_fc(circuit_id, provider, a_site, z_site, coords,
-             match=None, status="active", geometry="approx-kmz",
-             medium="underground"):
+def precise_fc(hint, coords):
+    """EXACT route plus what NetBox knows about it. Gitignored output only."""
     return {
         "type": "FeatureCollection",
         "circuit": {
-            "circuit_id": circuit_id, "provider": provider,
-            "a_site": a_site, "z_site": z_site, "status": status,
-            "geometry": geometry,
-            "match": match or ([circuit_id] if circuit_id else []),
+            "circuit_id": hint["geom_cid"], "provider": hint["provider"],
+            "netbox_ids": hint["netbox_ids"], "a_site": hint["a_site"],
+            "z_site": hint["z_site"], "status": hint["status"],
         },
         "features": [{
             "type": "Feature",
-            "properties": {"seq": 0, "medium": medium},
+            "properties": {"seq": 0, "medium": "underground"},
             "geometry": {"type": "LineString", "coordinates": coords},
         }],
+    }
+
+
+def public_fc(netbox_ids, a_site, z_site, status, features):
+    """The committed form: coarse shape, sites and NetBox ids. No carrier, no
+    circuit id, nothing copied through from the KMZ. `features` is
+    [(medium, exact points), ...]."""
+    return {
+        "type": "FeatureCollection",
+        "circuit": {"netbox_ids": sorted(netbox_ids), "a_site": a_site,
+                    "z_site": z_site, "status": status},
+        "features": [{
+            "type": "Feature",
+            "properties": {"seq": i, "medium": medium},
+            "geometry": {"type": "LineString", "coordinates": coarsen(pts)},
+        } for i, (medium, pts) in enumerate(features)],
     }

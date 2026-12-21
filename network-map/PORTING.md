@@ -79,7 +79,7 @@ collector code.
   provider-specific mining in `map_kmz_mine.py`, and circuit-id formats (`FID-*`,
   `FBDK-*`, `DF-*`, `SO-*`). Unavoidably specific to *which carriers* an IXP buys
   from, but the **atlas output format is generic** and the `map_kmz`/`map_coarsen`
-  primitives (KML parse, chain, Douglas-Peucker coarsen, round) are reusable. A new
+  primitives (KML parse, chain, smooth + grid coarsen) are reusable. A new
   IXP mines its own providers' KMZs into the same atlas format.
 
 ### D. Basemap & view  *(geography — regenerate per region)*

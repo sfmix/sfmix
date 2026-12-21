@@ -2,8 +2,8 @@
 
 Per transport/dark-fibre circuit, this pulls the endpoints, provider, status,
 and the geom-group key that clusters the duplex/BiDi cores riding one leased
-fibre so they share a single mined geometry (the committed atlas is keyed on the
-leased-circuit stem).
+fibre so they share a single mined geometry. The committed atlas is keyed on NetBox ids,
+not circuit ids, because the repo is public.
 
 This is the NetBox-query half that both the offline KMZ miner (to anchor mining
 on real endpoints) and this in-portal builder need. It lives here, in the
@@ -45,8 +45,8 @@ def _site_hint(term):
 def circuit_hints(nb, cids=None):
     """Per transport circuit, the geometry anchors NetBox knows.
 
-    Returns dicts: {cid, provider, provider_slug, status, a_site, z_site,
-    a_coords, z_coords, a_addr, z_addr, match, geom_group}. `geom_group` clusters
+    Returns dicts: {id, cid, provider, provider_slug, status, a_site, z_site,
+    a_coords, z_coords, a_addr, z_addr, match, netbox_ids, geom_group}. `geom_group` clusters
     the duplex/BiDi cores that ride ONE leased fibre (same provider + endpoints +
     shared CID stem) so they can share one mined geometry."""
     circuits = []
@@ -62,6 +62,7 @@ def circuit_hints(nb, cids=None):
         a = _site_hint(terms["A"]) if "A" in terms else (None, None, "")
         z = _site_hint(terms["Z"]) if "Z" in terms else (None, None, "")
         hints.append({
+            "id": c.id,
             "cid": c.cid,
             "provider": c.provider.name if c.provider else None,
             "provider_slug": c.provider.slug if c.provider else None,
@@ -91,9 +92,11 @@ def _assign_geom_groups(hints):
             h["provider_slug"], stem, h["a_site"] or "", h["z_site"] or "")
     groups = {}
     for h in hints:
-        groups.setdefault(h["geom_group"], []).append(h["cid"])
+        groups.setdefault(h["geom_group"], []).append(h)
     for h in hints:
         # match tokens = every core CID sharing this leased fibre + the stem
         stem = _cid_stem(h["cid"])
-        h["match"] = sorted(set(groups[h["geom_group"]]) | {stem})
-        h["geom_cid"] = stem  # atlas keyed on the leased circuit stem
+        cores = groups[h["geom_group"]]
+        h["match"] = sorted({c["cid"] for c in cores} | {stem})
+        h["netbox_ids"] = sorted(c["id"] for c in cores)  # the committed atlas is keyed on these
+        h["geom_cid"] = stem

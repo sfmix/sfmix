@@ -12,7 +12,7 @@ separated halves:
    that runs in production.
 
 The dividing line is deliberate: the sensitive/heavy geometry work (raw carrier
-route KMZs, Overpass fetches, Douglas–Peucker coarsening) is done offline and
+route KMZs, Overpass fetches, coarsening) is done offline and
 its *output* — small, reviewed GeoJSON — is committed. The portal only ever
 consumes committed geometry + NetBox; it needs nothing but a public network.
 
@@ -26,7 +26,7 @@ consumes committed geometry + NetBox; it needs nothing but a public network.
   │  (circuit hints)      ▼                                                        │
   │                 network-map/atlas_precise/*.geojson   (GITIGNORED, precise)    │
   │                       │                                                        │
-  │                       │  scripts/map_coarsen.py   Tier 2: DP-simplify + round  │
+  │                       │  scripts/map_coarsen.py   Tier 2: smooth + coarse grid  │
   │                       ▼                                                        │
   │  OSM/Overpass ─▶ portal/mapbuild/data/atlas/*.geojson  (COMMITTED, coarse)     │
   │   (rail/pipeline        portal/mapbuild/data/rights-of-way.json  (COMMITTED)   │
@@ -76,7 +76,7 @@ that keep NetBox honest so the builder can trust it (see §3).
 
 Why `atlas_precise/` is gitignored but `atlas/` is committed: the precise mine
 retains full carrier detail (sensitive, large); the coarsened atlas is a handful
-of rounded vertices safe to publish and small enough to review in a diff.
+of points on a coarse grid, none copied from the KMZ, safe to publish and small enough to review in a diff.
 
 ### 2. The portal builder (production)
 

@@ -10,15 +10,15 @@ SFMIX circuit is the *chain of segments* between two datacenters. This tool:
      segments that touch share a node) and stitches near-miss nodes (<=STITCH m)
      to bridge laterals that join a line mid-span;
   2. Dijkstra-routes between the graph nodes nearest the two datacenters;
-  3. coarsens the chained polyline (shared map_trace_path coarsening — NDA-safe)
-     and emits the same atlas format as map_trace_path.py.
+  3. coarsens the chained polyline and emits the committed atlas format
+     (map_kmz.public_fc).
 
 The KMZ is NDA; only the coarsened output is committable.
 
 Usage:
   scripts/map_boldyn_route.py "Customer Facing Boldyn Fiber Network 11.13.25.kmz" \
-      --a-site fmt01 --z-site sjc02 --circuit-id DF-231-4 --match DF-231-4-1,DF-231-4-2 \
-      > network-map/atlas/DF-231-4.geojson
+      --a-site fmt01 --z-site sjc02 --netbox-ids 123,124 \
+      > portal/mapbuild/data/atlas/123.geojson
 
   # list the datacenter Points in the KMZ (to pick --a-name/--z-name):
   scripts/map_boldyn_route.py "…Boldyn….kmz" --list
@@ -32,7 +32,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-import map_trace_path as mtp  # shared KMZ read + coarsen (same scripts/ dir)
+import map_kmz as K  # coarsening + committed format
+import map_trace_path as mtp  # shared KMZ read (same scripts/ dir)
 
 GRID_DEG = 0.0002      # ~22 m vertex-snap grid
 STITCH_M = 70.0        # bridge laterals/gaps within this many metres
@@ -220,9 +221,8 @@ def main():
     ap.add_argument("--z-site", default="")
     ap.add_argument("--a-name", help="datacenter Point name (substring) if not derivable from --a-site")
     ap.add_argument("--z-name", help="datacenter Point name (substring)")
-    ap.add_argument("--circuit-id", default="REPLACE-ME")
-    ap.add_argument("--provider", default="Boldyn")
-    ap.add_argument("--match", help="comma-separated match tokens (default: circuit-id)")
+    ap.add_argument("--netbox-ids", default="0",
+                    help="comma-separated NetBox circuit id(s) this route belongs to")
     ap.add_argument("--status", default="active", choices=["active", "retired"])
     ap.add_argument("--stitch", type=float, help="override stitch distance in metres "
                     "(raise for dense DC clusters whose ring fragments are far apart)")
@@ -273,27 +273,14 @@ def main():
     print("routed %.1f km over %d hops (straight %.1f km)"
           % (real_m / 1000, len(path), straight / 1000), file=sys.stderr)
 
-    features, seq = [], 0
+    features = []
     run_start = 0
     for i in range(1, len(edge_medium) + 1):
         if i == len(edge_medium) or edge_medium[i] != edge_medium[run_start]:
-            run = verts[run_start:i + 1]
-            coords = mtp.coarsen(run)
-            if len(coords) >= 2:
-                features.append({"type": "Feature",
-                                 "properties": {"seq": seq, "medium": edge_medium[run_start]},
-                                 "geometry": {"type": "LineString", "coordinates": coords}})
-                seq += 1
+            features.append((edge_medium[run_start], verts[run_start:i + 1]))
             run_start = i
-    match = ([m.strip() for m in args.match.split(",")] if args.match
-             else ([args.circuit_id] if args.circuit_id != "REPLACE-ME" else []))
-    fc = {
-        "type": "FeatureCollection",
-        "circuit": {"circuit_id": args.circuit_id, "provider": args.provider,
-                    "a_site": args.a_site, "z_site": args.z_site, "status": args.status,
-                    "geometry": "approx-bart", "match": match},
-        "features": features,
-    }
+    fc = K.public_fc([int(i) for i in args.netbox_ids.split(",")], args.a_site, args.z_site,
+                     args.status, features)
     print(json.dumps(fc, indent=2))
     return 0
 

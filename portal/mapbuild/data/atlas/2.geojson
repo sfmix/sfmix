@@ -1,0 +1,37 @@
+{
+  "type": "FeatureCollection",
+  "circuit": {
+    "netbox_ids": [
+      2
+    ],
+    "a_site": "scl02",
+    "z_site": "scl04",
+    "status": "deprovisioning"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "seq": 0,
+        "medium": "underground"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -121.97,
+            37.376
+          ],
+          [
+            -121.964,
+            37.378
+          ],
+          [
+            -121.956,
+            37.38
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,7 +1,38 @@
 """mapbuild unit tests (synthetic data, no network)."""
+import glob
+import json
+import os
+
 from django.test import SimpleTestCase
 
 from .peeringdb import RATE_LIMIT_RETRIES, PeeringDBClient
+
+
+class CommittedAtlasTests(SimpleTestCase):
+    """The atlas is public, but it is derived from NDA'd carrier routes."""
+
+    def setUp(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        self.atlas = {}
+        for path in glob.glob(os.path.join(here, "data", "atlas", "*.geojson")):
+            with open(path) as fh:
+                self.atlas[os.path.basename(path)] = json.load(fh)
+        self.assertTrue(self.atlas)
+
+    def test_no_carrier_or_circuit_id(self):
+        for name, fc in self.atlas.items():
+            self.assertEqual(set(fc), {"type", "circuit", "features"}, name)
+            self.assertEqual(set(fc["circuit"]), {"netbox_ids", "a_site", "z_site", "status"}, name)
+            for f in fc["features"]:
+                self.assertEqual(set(f["properties"]), {"seq", "medium"}, name)
+
+    def test_points_are_on_the_coarse_grid(self):
+        # map_kmz.coarsen() output; a point off the grid was copied from somewhere
+        for name, fc in self.atlas.items():
+            for f in fc["features"]:
+                for p in f["geometry"]["coordinates"]:
+                    for v in p:
+                        self.assertAlmostEqual(v / 0.002, round(v / 0.002), places=6, msg=name)
 
 
 class FakeResponse:

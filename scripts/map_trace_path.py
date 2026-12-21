@@ -3,10 +3,9 @@
 
 The provider KMZ files are shared under NDA and must never enter the repo, nor
 may their exact path points be revealed. This tool reads a local KMZ and emits a
-deliberately generalized approximation — Douglas–Peucker at a coarse tolerance
-plus coordinate rounding — so the committed shape reads as "roughly this
-corridor", not the engineering route. Run it only on a laptop where the KMZ
-lives; commit only the output under network-map/atlas/.
+deliberately generalized approximation (map_kmz.coarsen), so the committed shape
+reads as "roughly this corridor", not the engineering route. Run it only on a
+laptop where the KMZ lives; commit only the output, under portal/mapbuild/data/atlas/.
 
 Usage:
   # See the LineString placemarks in a KMZ (multi-route master files have many):
@@ -14,8 +13,8 @@ Usage:
 
   # Convert one route to an atlas file:
   scripts/map_trace_path.py "Some.kmz" --placemark "A to B" \
-      --circuit-id FID-2023-0409 --provider "BIG Fiber" \
-      --a-site sfo02 --z-site fmt01 > network-map/atlas/FID-2023-0409.geojson
+      --netbox-ids 123 --a-site sfo02 --z-site fmt01 \
+      > portal/mapbuild/data/atlas/123.geojson
 
 If --placemark is omitted and the KMZ has exactly one LineString, that one is
 used; otherwise the longest is used and a note is printed to stderr.
@@ -29,14 +28,9 @@ import re
 import sys
 import zipfile
 
-# Coarsening — the privacy-preserving core. ~80 m Douglas–Peucker + ~11 m grid.
-# Enough to keep a route recognizably following its corridor (short intra-metro
-# links keep their bends) while still generalizing away exact conduit positions.
-DP_TOLERANCE_DEG = 0.0008
-ROUND_DECIMALS = 4
+import map_kmz as K
 
-# Public site coordinates (lon, lat) — for orienting merged paths A->Z and
-# snapping the first/last vertex onto the datacenter. Same values as NetBox site lat/lon.
+# Public site coordinates (lon, lat) — for orienting merged paths A->Z. Same values as NetBox site lat/lon.
 SITE_COORDS = {
     "sfo01": (-122.390168, 37.788971), "sfo02": (-122.398125, 37.723214),
     "fmt01": (-121.920111, 37.471810), "sjc01": (-121.782426, 37.242351),
@@ -128,41 +122,6 @@ def linestrings(kml):
     return out
 
 
-def _perp_dist(p, a, b):
-    if a == b:
-        return math.hypot(p[0] - a[0], p[1] - a[1])
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
-    t = max(0.0, min(1.0, t))
-    px, py = a[0] + t * dx, a[1] + t * dy
-    return math.hypot(p[0] - px, p[1] - py)
-
-
-def douglas_peucker(pts, tol):
-    if len(pts) < 3:
-        return pts[:]
-    dmax, idx = 0.0, 0
-    for i in range(1, len(pts) - 1):
-        d = _perp_dist(pts[i], pts[0], pts[-1])
-        if d > dmax:
-            dmax, idx = d, i
-    if dmax > tol:
-        left = douglas_peucker(pts[:idx + 1], tol)
-        right = douglas_peucker(pts[idx:], tol)
-        return left[:-1] + right
-    return [pts[0], pts[-1]]
-
-
-def coarsen(pts):
-    pts = douglas_peucker(pts, DP_TOLERANCE_DEG)
-    out = []
-    for lon, lat in pts:
-        c = [round(lon, ROUND_DECIMALS), round(lat, ROUND_DECIMALS)]
-        if not out or out[-1] != c:
-            out.append(c)
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -171,11 +130,8 @@ def main():
     ap.add_argument("--placemark", help="name (substring, case-insensitive) of the route to use")
     ap.add_argument("--merge", action="store_true",
                     help="concatenate ALL LineStrings into one path (single-circuit KMZs)")
-    ap.add_argument("--match", help="comma-separated match tokens (default: circuit-id)")
-    ap.add_argument("--snap", action="store_true",
-                    help="snap path ends onto the a-site/z-site coordinates")
-    ap.add_argument("--circuit-id", default="REPLACE-ME")
-    ap.add_argument("--provider", default="REPLACE-ME")
+    ap.add_argument("--netbox-ids", default="0",
+                    help="comma-separated NetBox circuit id(s) this route belongs to")
     ap.add_argument("--a-site", default="")
     ap.add_argument("--z-site", default="")
     ap.add_argument("--status", default="active", choices=["active", "retired"])
@@ -214,35 +170,14 @@ def main():
 
     # orient A->Z using site coords (nearest end to the a-site becomes the start)
     a_ll = SITE_COORDS.get(args.a_site)
-    z_ll = SITE_COORDS.get(args.z_site)
     if a_ll and _dist(pts[0], a_ll) > _dist(pts[-1], a_ll):
         pts = pts[::-1]
 
-    coords = coarsen(pts)
-    if args.snap:
-        if a_ll:
-            coords[0] = [round(a_ll[0], ROUND_DECIMALS), round(a_ll[1], ROUND_DECIMALS)]
-        if z_ll:
-            coords[-1] = [round(z_ll[0], ROUND_DECIMALS), round(z_ll[1], ROUND_DECIMALS)]
+    fc = K.public_fc([int(i) for i in args.netbox_ids.split(",")], args.a_site, args.z_site,
+                     args.status, [(args.medium, pts)])
+    coords = fc["features"][0]["geometry"]["coordinates"]
     print("kept %d points after coarsening" % len(coords), file=sys.stderr)
 
-    match = ([m.strip() for m in args.match.split(",")] if args.match
-             else ([args.circuit_id] if args.circuit_id != "REPLACE-ME" else []))
-
-    fc = {
-        "type": "FeatureCollection",
-        "circuit": {
-            "circuit_id": args.circuit_id, "provider": args.provider,
-            "a_site": args.a_site, "z_site": args.z_site, "status": args.status,
-            "geometry": "approx-kmz",
-            "match": match,
-        },
-        "features": [{
-            "type": "Feature",
-            "properties": {"seq": 0, "medium": args.medium},
-            "geometry": {"type": "LineString", "coordinates": coords},
-        }],
-    }
     import json
     print(json.dumps(fc, indent=2))
     return 0

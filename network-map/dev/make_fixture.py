@@ -2,8 +2,8 @@
 """Generate a synthetic fixtures/map.json for local development.
 
 This is DEV-ONLY scaffolding. It uses the real (public) site coordinates but
-invents cable shapes, device layouts, and opaque ids — it never touches the
-NDA'd KMZ atlas. The dev harness (dev/serve.py) serves the result and fabricates
+invents device layouts and opaque ids. Cable shapes come from the committed
+coarse atlas where it has one, never from the NDA'd KMZ files. The dev harness (dev/serve.py) serves the result and fabricates
 matching live traffic, so the whole frontend can be built and demoed offline.
 
 The real production equivalent is portal/mapbuild/builder.py, which joins live
