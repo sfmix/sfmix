@@ -7,6 +7,7 @@
 #   #   Sentry3-MIB  (ServerTech Switched CDU, e.g. circitor or netdisco-mibs)
 #   #   Sentry4-MIB  (ServerTech Switched PDU, e.g. librenms mibs/sentry)
 #   #   PDU2-MIB     (Raritan, e.g. librenms mibs/raritan)
+#   # and ARISTA-SMI-MIB + ARISTA-ENTITY-SENSOR-MIB (librenms mibs/arista)
 #   docker run --rm -v "$PWD:/opt/" prom/snmp-generator generate --no-fail-on-parse-errors
 # then re-apply the Jinja auth block in templates/snmp.yml.j2
 # (community: SNMP_COMMUNITY_PLACEHOLDER -> {{ sfmix_snmp_community }}).
@@ -56,6 +57,8 @@ modules:
   eos_health:
     walk:
       - entPhySensorTable
+      # The optic's own low-warning level, for the alert gate in sfmix.rules.yml.
+      - aristaEntSensorThresholdLowWarning
       - hrProcessorLoad
       - hrStorageTable
     lookups:

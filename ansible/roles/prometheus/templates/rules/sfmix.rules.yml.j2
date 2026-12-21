@@ -208,10 +208,76 @@ groups:
                  "parent", "$1", "ifname", "(.+)") > 0)
           )
 
-  # Slow-degradation alerts. All are RELATIVE (drift against the lane's own
-  # baseline) so they need no per-optic-type IEEE floor and work identically
-  # on every media type. RX drift = dirt/stress/aging on the inbound path;
-  # TX drift = our own laser aging (and the far end's inbound path).
+  # Baselines for the slow-trend alerts below, so a trend alone never alerts:
+  # the lane must also be somewhere it has not been before, or already in
+  # trouble by the optic's own standards.
+  #
+  # prior_low: the lane's lowest daily average between 29 and 87 days ago.
+  # Chained from 29d pieces (low29d -> low58d -> prior_low) because local
+  # retention is 30d and rules can't see Thanos. Every piece needs the lane
+  # lit for 90% of its 29d and no link change, so prior_low exists only for
+  # a lane whose physical path has been unchanged for the whole period. New
+  # and re-patched ports have none until ~90d after the last link change.
+  #
+  # warn_low: the low-warning level the optic itself reports (EOS, private
+  # MIB), in the same 0.1 uW units as entPhySensorValue. Sensors without a
+  # threshold read -1000000000, dropped by the > 0.
+  - name: sfmix-optics-baseline
+    interval: 1h
+    rules:
+      - record: sfmix:optic_rx_dbm:low29d
+        expr: >
+          max by (host, device, site, ifname) (
+            min_over_time(avg_over_time(sfmix:optic_rx_dbm:1h[24h])[28d:6h])
+            and count_over_time(sfmix:optic_rx_dbm:1h[29d]) >= 37584
+          )
+          unless on (host, ifname) last_over_time(sfmix:optic_link_flapped:31d[1h])
+      - record: sfmix:optic_rx_dbm:low58d
+        expr: >
+          (sfmix:optic_rx_dbm:low29d <= last_over_time(sfmix:optic_rx_dbm:low29d[2h] offset 29d))
+          or
+          (last_over_time(sfmix:optic_rx_dbm:low29d[2h] offset 29d) and sfmix:optic_rx_dbm:low29d)
+      - record: sfmix:optic_rx_dbm:prior_low
+        expr: last_over_time(sfmix:optic_rx_dbm:low58d[2h] offset 29d)
+      - record: sfmix:optic_tx_dbm:low29d
+        expr: >
+          max by (host, device, site, ifname) (
+            min_over_time(avg_over_time(sfmix:optic_tx_dbm:1h[24h])[28d:6h])
+            and count_over_time(sfmix:optic_tx_dbm:1h[29d]) >= 37584
+          )
+          unless on (host, ifname) last_over_time(sfmix:optic_link_flapped:31d[1h])
+      - record: sfmix:optic_tx_dbm:low58d
+        expr: >
+          (sfmix:optic_tx_dbm:low29d <= last_over_time(sfmix:optic_tx_dbm:low29d[2h] offset 29d))
+          or
+          (last_over_time(sfmix:optic_tx_dbm:low29d[2h] offset 29d) and sfmix:optic_tx_dbm:low29d)
+      - record: sfmix:optic_tx_dbm:prior_low
+        expr: last_over_time(sfmix:optic_tx_dbm:low58d[2h] offset 29d)
+  - name: sfmix-optics-warn-levels
+    interval: 5m
+    rules:
+      - record: sfmix:optic_rx_dbm:warn_low
+        expr: >
+          max by (host, device, site, ifname) (
+            label_replace(
+              10 * log10(
+                (aristaEntSensorThresholdLowWarning{entPhysicalName=~"DOM RX Power Sensor for .*"} > 0)
+                / 10000),
+              "ifname", "$1", "entPhysicalName", "DOM RX Power Sensor for (.+)")
+          )
+      - record: sfmix:optic_tx_dbm:warn_low
+        expr: >
+          max by (host, device, site, ifname) (
+            label_replace(
+              10 * log10(
+                (aristaEntSensorThresholdLowWarning{entPhysicalName=~"DOM TX Power Sensor for .*"} > 0)
+                / 10000),
+              "ifname", "$1", "entPhysicalName", "DOM TX Power Sensor for (.+)")
+          )
+
+  # Slow-degradation alerts, on drift against the lane's own level.
+  # RX drift = dirt/stress/aging on the inbound path; TX drift = our own
+  # laser aging (and the far end's inbound path).
   # A lane that goes fully dark stops producing samples, so the current-side
   # window empties and these alerts resolve rather than masquerade as a
   # link-down alert.
@@ -226,8 +292,13 @@ groups:
   # sfo02<->sfo01 ER4) tilts with every dip, and ×3 to 90d crosses -3 dB on
   # noise alone. Real aging declines in both halves; a dip-then-flat does
   # not. Sign-only (< 0) was not enough: Et21/1's recent half sat at
-  # -0.02 dB/30d. Backtest 2026-11-15 (90d, fleet): 5 episodes on 3 Et21
-  # lanes -> 0; the 7d/30d drift alerts above are not gated.
+  # -0.02 dB/30d.
+  # The 30d-drift and projection alerts also require trend_alertable: the
+  # 24h average is 0.5 dB below prior_low, or below the optic's own warning
+  # level. The Zayo circuit swings ~2 dB over 1-3 months, longer than any
+  # 30d fit can see past (Et21/1, 2026-12-20: "-5.1 dB in 90 days" at a
+  # level it had visited and left several times). The 7d alerts are not
+  # gated: 3 dB in a week is an event whatever the level.
   # `dashboard` (the Slack "Dashboard" button) deep-links into the
   # single-lane Optic Lane dashboard with switch/port pre-selected — NOT
   # the fleet Optical Degradation dashboard, which is far too heavy to
@@ -237,12 +308,27 @@ groups:
   - name: sfmix-optics-alerts
     interval: 5m
     rules:
+      - record: sfmix:optic_rx_dbm:trend_alertable
+        expr: >
+          max by (host, device, site, ifname) (avg_over_time(sfmix:optic_rx_dbm:1h[24h]))
+            < (last_over_time(sfmix:optic_rx_dbm:prior_low[2h]) - 0.5)
+          or
+          max by (host, device, site, ifname) (avg_over_time(sfmix:optic_rx_dbm:1h[24h]))
+            < last_over_time(sfmix:optic_rx_dbm:warn_low[10m])
+      - record: sfmix:optic_tx_dbm:trend_alertable
+        expr: >
+          max by (host, device, site, ifname) (avg_over_time(sfmix:optic_tx_dbm:1h[24h]))
+            < (last_over_time(sfmix:optic_tx_dbm:prior_low[2h]) - 0.5)
+          or
+          max by (host, device, site, ifname) (avg_over_time(sfmix:optic_tx_dbm:1h[24h]))
+            < last_over_time(sfmix:optic_tx_dbm:warn_low[10m])
       - alert: OpticRxPowerDegraded30d
         expr: >
           (
             avg_over_time(sfmix:optic_rx_dbm:1h[24h])
             - avg_over_time(sfmix:optic_rx_dbm:1h[24h] offset 30d)
           ) < -2
+          and on (host, ifname) sfmix:optic_rx_dbm:trend_alertable
           unless on (host, ifname) last_over_time(sfmix:optic_link_flapped:31d[1h])
         for: 6h
         labels: {severity: warning, component: optics}
@@ -264,6 +350,7 @@ groups:
             avg_over_time(sfmix:optic_tx_dbm:1h[24h])
             - avg_over_time(sfmix:optic_tx_dbm:1h[24h] offset 30d)
           ) < -2
+          and on (host, ifname) sfmix:optic_tx_dbm:trend_alertable
           unless on (host, ifname) last_over_time(sfmix:optic_link_flapped:31d[1h])
         for: 6h
         labels: {severity: warning, component: optics}
@@ -326,6 +413,7 @@ groups:
           and count_over_time(sfmix:optic_rx_dbm:1h[30d]) >= 20160
           and on (host, ifname) deriv(sfmix:optic_rx_dbm:1h[15d]) * 30 * 86400 < -0.5
           and on (host, ifname) deriv(sfmix:optic_rx_dbm:1h[15d] offset 15d) * 30 * 86400 < -0.5
+          and on (host, ifname) sfmix:optic_rx_dbm:trend_alertable
           unless on (host, ifname) last_over_time(sfmix:optic_link_flapped:31d[1h])
         for: 6h
         labels: {severity: info, component: optics}
@@ -350,6 +438,7 @@ groups:
           and count_over_time(sfmix:optic_tx_dbm:1h[30d]) >= 20160
           and on (host, ifname) deriv(sfmix:optic_tx_dbm:1h[15d]) * 30 * 86400 < -0.5
           and on (host, ifname) deriv(sfmix:optic_tx_dbm:1h[15d] offset 15d) * 30 * 86400 < -0.5
+          and on (host, ifname) sfmix:optic_tx_dbm:trend_alertable
           unless on (host, ifname) last_over_time(sfmix:optic_link_flapped:31d[1h])
         for: 6h
         labels: {severity: info, component: optics}
