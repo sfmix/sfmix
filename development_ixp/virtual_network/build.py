@@ -10,6 +10,7 @@ its real underlay addresses, VLANs, VNIs and flood list. Client ports get one em
 """
 import argparse
 import collections
+import ipaddress
 import json
 import pathlib
 import re
@@ -19,6 +20,8 @@ LIVE, BUILD = HERE / "live", HERE / "build"
 
 # Allow-lists: only what shapes forwarding is copied. Anything that talks to the outside world
 # (logging, sFlow, NTP, SNMP, name servers, users, the management port) is left out on purpose.
+# Site numbers from NetBox, the same ones the management network uses.
+SITE_IDS = {"sfo01": 0, "sfo02": 1, "fmt01": 2, "sjc01": 3, "scl01": 4, "scl02": 5, "scl04": 6, "sjc02": 7, "scl05": 8, "nuq01": 9, "oak01": 10}
 KEEP_GLOBAL = re.compile(
     r"^(hostname |service routing protocols |switchport default |(no )?spanning-tree |errdisable |"
     r"no ip igmp snooping|ip routing|ipv6 unicast-routing|vlan internal )"
@@ -166,12 +169,36 @@ class Switch:
                 out += [name, *(self.room_for_host(port, x) for x in kept), "!"]
         return "\n".join(out + ["end", ""])
 
-    def backbone(self, ports):
-        return {i: a for i, a in self.underlay().items() if i in ports}
-
     def underlay(self):
-        """{interface: address} for backbone links in use."""
-        return {i: x.split()[2] for i in self.used for x in self.interfaces[i] if x.startswith("ip address")}
+        """{interface: address} for every link that OSPF runs on, in use or not."""
+        return {i: x.split()[2] for i, body in self.interfaces.items() if not i.startswith(("Loopback", "Management", "Vlan"))
+                for x in body if x.startswith("ip address 100.64.")}
+
+
+def new_numbers(switches, links):
+    """{switch: its number, {port: link address number}, ports to strip}: a fresh plan that owes nothing to the old one."""
+    links, ends = sorted(links), {end for link in links for end in link}
+    # Links that are configured at both ends but not up yet, such as the ones to a new site.
+    old = collections.defaultdict(list)
+    for s in switches.values():
+        for port, address in s.underlay().items():
+            if (s.name, port) not in ends:
+                old[ipaddress.ip_interface(address).network].append((s.name, port))
+    links += [tuple(sorted(pair)) for _, pair in sorted(old.items()) if len(pair) == 2]
+    fabric = {}
+    for s in switches.values():
+        number, site = re.match(r"switch(\d+)\.(\w+)", s.name).groups()
+        fabric[s.name] = {"number": SITE_IDS[site] * 10 + int(number), "links": {}, "peers": {}}
+    for n, link in enumerate(links):
+        for side, (switch, port) in enumerate(link):
+            fabric[switch]["links"][port] = n * 2 + side
+            fabric[switch]["peers"][port] = " ".join(link[1 - side])
+    for s in switches.values():
+        fabric[s.name] |= {
+            "strip": [p for p in s.underlay() if p not in fabric[s.name]["links"]],
+            "vlans": sorted(s.vlans - s.suspended),
+            "remove": [k for k in s.sections if k.startswith(("router bgp", "router l2-vpn"))]}
+    return fabric
 
 
 def stand_in(switch, hosts):
@@ -218,10 +245,8 @@ def main():
             peer = n["neighborDevice"].removesuffix(".sfmix.org")
             if peer in switches and n["port"].startswith("Ethernet"):
                 links.add(tuple(sorted([(s.name, n["port"]), (peer, n["neighborPort"])])))
+    fabric = new_numbers(switches, links)
     connected = {end[0] for link in links for end in link}
-    connected_ports = collections.defaultdict(set)
-    for switch, port in (end for link in links for end in link):
-        connected_ports[switch].add(port)
     skipped = sorted(set(switches) - connected)
     switches = {k: v for k, v in switches.items() if k in connected}
 
@@ -293,9 +318,8 @@ def main():
         "topology": {"nodes": nodes, "links": [{"endpoints": e} for e in topology_links]},
     }, indent=1))
     (BUILD / "lab.json").write_text(json.dumps({
-        "stand_in": args.stand_in, "hosts": hosts, "links": sorted(links),
-        "switches": {s.name: {"loopback": s.loopback, "links": s.backbone(connected_ports[s.name]), "vlans": sorted(s.vlans - s.suspended), "flood": s.flood,
-                              "old_bgp": next((k for k in s.sections if k.startswith("router bgp")), None)} for s in switches.values()},
+        "stand_in": args.stand_in, "hosts": hosts, "fabric": fabric,
+        "ports": {s.name: sorted(s.used) for s in switches.values()},
     }, indent=1))
     vlans = collections.Counter(a["vlan"] for h in hosts for a in h["attachments"])
     print(f"{len(switches)} switches, {len(links)} backbone links, {len(hosts)} hosts for {ports_in_use} client ports in use")

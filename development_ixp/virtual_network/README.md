@@ -32,20 +32,22 @@ VLANs, VNIs, flood lists, LAGs, port types.
 ```bash
 make up                                                      # build, start, wait until traffic is clean (about 2 minutes)
 make check                                                   # is every frame delivered exactly once?
-./migrate.py show vlan 998                                   # the exact config for a migration step
-./check.py --duration 60 --during "./migrate.py apply bgp"   # keep checking while something changes
-./backbone.py --during "./migrate.py apply vlan all"         # what does the backbone carry during a change?
+./migrate.py show -s switch01.sjc02                          # the exact config for a switch
+./check.py --duration 32 --during "./migrate.py commit"      # keep checking while something changes
+./backbone.py --during "./migrate.py commit"                 # what does the backbone carry during a change?
 make down
 ```
 
-The steps of doc 018, in order. Each has an `undo`; to roll back, undo them in reverse.
+The cutover of doc 018 is one commit on every switch:
 
-| Before the window | In the window | Later |
-|---|---|---|
-| `addresses`, `ospfv3`, `links`, `bgp` | `vlan all`, `noflood`, `vtep`, `bfd` | `cleanup` |
-
-`links` drains and changes one link at a time, and takes about 12 minutes for all of them. `routerid` exists to show
-why we leave the router IDs alone.
+```bash
+./migrate.py plan             # the new addresses
+./migrate.py stage            # load it as a config session, change nothing
+./check.py --duration 32 --during "./migrate.py commit"    # every switch at once
+./migrate.py confirm          # within 5 minutes, or every switch goes back by itself
+./migrate.py undo             # after confirming: back to the old config
+./migrate.py stage bfd        # then commit and confirm it the same way
+```
 
 `check.py` sends broadcast, unknown unicast and known unicast from every host in every VLAN and counts each copy at
 every other host. It fails on a loop, a duplicate or a frame in the wrong VLAN, and reports loss with its longest gap.

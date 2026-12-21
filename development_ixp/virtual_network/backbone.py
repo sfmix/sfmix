@@ -49,7 +49,7 @@ def main():
             for end in (a, b):
                 ports[end.split(":")[0]].append(end.split(":")[1])
     flows, busy = [], collections.Counter()
-    for switch in LAB["switches"]:
+    for switch in LAB["ports"]:
         pairs = [(h, o, a["vlan"]) for h in LAB["hosts"] if h["switch"] == switch for a in h["attachments"]
                  for o in LAB["hosts"] if o["switch"] != switch and any(x["vlan"] == a["vlan"] for x in o["attachments"])]
         source, target, vlan = min(pairs, key=lambda p: (p[2] != 998, busy[p[1]["name"]]))
