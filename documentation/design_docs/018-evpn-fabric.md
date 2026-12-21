@@ -1,7 +1,7 @@
 # 018 — EVPN and new underlay addresses on the Arista fabric
 
-Status: Draft 2026-12-20. Rehearsed on EOS 4.32.5.1M in the lab copy of the fabric. Nothing applied to a real device,
-and nothing proven on switch hardware.
+Status: Draft 2026-12-21. The window has no date yet, probably some time in 2027. Rehearsed on EOS 4.32.5.1M in the lab
+copy of the fabric. Nothing applied to a real device, and nothing proven on switch hardware.
 Device facts come from read-only `show` output on all 15 switches on 2026-12-20.
 
 ## Recommendation
@@ -63,7 +63,8 @@ A fresh plan that takes nothing from the old numbers:
 | Loopbacks | .1 | .11–.12 | .21–.23 | .32–.34 | .41 | .51 | .61 | .71 | .81 | .91 |
 
 ***L*** just counts up: 28 links in use and the two to `nuq01` take 0–59, and the next link takes 60.
-`./migrate.py plan` in the lab prints every address. Once they are in NetBox, NetBox is the source.
+`./migrate.py plan` in the lab prints every address. The prefixes are reserved in NetBox. The addresses go in shortly
+before the window, because the links will change before then. From that point NetBox is the source.
 
 - **10.128.0.0/16** is unused, and outside the management network (10.0.0.0/11, 10.200.0.0/24 and 10.255.0.0/16). The
   switches keep management routes in the same table as the underlay, so an overlap would break things.
@@ -301,15 +302,17 @@ It joined cleanly when we committed it later.
 
 ## Migration
 
-One announced window, with the whole fabric down on purpose. `./migrate.py show cutover` in the lab prints the exact
-config for every switch, except the BGP password. It gets approval before the window.
+One announced window, with the whole fabric down on purpose and BGP moved away first. In the lab,
+`./migrate.py show cull`, `cutover`, `bfd` and `uncull` print the exact config for every switch, except the BGP
+password. It gets approval before the window.
 
 ### Before the window
 
 No device changes:
 
-- [ ] Put the new prefixes and addresses in NetBox.
-- [ ] Rebuild the lab from fresh switch configs and rehearse again, using the EOS version each switch runs. Ten run
+- [x] Reserve the new prefixes in NetBox (2026-12-21).
+- [ ] Put the new addresses in NetBox.
+- [ ] Rebuild the lab from fresh switch configs and rehearse again, shortly before the window, using the EOS version each switch runs. Ten run
       4.32.4.1M; the results below are from 4.32.5.1M everywhere.
 - [ ] Reconcile VLANs between NetBox and the switches. There are 41 VNIs across the fleet but only 34–37 active on any
       one switch. Drop VNI 1, which maps the suspended `DO_NOT_USE` VLAN.
@@ -321,46 +324,69 @@ No device changes:
       `default-information originate`.
 - [ ] Alert on EVPN sessions down and on a switch's VTEP count dropping. We collect no BGP state from the switches
       today.
-- [ ] Announce the window to participants.
+- [ ] Find out which addresses the jumbo LAN (VLAN 999) uses. The culling filter only matches the main peering LAN's.
+- [ ] Announce the window to participants, and say that we will use BGP culling.
 
 There is no separate hardware trial. A trial on two production switches would need its own special config and its own
 outage. The first commit in the window answers the same questions, and undoes itself. If we get a spare 7280SR or
 7280CR3, trying the config on it first is still worth doing.
 
+### Moving traffic away first
+
+Three things, in this order. The third is BGP session culling, as RFC 8327 (BCP 214) describes it for exchanges.
+
+1. **Route servers, warning.** Rebuild both configs with arouteserver's `--perform-graceful-shutdown` and reload. Every
+   route goes out with the `GRACEFUL_SHUTDOWN` community (RFC 8326), so networks that honor it move away
+   before their session drops. Our templates already support it on BIRD and OpenBGPD.
+2. **Route servers, shutdown.** Shut down each session with a reason (`birdc disable`, `bgpctl neighbor <address> down`).
+   Do the same for the looking glass collector.
+3. **Switches, culling.** Put `DROP_BGP_BCP214_RFC8327_V4` and `_V6` on every peering LAN port. This ends the sessions
+   that participants have directly with each other. It blocks only BGP, so traffic keeps flowing while they move.
+
+Sessions end when their hold timer runs out, usually 90 or 180 seconds. **Wait for the traffic to drain, not for the
+clock.**
+
+- 116 ports carry a peering LAN, and 115 get the filters. One is culled already, and stays that way.
+- Seven ports have the discovery filters of doc 008 in the same place. Culling replaces them, and `uncull` puts them
+  back.
+- LAG members are left out, because EOS ignores access lists there.
+- All 15 switches have the lists, and a TCAM profile that supports them on ports and subinterfaces where we need them.
+
+**Culling does not reach BGP inside private and transit VLANs.** For AS40271, shut down the `cr1` sessions that cross the
+fabric by hand. Its core link does too (VLAN 1407), so its routers lose each other during the outage. Networks with
+their own private VLANs need the announcement.
+
 ### The window
 
-Announce an hour. Put `switch01.nuq01` in too if it is connected by then; the config already includes it.
+Announce two hours. Put `switch01.nuq01` in too if it is connected by then; the config already includes it.
 
 | Step | Do | Go on only if |
 |---|---|---|
-| 1 | Save MAC tables, BGP state and port traffic. `copy running-config flash:before-cutover` on every switch. | Saved everywhere |
-| 2 | Shut down every participant session on the route servers, gracefully | Traffic has drained |
-| 3 | Load the config on every switch as a session named `cutover`. Commit nothing. | Every session loaded without errors, and its diff is as expected |
-| 4 | On every switch at the same moment: `configure session cutover commit timer 00:10:00` | |
-| 5 | Check: 56 OSPF and 56 OSPFv3 adjacencies, 72 BGP session ends, every switch a flood peer of every other in each VLAN, MACs as in step 1 | All of it, with minutes to spare on the timer |
-| 6 | Confirm: `configure session cutover commit`, then `write memory` | |
-| 7 | Bring the route server sessions back | Sessions and traffic as in step 1 |
-| 8 | Commit BFD the same way, with its own timer | 112 BFD sessions up, in hardware, no adjacency lost |
+| 1 | Save MAC tables, BGP state and port traffic | Saved everywhere |
+| 2 | Route servers: send `GRACEFUL_SHUTDOWN`, wait 10 minutes, shut down every session. AS40271: shut down the sessions that cross the fabric. | Sessions down |
+| 3 | Commit `cull` on every switch, with no timer | The lists show as active on every port, and traffic has drained |
+| 4 | `copy running-config flash:before-cutover`, then load the new config as a session named `cutover`. Commit nothing. | Every session loaded without errors, and its diff is as expected |
+| 5 | On every switch at the same moment: `configure session cutover commit timer 00:10:00` | |
+| 6 | Check: 56 OSPF and 56 OSPFv3 adjacencies, 72 BGP session ends, every switch a flood peer of every other in each VLAN, MACs as in step 1 | All of it, with minutes to spare on the timer |
+| 7 | Confirm: `configure session cutover commit`, then `write memory` | |
+| 8 | Commit `bfd` the same way, with its own timer | 112 BFD sessions up, in hardware, no adjacency lost |
+| 9 | Commit `uncull`, then `write memory` | Direct sessions return |
+| 10 | Route servers: normal config, sessions back up. AS40271 sessions back up. | Sessions and traffic as in step 1. Contact anyone still missing. |
 
 With `nuq01`, expect 60 adjacencies, 78 BGP session ends and 120 BFD sessions.
 
-**If step 5 fails, do nothing.** Every switch returns to its old config when its timer runs out, even one we cannot
-reach.
+**If step 6 fails, do nothing.** Every switch returns to its old config when its timer runs out, even one we cannot
+reach. It is still culled then, so finish with steps 9 and 10.
 
 **Confirm every switch or none.** If only some are confirmed when the timers run out, the fabric splits into an old half
-and a new half that cannot talk. So do not start step 6 unless every switch answers, and leave a few minutes to fix one
+and a new half that cannot talk. So do not start step 7 unless every switch answers, and leave a few minutes to fix one
 that fails.
 
 **If one switch misses the commit,** it is cut off, and so is anything behind it. Commit it late or let all of them
 revert. It cannot disturb the rest.
 
-**To go back after step 6:** `configure replace flash:before-cutover` on every switch at once. It is the same outage
-again. In the lab, nothing of the new config was left behind.
-
-**Not decided: BGP culling.** Participants also peer directly with each other. Those sessions would survive a 20 s
-outage, and lose that traffic. Blocking BGP on every participant port 10 minutes earlier (RFC 8327) moves the traffic
-away first. The access lists are already on every switch. But it is a second change on every participant port, and 29
-of them have another access list there that has to go back afterwards.
+**To go back after step 7:** `configure replace flash:before-cutover` on every switch at once. It is the same outage
+again. In the lab, nothing of the new config was left behind. The saved config is culled, so step 9 follows here too.
 
 ### Afterwards
 
@@ -379,6 +405,7 @@ VLAN leak.
 | Undo after confirming | 21 s |
 | One switch misses the commit | That switch and one behind it, until it commits. The rest as above. |
 | BFD turned on | None |
+| Culling on, and off again | None. TCP 179 was blocked on IPv4 and IPv6, another port was not, and every access list ended as it began. |
 | Backbone link cut, `sfo02`–`scl02` | About 0.2 s |
 | Circuit fails silently, OSPF only | 41 s |
 | The same with BFD | 0.5 to 1.0 s |
@@ -390,7 +417,8 @@ VLAN leak.
 | All three reflectors shut down | **Everything between switches, until they return** |
 | The same, if the flood lists were kept | None, at about 10 times the backbone packets |
 
-The lab cannot show ASIC behavior, storm control, real commit times or congestion.
+The lab cannot show ASIC behavior, storm control, real commit times or congestion. cEOS also has no access lists on
+subinterfaces, which ten of the culled ports are.
 
 ## Alternatives considered
 
@@ -413,6 +441,7 @@ private and transit VLANs to the switches that need them would cut flooding furt
 
 ## References
 
+- RFC 8327 (BCP 214, BGP session culling), RFC 8326 (graceful BGP session shutdown)
 - RFC 7432 (EVPN), RFC 8365 (EVPN over VXLAN), RFC 9161 (EVPN proxy ARP/ND, written with IXPs in mind)
 - [DE-CIX: Peering LAN 2.0](https://blog.apnic.net/2023/08/16/peering-lan-2-0-introduction-of-evpn-at-de-cix/):
   migrated LAN by LAN, smallest site first, with a one-week soak
