@@ -6,13 +6,14 @@ Device facts come from read-only `show` output on all 15 switches on 2026-12-20.
 
 ## Recommendation
 
-**Keep OSPF and VXLAN. Replace the static flood lists with BGP EVPN, on the switches only, in one maintenance window.
-Along the way, move the underlay from 100.64.0.0/10 to 10.64.0.0/16 and give it IPv6.**
+**Keep OSPF and VXLAN. Replace the static flood lists with BGP EVPN, and give the whole underlay new addresses, on the
+switches only, in one synchronized outage.** Every switch gets its complete new config in a single commit at the same
+moment. Old and new never run side by side.
 
 | Layer | Today | Target |
 |---|---|---|
 | IGP | OSPF area 0 | Same, plus OSPFv3 for IPv6 |
-| Underlay addresses | 100.64.0.0/10, IPv4 only | 10.64.0.0/16 and 2620:11a:b001::/48 |
+| Underlay addresses | 100.64.0.0/10, IPv4 only | 10.128.0.0/16 and 2620:11a:b001::/48 |
 | Transport | VXLAN over IPv4 | Same |
 | Who floods to whom | `vxlan flood vtep` with 14 addresses, on every switch | EVPN type 3 routes |
 | Where a MAC lives | Learned from flooded traffic | EVPN type 2 routes |
@@ -20,8 +21,8 @@ Along the way, move the underlay from 100.64.0.0/10 to 10.64.0.0/16 and give it 
 **The Nokia `cr1` routers do not change.** They keep their VLAN handoffs on `Po98` and `Po131`, and their own core
 on VLAN 1407, which the fabric treats like any other VLAN. Bringing them in is doc 019, for later.
 
-Moving EVPN a VLAN or a switch at a time is not safe: see "Why one window". Most of the renumbering happens before the
-window. In the lab, the window and its rollback never looped or duplicated a frame, and the EVPN cutover lost none.
+In the lab, the cutover took the fabric down for about 20 seconds, and undoing it took the same. Neither ever looped or
+duplicated a frame. A switch goes back to its old config by itself if nobody confirms the new one.
 
 Most of the groundwork is already in place: OSPF runs everywhere, all 15 switches already use the `multi-agent`
 routing model EVPN needs (so no reloads), and there are only about 200 MACs, 108 of them on the peering LAN.
@@ -47,30 +48,41 @@ EVPN does not reduce ARP/ND flooding on the peering LAN by itself. That needs pr
 
 ### Addresses
 
-Every number stays the same. Only the first octet changes:
+A fresh plan that takes nothing from the old numbers:
 
-| | Today | New IPv4 | New IPv6 |
+| | IPv4 | IPv6 | Example |
 |---|---|---|---|
-| Loopback of `switch01.scl02` | 100.64.108.1/32 | 10.64.108.1/32 | 2620:11a:b001::108/128 |
-| Backbone link, one end | 100.64.50.56/31 | 10.64.50.56/31 | 2620:11a:b001:50::56/127 |
+| Loopback | 10.128.0.*N* | 2620:11a:b001::*N* | `switch02.sfo02`: 10.128.0.12, ::12 |
+| Backbone link end | 10.128.1.*L*/31 | 2620:11a:b001:1::*L*/127 | 10.128.1.16 and .17 |
 
-- **10.64.0.0/16** is unused, and outside the management network (10.0.0.0/11, 10.200.0.0/24 and 10.255.0.0/16). The
+***N* is the site number times 10, plus the switch number.** Site numbers are the ones the management network uses:
+
+| Site | sfo01 | sfo02 | fmt01 | sjc01 | scl01 | scl02 | scl04 | sjc02 | scl05 | nuq01 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Number | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| Loopbacks | .1 | .11–.12 | .21–.23 | .32–.34 | .41 | .51 | .61 | .71 | .81 | .91 |
+
+***L*** just counts up: 28 links in use and the two to `nuq01` take 0–59, and the next link takes 60.
+`./migrate.py plan` in the lab prints every address. Once they are in NetBox, NetBox is the source.
+
+- **10.128.0.0/16** is unused, and outside the management network (10.0.0.0/11, 10.200.0.0/24 and 10.255.0.0/16). The
   switches keep management routes in the same table as the underlay, so an overlap would break things.
   **A switch must never have a route for all of 10.0.0.0/8.** None has one today.
-- **2620:11a:b001::/48** is a free /48 of our own /44. It is never announced. The IPv6 numbers read the same as the IPv4
-  ones, so `::108` is written that way but is hexadecimal.
+- **2620:11a:b001::/48** is a free /48 of our own /44. It is never announced. Its numbers copy the IPv4 ones digit for
+  digit, so `::12` is written that way but is hexadecimal.
 - **VXLAN stays on IPv4.** IPv6 is for reaching and monitoring the underlay. I could not confirm that a 7280SR can use
   IPv6 for VXLAN, and nothing needs it.
-- The new loopback is `Loopback1`. The old `Loopback0` goes away at the end.
-- Not included: the 100.64 leftovers on the management network, and the sFlow collector at 100.100.100.102. The
-  switches' VLAN 10 links to the `cr1`s have no neighbor, so doc 019 renumbers them.
+- Router IDs, route distinguishers and BGP sessions all use the new loopback.
+- Seven ports have an old underlay address but no neighbor, including the two VLAN 10 links to the `cr1`s. They lose the
+  address. Doc 019 gives the `cr1` links new ones.
+- Not included: the 100.64 leftovers on the management network, and the sFlow collector at 100.100.100.102.
 
 Nothing else uses the loopbacks. sFlow, NTP and SSH all use `Management1`. The `lo0` DNS records and NetBox follow the
 change.
 
 ### Rules
 
-1. VLAN *N* = VNI *N* = route target `12276:N`. The route distinguisher is `<new loopback>:N`.
+1. VLAN *N* = VNI *N* = route target `12276:N`. The route distinguisher is `<loopback>:N`.
 2. Every active fabric VLAN is configured on every switch. Only the loopback differs between switches.
 3. Every switch peers with the same three route reflectors, by iBGP in AS12276.
 4. No routing protocol that feeds the underlay ever runs over a VLAN that VXLAN carries.
@@ -95,61 +107,65 @@ A full iBGP mesh also has no such gap, but it brings back the list of 14 address
 
 ### Switch configuration
 
-The underlay, on every switch:
+The underlay, on `switch01.scl02`:
 
 ```
 ipv6 unicast-routing
 !
-interface Loopback1
-   ip address 10.64.108.1/32
-   ipv6 address 2620:11a:b001::108/128
+interface Loopback0
+   ip address 10.128.0.51/32
+   ipv6 address 2620:11a:b001::51/128
    ospfv3 ipv6 area 0.0.0.0
 !
 interface Management1
    ipv6 nd ra disabled all
 !
 interface Ethernet24/1                  ! every backbone link
-   ip address 10.64.50.57/31
-   ipv6 address 2620:11a:b001:50::57/127
+   ip address 10.128.1.16/31
+   ipv6 address 2620:11a:b001:1::16/127
    ipv6 nd ra disabled all
+   ip ospf network point-to-point
    ospfv3 network point-to-point
    ospfv3 ipv6 area 0.0.0.0
    ospfv3 bfd
 !
 router ospf 1
-   router-id 100.64.108.1               ! the old value, until the next reload (phase 3)
-   network 10.64.0.0/16 area 0
+   router-id 10.128.0.51
+   network 10.128.0.0/16 area 0
+   timers spf delay initial 50 200 5000
+   timers lsa rx min interval 100
+   timers lsa tx delay initial 50 200 5000
    bfd default
 !
 router ospfv3
-   router-id 10.64.108.1
+   router-id 10.128.0.51
    auto-cost reference-bandwidth 3200000
    log-adjacency-changes detail
    !
    address-family ipv6
 ```
 
-OSPFv2 keeps its other lines. Backbone links lose `ipv6 address auto-config`.
+OSPFv2 keeps its other lines, except `network 100.64.0.0/10`. Backbone links lose `ipv6 address auto-config`.
 
 EVPN, replacing the `vxlan flood vtep` line:
 
 ```
 router bgp 12276
-   router-id 10.64.108.1
+   router-id 10.128.0.51
    no bgp default ipv4-unicast
    neighbor FABRIC peer group
    neighbor FABRIC remote-as 12276
-   neighbor FABRIC update-source Loopback1
+   neighbor FABRIC update-source Loopback0
    neighbor FABRIC send-community extended
    neighbor FABRIC password 7 <vault>
-   neighbor 10.64.105.1 peer group FABRIC
-   neighbor 10.64.107.1 peer group FABRIC
-   neighbor 10.64.113.1 peer group FABRIC
+   neighbor 10.128.0.61 peer group FABRIC
+   neighbor 10.128.0.12 peer group FABRIC
+   neighbor 10.128.0.33 peer group FABRIC
    graceful-restart restart-time 120
    graceful-restart
    !
    vlan 998
-      rd 10.64.108.1:998
+      rd 10.128.0.51:998
       route-target both 12276:998
       redistribute learned
    ! ... same four lines for each VLAN
@@ -163,12 +179,15 @@ router bgp 12276
 Reflectors add `neighbor FABRIC route-reflector-client`, and list all the other switches as neighbors instead of just
 the reflectors.
 
-Two of those choices come from lab results:
+Three of those choices come from lab results:
 
 - **Graceful restart.** With BGP crashing on all three reflectors at once, it cut the interruption from 3.8 s to 0.5 s.
 - **Reflectors list their clients.** `bgp listen range` would save two edits per new switch, but a reflector then only
   waits to be called, and clients call back less and less often. After a 45 s outage, sessions took 63 s to return,
   against 3 s with explicit neighbors.
+
+- **OSPF timers.** By default, OSPF waits up to 5 s before a second recalculation. Two failures 0.6 s apart took 4.5 s
+  to heal, and 1.0 s with these timers.
 
 `interface Vxlan1` keeps its VLAN-to-VNI lines, and the 7280CR3s keep
 `vxlan qos dscp ecn propagation decapsulation disabled`. **Never configure `vxlan bridging vtep-to-vtep`.** It is the
@@ -185,14 +204,14 @@ session. Both use the EOS default timers: 300 ms, three misses, so about 0.9 s t
 
 **Both our platforms support it, in hardware.** On all 14 connected switches, `show bfd hardware acceleration` answers
 "not running: no eligible sessions". cEOS, which has no switch chip, answers "not supported". No session has run on
-our hardware yet, so confirm on the first link that acceleration starts. Software BFD should also cope with the
+our hardware yet, so check in the window that acceleration starts. Software BFD should also cope with the
 18 sessions our busiest switch would have at these timers.
 
 Turning it on or off lost nothing in the lab, including with only some switches done. OSPF does not wait for BFD, so a
 link with BFD at one end works as before.
 
-BFD can take down a healthy link if its packets are delayed. **So it goes on last, never during the EVPN cutover,**
-whose burst of copied traffic lasts longer than BFD's 0.9 s.
+BFD can take down a healthy link if its packets are delayed. **So it goes on last, as its own commit,** once the new
+fabric is steady.
 
 ## Can this create a forwarding loop?
 
@@ -225,12 +244,13 @@ that a real one would leave the backbone's capacity alone.
 and `nd proxy` for the peering LAN (not scl05 or nuq01). It should do nothing without EVPN. In the lab it woke up as
 soon as EVPN did: switches began advertising peering LAN address and MAC pairs they had snooped. We did not see one
 answer for an absent host, but cEOS may not show that. One bad announcement could spread fleet-wide.
-On `switch01.sfo02` the prefix-lists it refers to do not exist. *Rule: remove it first.*
+On `switch01.sfo02` the prefix-lists it refers to do not exist. *Fix: the cutover commit removes it.*
 
 **2. The unused `cr1` links can start a VXLAN loop.** `switch01.scl02` and `switch03.sjc01` already run OSPF on the
 VLAN 10 links to the `cr1`s. If someone enables OSPF on the `cr1` end while VLAN 1407 links the two `cr1`s, fabric
 traffic would route through them, over a VLAN that is itself carried in VXLAN (path cost 20 against 24).
-*Rule: make both links passive on the switches now. They have no neighbors, so nothing changes today.*
+*Fix: the cutover removes
+their addresses, and OSPF then only runs on 10.128.0.0/16.*
 
 **3. A dead switch lingers when there is a management default route.** 10 of 15 switches have a default route via
 `Management1` in the same VRF as the underlay. In the lab, losing a switch's loopback then left its routes, MACs and
@@ -249,7 +269,7 @@ above.* With a 30 s expiry, it recovered unaided about 25 s after the loop ended
 set stay until `clear bgp evpn host-flap`.
 
 **6. `switch03.fmt01` already has a BGP config.** It is a leftover EVPN trial in AS 65042 with one neighbor, shut
-down. `router bgp 12276` cannot be added until it is gone. *Rule: `no router bgp 65042` during cleanup.*
+down. `router bgp 12276` cannot be added until it is gone. *Fix: the cutover commit removes it.*
 
 ## Why one window
 
@@ -274,142 +294,101 @@ of what those participants send. Where there is no such limit, the backbone carr
 So a mixed state has to last seconds, not weeks. That rules out going VLAN by VLAN or switch by switch, and it means
 **a trial VLAN on a production switch affects everything on that switch**, not just the trial.
 
-Moving everything at once keeps it short. In the lab, all 14 switches committed in one second and the extra load lasted
-about 1.5 s, peaking at 16.5 packets per frame.
+**The new addresses remove the mixed state altogether.** Old and new share no subnet, so an old switch and a new one form
+no OSPF adjacency and cannot exchange VXLAN at all. In the lab, we left out the busiest switch, which is also a
+reflector. It was cut off, along with the one switch that hangs off it. The other 12 ran normally with no extra copies.
+It joined cleanly when we committed it later.
 
 ## Migration
 
-| Phase | What | Effect on traffic | Rollback |
-|---|---|---|---|
-| 0 | Cleanup and hardware trial | Cleanup: none. Trial: one participant | Per item |
-| 1 | New addresses, OSPFv3, 26 of 28 links renumbered, BGP sessions up | None to 0.2 s per link | Each step on its own |
-| 2 | **The window:** the last 2 links, every VLAN into EVPN, flood lists out, tunnel addresses, BFD | About 15 s for two switches, a few seconds for the rest on hardware | See the steps |
-| 3 | Old addresses removed, a week later | None | Put them back |
+One announced window, with the whole fabric down on purpose. `./migrate.py show cutover` in the lab prints the exact
+config for every switch, except the BGP password. It gets approval before the window.
 
-The trick is the order. **BGP uses the new addresses from its first day,** so EVPN never has to be renumbered. After
-that, EVPN itself tells every switch when a tunnel address moves, so nobody edits a flood list.
-
-Exact commands get approval before each phase. `./migrate.py show ...` in the lab prints them for every switch, except
-the BGP password, the `Management1` line, and the link changes, which involve two switches at once.
-
-### Phase 0 — Cleanup and hardware trial
-
-Each production cleanup is its own change:
-
-- [ ] Remove the proxy ARP/ND config from the 13 switches (hazard 1). **Required before the window.**
-- [ ] Remove `router bgp 65042` from `switch03.fmt01` (hazard 6). **Required before phase 1.**
-- [ ] Make `Po98.10` and `Po131.10` passive in OSPF (hazard 2).
-- [ ] Try BFD on one link between two switches that have others: `ip ospf neighbor bfd` on both ends. Check
-      `show bfd peers` and `show bfd hardware acceleration`, then watch it for a week for false alarms.
-- [ ] Reconcile VLANs between NetBox and the switches. There are 41 VNIs across the fleet but only 34–37 active on any
-      one switch. Drop VNI 1, which maps the suspended `DO_NOT_USE` VLAN.
-
-**Hardware trial.** Put every VLAN into EVPN on `switch01.sjc02` (7280SR) and `switch02.sjc01` (7280CR3) only, for an
-hour, then roll back. They are the cheapest pair we have: the first carries almost no traffic, and the second has one
-participant, receiving 2.4 Gbps and sending 0.1. **Expect that participant to lose service during the trial.** Warn them
-and shut their route server sessions down first, or move them for the hour. A spare 7280CR3 would avoid this. The trial
-must answer:
-
-- Do both platforms keep forwarding with a static list and EVPN on the same VLANs?
-- How long does the commit take on real hardware?
-- Does a port's unknown-unicast limit act as described above?
-- Do port security and `mac address limit` still work?
+### Before the window
 
 No device changes:
 
-- [ ] Repeat the rehearsal on 4.32.4.1M, the version ten switches run, and with the 4.33, 4.34 and 4.35 images on the
-      switches that run those. The lab results are from 4.32.5.1M everywhere.
-- [ ] Bring the templates in line with the switches: `multi-agent`, OSPF reference bandwidth, no
-      `default-information originate`. Add an EVPN template driven by NetBox.
-- [ ] Write `scripts/evpn_check.py`: for every switch and VNI, compare the EVPN flood list and MACs with the static
-      list and the live MAC table.
+- [ ] Put the new prefixes and addresses in NetBox.
+- [ ] Rebuild the lab from fresh switch configs and rehearse again, using the EOS version each switch runs. Ten run
+      4.32.4.1M; the results below are from 4.32.5.1M everywhere.
+- [ ] Reconcile VLANs between NetBox and the switches. There are 41 VNIs across the fleet but only 34–37 active on any
+      one switch. Drop VNI 1, which maps the suspended `DO_NOT_USE` VLAN.
+- [ ] Write `scripts/evpn_check.py`: for every switch and VNI, compare the EVPN flood list and MACs with the MAC table
+      saved before the window.
+- [ ] **Check that every switch can be reached with the fabric down.** The management gateways normally talk to each
+      other over VLAN 200, which the fabric carries.
+- [ ] Bring the templates in line: the new config, `multi-agent`, OSPF reference bandwidth, no
+      `default-information originate`.
 - [ ] Alert on EVPN sessions down and on a switch's VTEP count dropping. We collect no BGP state from the switches
       today.
+- [ ] Announce the window to participants.
 
-### Phase 1 — New addresses and BGP
+There is no separate hardware trial. A trial on two production switches would need its own special config and its own
+outage. The first commit in the window answers the same questions, and undoes itself. If we get a spare 7280SR or
+7280CR3, trying the config on it first is still worth doing.
 
-EVPN carries no VLANs yet, so MAC learning does not change. In this order, over as many nights as we like:
+### The window
 
-1. **On every switch:** the new `Loopback1`, IPv6 on the links, and `network 10.64.0.0/16` in OSPF. Pin
-   `router-id` to its current value first, or the new loopback could change it at the next restart.
-2. **OSPFv3** on every switch.
-3. **The links, one at a time,** both ends together. Skip `switch01.sfo01`–`switch02.sfo02` and
-   `switch02.sjc01`–`switch03.sjc01`, the only links their first switch has.
-   1. `ip ospf cost 65535` on both ends. **Wait until the link is empty,** at least 10 s. Changing it after 1 s lost
-      3 s of traffic, because OSPF holds repeated updates back for up to 5 s.
-   2. Set the new address on both ends. Add `ip ospf network point-to-point` where it is missing (`switch01.scl05`
-      Et51–54, `switch01.scl02` Et22 and Et23, `switch01.scl04` Et31 and Et32). Without it, a link takes 40 s to
-      return instead of about 10.
-   3. Once OSPF is up, remove the cost.
-4. **BGP,** with no `vlan` stanzas: the three reflectors one at a time, then the other switches.
-
-**Done when** all 72 BGP session ends are up (78 with `switch01.nuq01`), every new loopback answers from every switch
-over IPv4 and IPv6, and it has all been stable for a week.
-
-### Phase 2 — The window
-
-Pick the quietest hour. Put `switch01.nuq01` in too if it is connected by then.
+Announce an hour. Put `switch01.nuq01` in too if it is connected by then; the config already includes it.
 
 | Step | Do | Go on only if |
 |---|---|---|
-| 1 | Renumber the two single links. `switch01.sfo01` and `switch02.sjc01` are cut off for about 15 s each. | OSPF is up on both |
-| 2 | Load every VLAN stanza on every switch as a config session. Commit nothing. | All sessions loaded without errors |
-| 3 | Record MAC counts, route server BGP sessions and port traffic | All sessions from phase 1 are up |
-| 4 | Commit on every switch at the same moment, with `commit timer 00:05:00` | |
-| 5 | Check that every switch has every other as a flood peer in each VLAN **from EVPN**, that MAC counts match step 3, and that BGP sessions and traffic are back | All of it, on every switch. Then confirm the commits. |
-| 6 | Remove `vxlan flood vtep` everywhere | Same checks again |
-| 7 | `vxlan source-interface Loopback1`, one switch at a time | The others show its new address, and its MACs behind it |
-| 8 | Leave it alone for 15 minutes | Steady |
-| 9 | Turn on BFD, one switch at a time | Every session up at both ends, no OSPF adjacency lost |
+| 1 | Save MAC tables, BGP state and port traffic. `copy running-config flash:before-cutover` on every switch. | Saved everywhere |
+| 2 | Shut down every participant session on the route servers, gracefully | Traffic has drained |
+| 3 | Load the config on every switch as a session named `cutover`. Commit nothing. | Every session loaded without errors, and its diff is as expected |
+| 4 | On every switch at the same moment: `configure session cutover commit timer 00:10:00` | |
+| 5 | Check: 56 OSPF and 56 OSPFv3 adjacencies, 72 BGP session ends, every switch a flood peer of every other in each VLAN, MACs as in step 1 | All of it, with minutes to spare on the timer |
+| 6 | Confirm: `configure session cutover commit`, then `write memory` | |
+| 7 | Bring the route server sessions back | Sessions and traffic as in step 1 |
+| 8 | Commit BFD the same way, with its own timer | 112 BFD sessions up, in hardware, no adjacency lost |
 
-**If one switch fails to commit,** fix it or roll everything back. Do not leave it: it drags the whole fabric into the
-mixed state.
+With `nuq01`, expect 60 adjacencies, 78 BGP session ends and 120 BFD sessions.
 
-**Never do step 6 with a reflector session down.** In the lab, removing the lists while BGP was still reconnecting cut
-nearly every VLAN between switches until the sessions came back.
+**If step 5 fails, do nothing.** Every switch returns to its old config when its timer runs out, even one we cannot
+reach.
 
-BFD is independent of EVPN: if the window runs long, skip step 9 and do it another night. Undo it with
-`no bfd default` and `no ospfv3 bfd`. Step 7 can wait for another night too.
+**Confirm every switch or none.** If only some are confirmed when the timers run out, the fabric splits into an old half
+and a new half that cannot talk. So do not start step 6 unless every switch answers, and leave a few minutes to fix one
+that fails.
 
-**Rollback, in this order:** BFD off, tunnel addresses back to `Loopback0`, flood lists back, VLAN stanzas out, BGP out.
-The flood lists hold the old addresses, so they are useless until the tunnels are back on them. In the lab this lost 0.2 s at most. Removing BGP first loses about a second.
+**If one switch misses the commit,** it is cut off, and so is anything behind it. Commit it late or let all of them
+revert. It cannot disturb the rest.
 
-Afterwards, delete the flood-list code from the templates.
+**To go back after step 6:** `configure replace flash:before-cutover` on every switch at once. It is the same outage
+again. In the lab, nothing of the new config was left behind.
 
-### Phase 3 — Remove the old addresses
+**Not decided: BGP culling.** Participants also peer directly with each other. Those sessions would survive a 20 s
+outage, and lose that traffic. Blocking BGP on every participant port 10 minutes earlier (RFC 8327) moves the traffic
+away first. The access lists are already on every switch. But it is a second change on every participant port, and 29
+of them have another access list there that has to go back afterwards.
 
-A week after the window: remove `network 100.64.0.0/10` from OSPF and delete `Loopback0` on every switch. Update the
-`lo0` DNS records and NetBox, and mark 100.64.50.0/24 and 100.64.96.0/19 deprecated.
+### Afterwards
 
-**Leave the OSPF router IDs on their old values** until each switch next reloads for an EOS upgrade. A router ID is only
-a label, and changing it cut the switch off for about 12 s in the lab.
+Update the `lo0` DNS records, mark 100.64.50.0/24 and 100.64.96.0/19 deprecated in NetBox, and delete the flood-list
+code from the templates.
 
 ### Lab results
 
 EOS 4.32.5.1M, 14 switches, 28 backbone links, 55 hosts, 36 VLANs. Every row passed with no unplanned loop, duplicate or
 VLAN leak.
 
-| Test | Frames lost |
+| Test | Traffic lost for |
 |---|---|
-| New loopbacks, IPv6 on the links, OSPFv3, BGP sessions | None |
-| 26 links renumbered, one at a time, all as point-to-point | None to 0.2 s each |
-| The 2 links with no alternative path | 11 s and 15 s |
-| All VLANs into EVPN, then flood lists removed | None |
-| Tunnel addresses moved, one switch at a time | 0.2 s |
-| Tunnel addresses moved, all at once | 1.0 s |
-| Old addresses removed | None |
-| Router ID changed on one switch | 12 s |
-| Whole rollback, in order | 0.2 s |
-| Rollback with BGP removed first | Up to 1.0 s |
+| **The whole cutover, committed everywhere at once** (three runs) | 17–22 s |
+| Nobody confirms: every switch reverts by itself | Reverted; not timed |
+| Undo after confirming | 21 s |
+| One switch misses the commit | That switch and one behind it, until it commits. The rest as above. |
+| BFD turned on | None |
 | Backbone link cut, `sfo02`–`scl02` | About 0.2 s |
 | Circuit fails silently, OSPF only | 41 s |
-| The same with BFD | 0.8 to 1.0 s |
-| BFD turned on, half the switches and then the rest, and off again | None |
+| The same with BFD | 0.5 to 1.0 s |
+| The same with BFD, just after another failure: default OSPF timers | 4.5 s |
+| The same, with the faster timers | 1.0 s |
 | BGP process crash on one switch, no graceful restart | 2.5 s |
 | BGP crash on all three reflectors, no graceful restart | 3.8 s |
 | The same with graceful restart | 0.5 s |
-| All three reflectors shut down, no flood lists | **Everything between switches, until they return** |
-| The same, with the flood lists kept | None, at about 10 times the backbone packets |
+| All three reflectors shut down | **Everything between switches, until they return** |
+| The same, if the flood lists were kept | None, at about 10 times the backbone packets |
 
 The lab cannot show ASIC behavior, storm control, real commit times or congestion.
 
@@ -420,6 +399,7 @@ The lab cannot show ASIC behavior, storm control, real commit times or congestio
 | Stay as we are | Works. Every new switch keeps meaning edits on all the others, and the `cr1`s stay outside. |
 | Keep the flood lists as a safety net | Survives losing every reflector, but by flooding everything, which storm control would mostly drop. Both must be maintained. |
 | Move one VLAN or one switch at a time | Every switch already moved floods most of its unicast until the last one is done |
+| Renumber without an outage, on a second loopback | Worked in the lab, but took four phases, 28 separate link changes and old addresses left over for weeks. An announced window makes it pointless. |
 | EVPN over SR-MPLS | Moves every service to a new encapsulation. Mixing the two needs gateway hardware that 8 of our 15 switches (7280SR) lack. Also needs entropy labels for our parallel links, and breaks the backbone sFlow view our capacity planning uses. |
 | IS-IS instead of OSPF | Worked in the lab, and one protocol would cover IPv4 and IPv6. But fewer people know it, and OSPF does the job. |
 | Public IPv4 for the underlay (doc 002) | Nothing outside the switches ever sees these addresses |

@@ -2,7 +2,7 @@
 
 ## Status: Draft / Request for Comment
 
-**2026-12-20:** [Doc 018](018-evpn-fabric.md) settles the Arista fabric: 10.64.0.0/16 and 2620:11a:b001::/48, neither
+**2026-12-20:** [Doc 018](018-evpn-fabric.md) settles the Arista fabric: 10.128.0.0/16 and 2620:11a:b001::/48, neither
 announced. Its underlay only carries VXLAN, so no customer traceroute ever shows it. The choices below still stand for the
 transit routers.
 
