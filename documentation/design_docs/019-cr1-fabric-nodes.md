@@ -107,7 +107,7 @@ None of these should share a window. Each has its own rollback and a soak before
 | A | PAID and FREE VPRNs to GRE, still over VLAN 1407 | Brief, if any. Tests GRE alone. |
 | B | Core swap: delete VLAN 1407 on both `cr1`s and both switch ports, then add VLAN 10 to OSPF | AS40271 outage. `cr1.scl02` loses upstream transit during it. |
 | C | Base router AS from 40271 to 12276 | Reloads about 1.4M routes between the `cr1`s |
-| D | Loopback renumber (doc 002) | Resets `cr1` sessions |
+| D | Loopbacks and VLAN 10 links into the fabric's 10.64.0.0/16 and 2620:11a:b001::/48 (doc 018) | Resets `cr1` sessions |
 | E | Reflector sessions, then one unused VLAN with client ports on a `cr1` and a switch | None |
 | F | Customer VLANs, one at a time, upstream transit last in its own window | That customer's BGP sessions reset |
 | G | Client ports for private and transit LANs | None |

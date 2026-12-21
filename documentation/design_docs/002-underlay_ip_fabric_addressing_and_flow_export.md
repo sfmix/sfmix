@@ -2,6 +2,10 @@
 
 ## Status: Draft / Request for Comment
 
+**2026-12-20:** [Doc 018](018-evpn-fabric.md) settles the Arista fabric: 10.64.0.0/16 and 2620:11a:b001::/48, neither
+announced. Its underlay only carries VXLAN, so no customer traceroute ever shows it. The choices below still stand for the
+transit routers.
+
 ## Summary
 
 As SFMIX expands from a pure Layer 2 exchange into offering IP routed services (transit via AS 40271), several related design questions have surfaced around IP addressing of the backbone underlay, flow telemetry export, and the relationship between the out-of-band management network and the in-band IP fabric. This document captures the current state, outlines the tensions, and proposes paths forward for group discussion.
