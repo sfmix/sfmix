@@ -1,0 +1,15 @@
+SFMIX software images and large binaries (deployed by ansible/roles/image_store)
+
+  /srv/images/<vendor>/<file>      keep the vendor's own file name
+
+Upload from a workstation, then record the checksum:
+
+  rsync -P -e 'ssh -J shell.sfmix.org' FILE backup01.scl04.sfmix.org:/srv/images/arista/
+  ssh -J shell.sfmix.org backup01.scl04.sfmix.org \
+    'cd /srv/images/arista && sha256sum FILE >> SHA256SUMS'
+
+Check it against the vendor's published checksum. Check a directory: sha256sum -c SHA256SUMS
+
+SSH only, for operators. Vendor images are licensed: never put them on a public web server.
+Not backed up. It is one copy, on pve01.scl04's raidz2 pool. Keep another copy of
+anything that can't be downloaded or built again.

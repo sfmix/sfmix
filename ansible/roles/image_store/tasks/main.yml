@@ -1,0 +1,31 @@
+---
+# Software images and other large binaries, on backup01.scl04. The disk is a
+# thin zvol (VM 109 scsi2, ext4 LABEL=images), separate from /srv/backup so that
+# images can't fill the backup volume. Operators reach it over SSH only.
+# Grow: qm resize 109 scsi2 +NG, then resize2fs.
+- name: "Image store: mount the data disk"
+  ansible.posix.mount:
+    path: /srv/images
+    src: LABEL=images
+    fstype: ext4
+    opts: defaults,discard,nofail
+    passno: "2"
+    state: mounted
+
+# setgid: anything uploaded stays in the operators' group.
+- name: "Image store: directories"
+  ansible.builtin.file:
+    path: "/srv/images{{ item }}"
+    state: directory
+    owner: root
+    group: sfmix
+    mode: u=rwx,g=rwxs,o=
+  loop: ["", /arista, /juniper, /nokia, /vyos]
+
+- name: "Image store: README"
+  ansible.builtin.copy:
+    src: README
+    dest: /srv/images/README
+    owner: root
+    group: sfmix
+    mode: u=rw,g=r,o=

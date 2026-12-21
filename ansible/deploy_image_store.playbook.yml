@@ -1,0 +1,8 @@
+---
+# Software image store at backup01.scl04:/srv/images.
+#   ansible-playbook deploy_image_store.playbook.yml --vault-password-file ~/.sfmix_ansible_vault
+- name: "Image store"
+  hosts: backup
+  become: true
+  roles:
+    - image_store
