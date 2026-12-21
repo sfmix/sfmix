@@ -285,6 +285,8 @@ sessions over time and RPKI and filtering statistics over time.
     with the few API calls needed to render them. Everything that asks a route server stays
     closed. Browsers are still challenged on both pages, because people need the cookie for
     the rest of Alice.
+  - `/llms.txt` and `/agents.txt` (one file, `llms.txt.j2`) point robots at the manifest, as
+    does a comment in robots.txt. Deploy them with `--tags alice_nginx`.
   - Nothing changes on the route servers.
 - **Monitoring:** Prometheus probes each source's public `index.json` through blackbox_exporter
   (`alice-snapshots` job). Alice rewrites that file only when it publishes a snapshot, so its

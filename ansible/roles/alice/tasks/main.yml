@@ -138,7 +138,18 @@
     - name: "Install Anubis in front of Alice"
       ansible.builtin.include_tasks: anubis.yml
 
+    # alice_nginx: only the vhost and llms.txt, without touching Alice.
+    - name: "Template llms.txt"
+      tags: [alice_nginx]
+      ansible.builtin.template:
+        src: llms.txt.j2
+        dest: "{{ alice_llms_txt_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
     - name: "Template nginx vhosts config"
+      tags: [alice_nginx]
       ansible.builtin.template:
         src: nginx-vhosts.conf.j2
         dest: /etc/nginx/conf.d/vhosts.conf

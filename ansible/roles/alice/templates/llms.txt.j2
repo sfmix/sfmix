@@ -1,0 +1,35 @@
+# SFMIX Route Browser
+
+> The routes that networks announce to the route servers of SFMIX, the San Francisco Metropolitan Internet eXchange. Robots and scripts: use the daily bulk files, starting at the manifest: https://{{ alice_domain }}/data/manifest.json
+
+The manifest is a JSON document with the latest snapshot of every route server: for each file its path, format, content, size and SHA-256, plus the counts of paths and peers. All paths in it are relative to https://{{ alice_domain }}/data/.
+
+The web pages and the API under /api/v1/ are for people. Almost all of it refuses clients that are not a browser, because lookups put load on the route servers. Please do not crawl them, everything they show about routes is in the files. The files under /data/ need no login, key or browser.
+
+## Data
+
+- [Manifest](https://{{ alice_domain }}/data/manifest.json): start here, latest snapshot of every route server
+- Earlier snapshots: `sources[].index` in the manifest is the path of a JSON index of all snapshots of a route server, latest first
+- [File formats](https://github.com/jof/alice-lg/blob/{{ alice_git_repo_version }}/doc/snapshots.md): what is in the files, and what `omits` in the manifest means
+
+Files of a snapshot, by `format` and `content`:
+
+- `parquet`, `all`: accepted and filtered routes, one row per path, with RPKI state and the reasons for filtering. The easiest to query, also remotely (DuckDB)
+- `mrt-table-dump-v2`, `accepted` and `filtered`: gzipped MRT (RFC 6396), for bgpdump, bgpkit-parser and pybgpstream
+- `json`, `neighbors`: the networks connected to the route server
+
+## Use
+
+    curl -s https://{{ alice_domain }}/data/manifest.json | jq -r '.sources[].latest.files[].path'
+
+- Snapshots are made once a day, shortly after 00:00 UTC. Polling more often than hourly gains nothing
+- Published snapshot files never change, so keep them. The manifest has an ETag for conditional requests
+- At most {{ alice_snapshots_limit_conn }} parallel requests per address, more are answered with 429
+- License: CC BY 4.0, please credit SFMIX
+- Contact: tech-c@sfmix.org
+
+## Optional
+
+- [Data page](https://{{ alice_domain }}/data): the same files, for people
+- [Route servers](https://sfmix.org/route-servers/): addresses, policy and BGP communities
+- [SFMIX](https://sfmix.org/llms.txt): about the exchange

@@ -52,8 +52,17 @@ server {
     # snapshots are open to robots. "$" ends an exact path (RFC 9309).
     location = /robots.txt {
         default_type text/plain;
-        return 200 "User-agent: *\n{% for path in alice_robots_allow_pages %}Allow: {{ path }}${dollar}\n{% endfor %}{% for path in alice_robots_allow_prefixes %}Allow: {{ path }}\n{% endfor %}{% for path in alice_robots_disallow %}Disallow: {{ path }}\n{% endfor %}";
+        return 200 "# Robots and scripts: start at https://{{ alice_domain }}/data/manifest.json\n# About the data: https://{{ alice_domain }}/llms.txt\n\nUser-agent: *\n{% for path in alice_robots_allow_pages %}Allow: {{ path }}${dollar}\n{% endfor %}{% for path in alice_robots_allow_prefixes %}Allow: {{ path }}\n{% endfor %}{% for path in alice_robots_disallow %}Disallow: {{ path }}\n{% endfor %}";
     }
+
+    # What robots and scripts should use, one file with two names.
+{% for name in ["llms.txt", "agents.txt"] %}
+    location = /{{ name }} {
+        alias {{ alice_llms_txt_file }};
+        default_type text/plain;
+        charset utf-8;
+    }
+{% endfor %}
 
     # Static assets. Alice serves these with no cache headers, so every visit
     # was a full cold load (~20 requests). /static/ files are content-hashed

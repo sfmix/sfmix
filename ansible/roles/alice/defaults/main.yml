@@ -33,9 +33,14 @@ alice_robots_allow_pages:
 # Prefixes robots may fetch. nginx serves these without Anubis.
 alice_robots_allow_prefixes:
   - /data/
+  - /llms.txt
+  - /agents.txt
   - /static/
   - /theme/
   - /assets/
+
+# Served as /llms.txt and /agents.txt, points robots at the RIB snapshots.
+alice_llms_txt_file: /etc/nginx/alice-llms.txt
 
 # Anubis (https://anubis.techaro.lol) sits between nginx and Alice. Declared bots
 # and non-browser clients get a 403; browsers solve a short proof-of-work once a
