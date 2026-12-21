@@ -47,6 +47,7 @@ The cutover of doc 018 is one commit on every switch:
 ./migrate.py confirm          # within 5 minutes, or every switch goes back by itself
 ./migrate.py undo             # after confirming: back to the old config
 ./migrate.py stage bfd        # then commit and confirm it the same way
+./migrate.py stage cull       # before the cutover: block BGP on the peering LAN ports. `uncull` afterwards.
 ```
 
 `check.py` sends broadcast, unknown unicast and known unicast from every host in every VLAN and counts each copy at

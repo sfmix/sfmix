@@ -8,6 +8,8 @@
     ./migrate.py confirm cutover          # keep it
     ./migrate.py undo                     # after confirming: every switch back to its config from before the cutover
     ./migrate.py show|stage|commit|confirm bfd
+    ./migrate.py show|stage|commit|confirm cull       # before the cutover: block BGP on every peering LAN port
+    ./migrate.py show|stage|commit|confirm uncull     # after it: every port back to the access lists it had
 
 Everything but `plan` and `show` only ever talks to the ixlab containers on this machine.
 """
@@ -70,7 +72,23 @@ def bfd(name, ports):
     return ["router ospf 1", "   bfd default", *(x for p in FABRIC[name]["links"] if p in ports for x in (f"interface {p}", "   ospfv3 bfd"))]
 
 
-STEPS = {"cutover": cutover, "bfd": bfd}
+CULL = ["ip access-group DROP_BGP_BCP214_RFC8327_V4 in", "ipv6 access-group DROP_BGP_BCP214_RFC8327_V6 in"]
+
+
+def to_cull(name):
+    """A port that is already culled for its own reasons is left alone, both ways."""
+    return {p: lists for p, lists in FABRIC[name]["peering"].items() if lists != CULL}.items()
+
+
+def cull(name, ports):
+    return [x for p, _ in to_cull(name) if p in ports for x in (f"interface {p}", *("   " + c for c in CULL))]
+
+
+def uncull(name, ports):
+    return [x for p, lists in to_cull(name) if p in ports for x in (f"interface {p}", *("   no " + c for c in CULL), *("   " + x for x in lists))]
+
+
+STEPS = {"cull": cull, "cutover": cutover, "bfd": bfd, "uncull": uncull}
 
 
 def cli(name, lines):
@@ -101,7 +119,7 @@ def main():
         return plan()
     if args.action == "show":
         for name in args.switch or FABRIC:
-            print(f"! {name}", *STEPS[args.step](name, set(FABRIC[name]["links"]) | set(FABRIC[name]["strip"])), "!", sep="\n")
+            print(f"! {name}", *STEPS[args.step](name, set(FABRIC[name]["links"]) | set(FABRIC[name]["strip"]) | set(FABRIC[name]["peering"])), "!", sep="\n")
         return
     if LAB["stand_in"]:
         raise SystemExit("The stand-in lab does not run EOS. Rebuild without --stand-in.")
@@ -109,7 +127,9 @@ def main():
 
     def lines(name):
         if args.action == "stage":
-            config = [x.replace("Management1", "Management0") for x in STEPS[args.step](name, set(LAB["ports"][name]))]
+            # cEOS has no access lists on subinterfaces. The real switches do.
+            ports = {p for p in LAB["ports"][name] if "." not in p or "cull" not in args.step}
+            config = [x.replace("Management1", "Management0") for x in STEPS[args.step](name, ports)]
             return ([f"copy running-config flash:before-{args.step}"] if args.step == "cutover" else []) + [session, *config, "end"]
         return {"commit": [f"{session} commit timer {args.timer}"], "confirm": [f"{session} commit"],
                 "undo": ["configure replace flash:before-cutover"]}[args.action]

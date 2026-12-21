@@ -155,12 +155,16 @@ class Switch:
             return m[1] + str(max(int(m[2]), len(self.attachments(port))))
         return line
 
+    def exists(self, interface):
+        port = interface.split(".")[0]
+        return port in self.used or (port.startswith("Port-Channel") and any(m in self.used for m in self.members(port)))
+
     def eos_config(self):
         out = [LAB_PREAMBLE.rstrip(), *self.globals]
         for name, body in self.sections.items():
             port = name.removeprefix("interface ").split(".")[0]
-            wanted = port in self.used or any(m in self.used for m in self.members(port)) if port.startswith(("Eth", "Port")) else False
-            if KEEP_SECTION.match(name) or (name.startswith("interface ") and wanted):
+            wanted = name.startswith("interface ") and self.exists(port)
+            if KEEP_SECTION.match(name) or wanted:
                 kept = [x for x in body if not DROP_LINE.match(x.strip()) and not self.absent(x)]
                 if "   client untagged" in (x.rstrip().replace("      ", "   ") for x in body):
                     kept = [x for x in kept if x.strip() != "!"]
@@ -168,6 +172,15 @@ class Switch:
                     kept.append(f"   encapsulation dot1q vlan {vlan}")
                 out += [name, *(self.room_for_host(port, x) for x in kept), "!"]
         return "\n".join(out + ["end", ""])
+
+    def peering_ports(self):
+        """{port on a peering LAN: its IP access lists}, for BGP culling. LAG members are left out: EOS ignores lists there."""
+        out = {}
+        for port, body in self.interfaces.items():
+            lists = [x.split()[-1] for x in body if re.match(r"switchport (trunk allowed|access) vlan |vlan id ", x)]
+            if any(expand(x) & {998, 999} for x in lists) and not any(x.startswith("channel-group") for x in body):
+                out[port] = [x for x in body if re.match(r"(ip|ipv6) access-group .* in$", x)]
+        return out
 
     def underlay(self):
         """{interface: address} for every link that OSPF runs on, in use or not."""
@@ -197,6 +210,7 @@ def new_numbers(switches, links):
         fabric[s.name] |= {
             "strip": [p for p in s.underlay() if p not in fabric[s.name]["links"]],
             "vlans": sorted(s.vlans - s.suspended),
+            "peering": s.peering_ports(),
             "remove": [k for k in s.sections if k.startswith(("router bgp", "router l2-vpn"))]}
     return fabric
 
@@ -319,7 +333,7 @@ def main():
     }, indent=1))
     (BUILD / "lab.json").write_text(json.dumps({
         "stand_in": args.stand_in, "hosts": hosts, "fabric": fabric,
-        "ports": {s.name: sorted(s.used) for s in switches.values()},
+        "ports": {s.name: [i for i in s.interfaces if s.exists(i)] for s in switches.values()},
     }, indent=1))
     vlans = collections.Counter(a["vlan"] for h in hosts for a in h["attachments"])
     print(f"{len(switches)} switches, {len(links)} backbone links, {len(hosts)} hosts for {ports_in_use} client ports in use")
