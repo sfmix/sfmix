@@ -245,13 +245,8 @@ Rollback: stop the tee, restart sFlow-RT on 6343, repeat 3 and 4.
 
 `deploy_sflow.playbook.yml` (hosts `metrics`, role `sflow_rt`) does all of this in order. It installs and starts
 `sflow-demand` first, stages the tee's config and image, recreates sFlow-RT, and starts the tee right after. A handler
-then waits for sFlow-RT and runs 3. Rollback by hand:
-
-```
-docker stop sflow-tee && docker rm sflow-tee
-# remove -Dsflow.port from the role (sflow_rt_sflow_port) and rerun the playbook, or:
-docker rm -f sflow-rt  # then rerun deploy_sflow with the flag reverted
-```
+then waits for sFlow-RT and runs 3. Rollback by hand: `docker rm -f sflow-tee`, then recreate sFlow-RT without `-Dsflow.port`, on 6343 (drop
+the flag and the tee tasks from the role and rerun the playbook). `sflow-demand` can stay; it just stops receiving.
 
 ### Rollout record
 
