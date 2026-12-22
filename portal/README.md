@@ -169,8 +169,9 @@ The `ixp_portal` role (`ansible/roles/ixp_portal/`) performs these steps:
 3. Templates `.env` from vault-encrypted secrets (`ansible/roles/ixp_portal/templates/dotenv.j2`)
 4. Builds and starts the Docker container (`docker-compose up -d --build`)
 5. Runs Django migrations
-6. Ensures Let's Encrypt cert for `portal.sfmix.org` via certbot
-7. Deploys and enables Nginx reverse proxy vhost
+6. Prunes portal images older than a day and caps the Docker build cache at 3 GB
+7. Ensures Let's Encrypt cert for `portal.sfmix.org` via certbot
+8. Deploys and enables Nginx reverse proxy vhost
 
 ### Secrets
 
