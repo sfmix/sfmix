@@ -136,6 +136,17 @@ class RoleTests(TestCase):
         self.assertContains(r, "not traced in NetBox")  # the fabric findings box
         self.assertContains(r, "2 failing")
 
+    def test_rows_link_to_detail_and_back(self):
+        self.login(VOLUNTEER)
+        r = self.client.get("/admin/circuits/")
+        self.assertContains(r, 'class="cx-cid break-all"')
+        self.assertContains(r, '#c-103"')
+        self.assertNotContains(r, 'class="cx-sheet ')
+        r = self.client.get("/admin/circuits/?circuit=103")
+        self.assertContains(r, 'id="c-103" class="cx-row is-selected"')
+        self.assertContains(r, 'class="cx-sheet ')
+        self.assertRegex(r.content.decode(), r'data-close="\?[^"]*#c-103"')
+
     def test_detail_of_every_fixture_circuit_renders(self):
         # e.g. 107: a link with no far end and no utilization
         self.login(VOLUNTEER)
@@ -277,7 +288,16 @@ class CheckTests(SimpleTestCase):
     def test_checks_depend_on_status_and_type(self):
         self.assertEqual(self.results(_circuit(status="planned")), {})
         self.assertEqual(set(self.results(_circuit(type_slug="ip-transit"))), {"placeholder_id"})
-        self.assertNotIn("lldp", self.results(_circuit(status="provisioning")))
+        prov = self.results(_circuit(status="provisioning"))
+        self.assertIn("lldp", prov)
+        self.assertNotIn("on_map", prov)
+
+    def test_provisioning_failures_are_turn_up_warnings(self):
+        c = _circuit(status="provisioning")
+        r = self.results(c, _ctx(lldp={}, sflow_ports=set()))
+        self.assertEqual(r["sflow"][0], "warn")
+        self.assertTrue(r["sflow"][1].startswith("Before Activate: No sFlow counters"))
+        self.assertEqual(self.results(_circuit(), _ctx(sflow_ports=set()))["sflow"][0], "fail")
 
     def test_placeholder(self):
         self.assertEqual(self.results(_circuit(cid="acme-placeholder-02"))["placeholder_id"][0], "fail")
@@ -354,7 +374,7 @@ class HistoryAndMetricsTests(TestCase):
         with override_settings(CIRCUITS_SNAPSHOT_PATH=FIXTURE, LG_USE_FIXTURES=False):
             fams = {f.name: f for f in CircuitsCollector().collect()}
         failing = {s.labels["check"]: s.value for s in fams["sfmix_circuit_checks_failing"].samples}
-        self.assertEqual(failing["terminations"], 4)
+        self.assertEqual(failing["terminations"], 3)  # 107 is provisioning: a turn-up warning
         self.assertEqual(failing["on_map"], 0)  # warnings are not failures
         fabric = {s.labels["kind"]: s.value for s in fams["sfmix_circuit_fabric_findings"].samples}
         self.assertEqual(fabric, {"backbone": 1, "intra": 0})

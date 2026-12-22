@@ -113,7 +113,13 @@ body {
   --color-amber-300: #92400e;
   --color-amber-700: #fcd34d;
   --color-amber-800: #fde68a;
+  --color-blue-50:  #0c2a3a;
+  --color-blue-100: #12294a;
+  --color-blue-200: #0e4a66;
+  --color-blue-300: #1e5a8a;
   --color-blue-600: #60a5fa;
+  --color-blue-700: #93c5fd;
+  --color-blue-800: #bfdbfe;
   --color-portal-100: #312e81;
   --color-portal-700: #c7d2fe;
 }
@@ -857,4 +863,33 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
 }
 @media (min-width: 769px) {
   .nd-lport-head { top: calc(var(--nd-id-h, 0px) + .4rem); }
+}
+
+/* ── Circuits (/admin/circuits/) ──────────────────────────────────────
+   Whole rows are links: the circuit-ID anchor stretches over its row. The
+   selected row gets a tinted fill plus an accent bar so it reads in both
+   schemes. Below xl the detail is a full-screen sheet over the list (close
+   returns to the row); from xl it is a sticky side panel. */
+.cx-row { position: relative; cursor: pointer; transition: background-color .1s; }
+.cx-row:hover { background: light-dark(#f3f6f8, #1c3038); }
+.cx-row td:first-child { border-left: 4px solid transparent; }
+.cx-row.is-selected { background: light-dark(#e2f0f4, #1d4250); }
+.cx-row.is-selected td:first-child { border-left-color: var(--color-accent); }
+.cx-row { scroll-margin-top: 5rem; }
+.cx-cid { font-family: var(--font-mono); font-size: .85rem; font-weight: 600;
+  color: var(--color-primary-light-text); text-decoration: none; }
+.cx-row.is-selected .cx-cid { color: var(--color-primary-text); }
+.cx-cid::after { content: ""; position: absolute; inset: 0; }
+.cx-cid:focus-visible { outline: none; }
+.cx-row:has(.cx-cid:focus-visible) { box-shadow: inset 0 0 0 2px var(--color-primary-light-text); }
+.cx-stage-now { border-color: light-dark(#7fb6c4, #3f8fa3); background: light-dark(#e2f0f4, #1d4250);
+  color: var(--color-primary-text); font-weight: 600; }
+.cx-sheet-bar { display: none; }
+@media (max-width: 1279px) {
+  .cx-sheet { position: fixed; inset: 0; z-index: 60; overflow-y: auto; border-radius: 0;
+    border: 0; padding-top: 0; overscroll-behavior: contain; }
+  .cx-sheet-bar { display: flex; position: sticky; top: 0; z-index: 1; align-items: center;
+    justify-content: space-between; gap: .75rem; margin: 0 -1.25rem 1rem; padding: .75rem 1.25rem;
+    background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+  body:has(.cx-sheet) { overflow: hidden; }
 }

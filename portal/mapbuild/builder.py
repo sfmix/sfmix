@@ -362,7 +362,7 @@ def netbox_cables(topology, facts, port_circuits, nb):
         cap = sum(s for (d, _i), s in mem.items() if site_of(d) == a) or (sum(mem.values()) / 2)
         st = h.get("status")
         status = "planned" if gc in stubs else (
-            "up" if st == "active" else ("planned" if st == "planned" else "down"))
+            "up" if st == "active" else ("planned" if st in ("planned", "provisioning") else "down"))
         cables.append({
             "key": ("nb", gc), "a_site": a, "z_site": z, "members": mlist,
             "member_speed": dict(mem),

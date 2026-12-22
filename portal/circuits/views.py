@@ -163,7 +163,7 @@ def circuits(request):
     base_q = [("f", "1")] + [("type", t) for t in sorted(want_types)] + \
         [("status", s) for s in STATUS_ORDER if s in want_status]
     for c in rows:
-        c["href"] = "?" + urlencode(base_q + [("circuit", c["id"])])
+        c["href"] = "?" + urlencode(base_q + [("circuit", c["id"])]) + f"#c-{c['id']}"
 
     selected = None
     try:
@@ -193,7 +193,7 @@ def circuits(request):
         "generated_at": _when(snap.get("generated_at")),
         "fabric": snap.get("fabric") or [],
         "lldp_error": snap.get("lldp_error"),
-        "close_href": "?" + urlencode(base_q),
+        "close_href": "?" + urlencode(base_q) + (f"#c-{selected['id']}" if selected else ""),
         "netbox_url": snap.get("netbox_url") or settings.IXP_NETBOX_URL,
     })
     return render(request, "circuits/circuits.html", ctx)

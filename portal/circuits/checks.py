@@ -4,6 +4,10 @@ Every check is a function here. It takes one circuit from the snapshot and the
 shared Context, and returns (status, message): PASS, WARN or FAIL. Which checks
 apply depends on the circuit's status and type.
 
+A circuit in provisioning (delivered or ordered, not yet in service) runs the
+in-service checks too, as its turn-up list: there a failure is only a warning,
+because nothing is broken until the circuit is marked active.
+
 For now nothing blocks: each check's ``blocking`` flag is off, so a failure
 shows as a warning on the page. Turning one on is a one-line change here, once
 the portal has actions (doc 020 rollout step 5).
@@ -71,6 +75,8 @@ def run(circuit, ctx):
     out = []
     for c in applicable(circuit):
         status, message = c.func(circuit, ctx)
+        if status == FAIL and circuit["status"] == "provisioning":
+            status, message = WARN, "Before Activate: " + message
         out.append({"check": c.name, "title": c.title, "status": status,
                     "message": message, "blocking": c.blocking})
     return out
@@ -116,8 +122,7 @@ def xconnect_label(c, ctx):
 @check("traced", "Traced from switch to switch", BUILT, BACKBONE_TYPES)
 def traced(c, ctx):
     if not c["links"]:
-        status = WARN if c["status"] == "provisioning" else FAIL
-        return status, "No core port's NetBox trace runs through this circuit."
+        return FAIL, "No core port's NetBox trace runs through this circuit."
     stubs = [l for l in c["links"] if not l["z"]]
     if stubs:
         ends = ", ".join("%s %s" % (l["a"]["device"], l["a"]["ifname"]) for l in stubs)
@@ -125,7 +130,7 @@ def traced(c, ctx):
     return PASS, ""
 
 
-@check("lldp", "LLDP agrees with NetBox", IN_SERVICE, BACKBONE_TYPES)
+@check("lldp", "LLDP agrees with NetBox", BUILT, BACKBONE_TYPES)
 def lldp(c, ctx):
     if ctx.lldp_devices is None:
         return WARN, "The looking glass returned no LLDP this run."
@@ -152,7 +157,7 @@ def lldp(c, ctx):
     return PASS, ""
 
 
-@check("sflow", "sFlow counters on its ports", IN_SERVICE, BACKBONE_TYPES)
+@check("sflow", "sFlow counters on its ports", BUILT, BACKBONE_TYPES)
 def sflow(c, ctx):
     if ctx.sflow_ports is None:
         return WARN, "Prometheus was unavailable this run."

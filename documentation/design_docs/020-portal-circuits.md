@@ -406,7 +406,9 @@ and on the network map. LLDP comes from the looking glass anonymously, since cor
 backbone lint runs in the same pass and lists LLDP links that NetBox cannot trace; `netbox_backbone_lint.py` is gone. A
 changed result, or a NetBox status change, is written to the circuit's history (`CircuitEvent`). `/metrics/` exports
 `sfmix_circuit_checks_failing{check}`, `sfmix_circuit_fabric_findings{kind}` and
-`sfmix_circuit_snapshot_timestamp_seconds`. No alert rule yet.
+`sfmix_circuit_snapshot_timestamp_seconds`. No alert rule yet. A circuit in provisioning (delivered but still being
+turned up, like nuq01's first fibers) runs the in-service checks too, as its turn-up list: a failure there is a warning
+prefixed "Before Activate", and the network map draws it as planned rather than down.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

@@ -813,8 +813,8 @@
     {
      "check": "terminations",
      "title": "Terminations at both ends",
-     "status": "fail",
-     "message": "Z termination is not cabled.",
+     "status": "warn",
+     "message": "Before Activate: Z termination is not cabled.",
      "blocking": false
     },
     {
@@ -827,8 +827,22 @@
     {
      "check": "traced",
      "title": "Traced from switch to switch",
-     "status": "fail",
-     "message": "The trace from switch01.pop4 Ethernet12/1 does not reach a far switch.",
+     "status": "warn",
+     "message": "Before Activate: The trace from switch01.pop4 Ethernet12/1 does not reach a far switch.",
+     "blocking": false
+    },
+    {
+     "check": "lldp",
+     "title": "LLDP agrees with NetBox",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "sflow",
+     "title": "sFlow counters on its ports",
+     "status": "pass",
+     "message": "",
      "blocking": false
     }
    ]

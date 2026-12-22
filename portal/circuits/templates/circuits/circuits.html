@@ -23,7 +23,7 @@
 </p>
 
 {% if request.GET.refreshing %}
-<div class="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800 mb-4">
+<div class="nd-alert info rounded-lg p-3 text-sm mb-4">
   {% translate "Refresh queued. It takes a minute or two; reload to see it." %}
 </div>
 {% endif %}
@@ -47,7 +47,7 @@
 {% endif %}
 
 {% if fabric %}
-<details class="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-900 mb-4">
+<details class="nd-alert crit rounded-lg p-3 text-sm mb-4" style="display: block">
   <summary class="cursor-pointer font-medium">
     {% blocktranslate count n=fabric|length %}{{ n }} link the switches see over LLDP is not traced in NetBox{% plural %}{{ n }} links the switches see over LLDP are not traced in NetBox{% endblocktranslate %}
   </summary>
@@ -86,32 +86,32 @@
     <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
       <tr>
         <th class="px-3 py-2 font-medium">{% translate "Circuit" %}</th>
-        <th class="px-3 py-2 font-medium">{% translate "Type" %}</th>
+        <th class="hidden md:table-cell px-3 py-2 font-medium">{% translate "Type" %}</th>
         <th class="px-3 py-2 font-medium">{% translate "Status" %}</th>
-        <th class="px-3 py-2 font-medium">{% translate "Sites" %}</th>
-        <th class="px-3 py-2 font-medium">{% translate "Carries" %}</th>
-        <th class="px-3 py-2 font-medium">{% translate "p95" %}</th>
+        <th class="hidden sm:table-cell px-3 py-2 font-medium">{% translate "Sites" %}</th>
+        <th class="hidden lg:table-cell px-3 py-2 font-medium">{% translate "Carries" %}</th>
+        <th class="hidden sm:table-cell px-3 py-2 font-medium">{% translate "p95" %}</th>
         <th class="px-3 py-2 font-medium">{% translate "Checks" %}</th>
       </tr>
     </thead>
     <tbody class="divide-y divide-gray-100">
       {% for c in rows %}
-      <tr class="{% if selected and selected.id == c.id %}bg-blue-50{% else %}hover:bg-gray-50{% endif %}">
-        <td class="px-3 py-2">
-          <a href="{{ c.href }}" class="font-mono text-xs text-blue-700 hover:underline">{{ c.cid }}</a>
-          <div class="text-xs text-gray-500">{{ c.provider }}</div>
+      <tr id="c-{{ c.id }}" class="cx-row{% if selected and selected.id == c.id %} is-selected{% endif %}">
+        <td class="px-2 sm:px-3 py-2">
+          <a href="{{ c.href }}" class="cx-cid break-all"{% if selected and selected.id == c.id %} aria-current="true"{% endif %}>{{ c.cid }}</a>
+          <div class="text-xs text-gray-500">{{ c.provider }}<span class="sm:hidden"> · {{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</span></div>
         </td>
-        <td class="px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{{ c.type }}</td>
-        <td class="px-3 py-2 whitespace-nowrap">{% include "circuits/_status.html" with status=c.status stage=c.stage %}
-          {% if c.placeholder %}<span class="text-xs text-amber-700">{% translate "placeholder ID" %}</span>{% endif %}</td>
-        <td class="px-3 py-2 text-xs whitespace-nowrap">{{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</td>
-        <td class="px-3 py-2 text-xs">
+        <td class="hidden md:table-cell px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{{ c.type }}</td>
+        <td class="px-2 sm:px-3 py-2">{% include "circuits/_status.html" with status=c.status stage=c.stage %}
+          {% if c.placeholder %}<span class="block text-xs text-amber-700">{% translate "placeholder ID" %}</span>{% endif %}</td>
+        <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap">{{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</td>
+        <td class="hidden lg:table-cell px-3 py-2 text-xs">
           {% if c.carries %}{{ c.carries }}{% elif c.other_use %}<span class="text-gray-500">{{ c.other_use }}</span>{% else %}<span class="text-gray-400">—</span>{% endif %}
         </td>
-        <td class="px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
-        <td class="px-3 py-2 text-xs whitespace-nowrap">
-          {% if c.checks_fail %}<span class="inline-block bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">{{ c.checks_fail }} {% translate "failing" %}</span>{% endif %}
-          {% if c.checks_warn %}<span class="inline-block bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ c.checks_warn }} {% translate "warn" %}</span>{% endif %}
+        <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
+        <td class="px-2 sm:px-3 py-2 text-xs">
+          {% if c.checks_fail %}<span class="inline-block whitespace-nowrap bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">{{ c.checks_fail }} {% translate "failing" %}</span>{% endif %}
+          {% if c.checks_warn %}<span class="inline-block whitespace-nowrap bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ c.checks_warn }} {% translate "warn" %}</span>{% endif %}
           {% if c.checks and not c.checks_fail and not c.checks_warn %}<span class="text-green-700">✓</span>{% endif %}
         </td>
       </tr>
@@ -124,15 +124,19 @@
 
 {% if selected %}
 {% with c=selected %}
-<aside class="bg-white border border-gray-200 rounded-lg p-5 self-start xl:sticky xl:top-4">
+<aside class="cx-sheet bg-white border border-gray-200 rounded-lg p-5 self-start xl:sticky xl:top-4" aria-label="{% translate 'Circuit detail' %}" data-close="{{ close_href }}">
+  <div class="cx-sheet-bar">
+    <a href="{{ close_href }}" class="text-sm font-medium text-blue-600">&larr; {% translate "All circuits" %}</a>
+    <span class="font-mono text-xs text-gray-500 truncate">{{ c.cid }}</span>
+  </div>
   <div class="flex items-start justify-between gap-3">
     <div>
       <div class="font-mono text-base font-semibold">{{ c.cid }}</div>
       <div class="text-sm text-gray-500">{{ c.provider }} · {{ c.type }}</div>
     </div>
     <div class="flex items-center gap-3 text-xs">
-      <a href="{{ c.netbox_url }}" class="text-blue-700 hover:underline" rel="noopener">{% translate "NetBox" %} &rarr;</a>
-      <a href="{{ close_href }}" class="text-gray-500 hover:text-gray-800" aria-label="{% translate 'Close' %}">✕</a>
+      <a href="{{ c.netbox_url }}" class="text-blue-600 hover:underline" rel="noopener">{% translate "NetBox" %} &rarr;</a>
+      <a href="{{ close_href }}" class="hidden xl:inline text-gray-500 hover:text-gray-800" aria-label="{% translate 'Close' %}">✕</a>
     </div>
   </div>
   {% if c.description %}<p class="text-sm text-gray-600 mt-2">{{ c.description }}</p>{% endif %}
@@ -147,7 +151,7 @@
   <ol class="flex flex-wrap items-center gap-1 text-xs">
     {% for s in c.lifecycle %}
     <li class="px-2 py-1 rounded-md border
-      {% if s.current %}{% if c.offline %}border-red-300 bg-red-50 text-red-800 font-semibold{% else %}border-blue-300 bg-blue-50 text-blue-800 font-semibold{% endif %}
+      {% if s.current %}{% if c.offline %}border-red-300 bg-red-50 text-red-800 font-semibold{% else %}cx-stage-now{% endif %}
       {% elif s.done %}border-gray-200 text-gray-500{% else %}border-dashed border-gray-300 text-gray-400{% endif %}">
       {{ s.name }}{% if s.current and c.offline %} · {% translate "Offline" %}{% endif %}
     </li>
@@ -272,4 +276,11 @@
 {% block extra_scripts %}
 <script src="{% static 'js/vendor/uPlot.iife.min.js' %}"></script>
 <script src="{% static 'js/traffic-charts.js' %}"></script>
+<script>
+// Escape closes the circuit detail (sheet on narrow screens, panel on wide).
+document.addEventListener("keydown", function (e) {
+  var sheet = document.querySelector(".cx-sheet");
+  if (e.key === "Escape" && sheet && !e.defaultPrevented) location.href = sheet.dataset.close;
+});
+</script>
 {% endblock %}
