@@ -16,6 +16,16 @@ ixp_portal_listen_port: 8000
 ixp_portal_static_dir: /opt/sfmix/portal-static
 ixp_portal_map_public_dir: /opt/sfmix/map-public
 
+# Street-level basemap for the circuit route map (design doc 020): a Protomaps
+# OpenStreetMap extract of the Bay Area, made on the deploying machine with
+#   network-map/basemap/fetch_tiles.py --build <YYYYMMDD>
+# and copied to the host, where nginx serves it to route viewers only. Empty: no
+# street basemap; the route map draws the committed water and freeways. To
+# update: fetch a newer build, set it here, deploy (older builds are removed).
+ixp_portal_basemap_build: "20261221"
+ixp_portal_basemap_src: "{{ lookup('env', 'HOME') }}/.cache/sfmix-basemap"
+ixp_portal_basemap_dir: /opt/sfmix/basemap
+
 # OIDC (Authentik)
 ixp_portal_oidc_client_id: portal
 ixp_portal_oidc_provider_url: "https://login.sfmix.org/application/o/portal"

@@ -5,8 +5,10 @@ policy decorator (policy.py; tests enforce it), which also marks the response
 ``no-store``. The pages load only the portal's own scripts and basemap.
 """
 import os
+import re
 
-from django.http import FileResponse, Http404
+from django.conf import settings
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -73,7 +75,9 @@ def route(request, circuit_id):
         "accepted": {"path": accepted.path, "trust": accepted.trust} if accepted and accepted.path else None,
         "proposals": [{"id": p.id, "path": p.path} for p in proposals if p.path and not p.is_accepted],
     }
+    build = settings.CIRCUITS_BASEMAP_BUILD
     return render(request, "circuits/route.html", {
+        "basemap_tiles": reverse("circuits:basemap_tile", args=[build, "tiles.json"]) if build else "",
         "flash": request.session.pop("circuits_flash", []),
         "c": c, "stage": STAGE_NAMES.get(c["status"], c["status"]),
         "accepted": accepted, "proposals": proposals, "files": files,
@@ -178,3 +182,37 @@ def route_mine(request, circuit_id):
     _mine([circuit_id])
     _flash(request, "ok", "Mining again; reload in a minute.")
     return redirect("circuits:route", circuit_id=circuit_id)
+
+
+# ── Basemap tiles ───────────────────────────────────────────────────────────
+# Public OpenStreetMap data, served by the portal so no tile provider sees which
+# places an operator looks at. In production the host nginx serves the files
+# and asks basemap_check (a fixed URL: the tile coordinates never reach gunicorn's
+# access log), with its own access log off for the tiles.
+
+@policy.check_route_viewer
+def basemap_check(request):
+    return HttpResponse(status=204)
+
+
+_TILE_PATH = re.compile(r"^(tiles\.json|\d{1,2}/\d{1,6}/\d{1,6}\.mvt|fonts/[A-Za-z ]{1,40}/\d{1,5}-\d{1,5}\.pbf)$")
+
+
+@policy.require_route_viewer
+def basemap_dev_tile(request, build, rest):
+    """DEBUG only: serve a local extract the way nginx does in production."""
+    root = settings.CIRCUITS_BASEMAP_DEV_DIR
+    if not (settings.DEBUG and root) or not re.fullmatch(r"\d{8}", build) or not _TILE_PATH.match(rest):
+        raise Http404
+    path = os.path.join(root, build, rest)
+    if not os.path.isfile(path):
+        raise Http404
+    resp = FileResponse(open(path, "rb"))
+    if rest.endswith(".mvt"):
+        resp["Content-Type"] = "application/vnd.mapbox-vector-tile"
+        resp["Content-Encoding"] = "gzip"
+    elif rest.endswith(".pbf"):
+        resp["Content-Type"] = "application/x-protobuf"
+    else:
+        resp["Content-Type"] = "application/json"
+    return resp

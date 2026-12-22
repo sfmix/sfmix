@@ -46,3 +46,19 @@ Pipeline it runs:
 The osmdata "simplified" source is already generalized; for crisper close-zoom
 shoreline swap in the full `water-polygons-split-3857.zip` (~800 MB) — but that
 is overkill for this stylized, orientation-only basemap.
+
+## Street-level tiles for the portal's route map
+
+The circuit route map (portal, design doc 020) needs street detail this GeoJSON
+basemap cannot carry. `fetch_tiles.py` copies the Bay Area out of a Protomaps
+OpenStreetMap daily build (PMTiles, read with HTTP ranges, stdlib only) into a
+static tile directory, with Noto Sans label glyphs:
+
+```
+network-map/basemap/fetch_tiles.py --build 20261221      # -> ~/.cache/sfmix-basemap/20261221/
+```
+
+Set `ixp_portal_basemap_build` to the same build and deploy the portal: the role
+copies the directory to the host, and nginx serves it to route viewers only, with
+no access log. Not committed: a few hundred MB. Attribution: © OpenStreetMap
+contributors, Protomaps.

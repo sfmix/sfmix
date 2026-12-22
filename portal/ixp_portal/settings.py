@@ -319,6 +319,13 @@ CIRCUITS_SNAPSHOT_PATH = os.environ.get(
 # Carrier route files (NDA; doc 020): the private db volume, never served by nginx.
 CIRCUITS_ROUTES_DIR = os.environ.get(
     "CIRCUITS_ROUTES_DIR", str(BASE_DIR / "db" / "circuits" / "routes"))
+# Street-level basemap for the route map: a Protomaps OSM extract made on a laptop
+# (network-map/basemap/fetch_tiles.py). In production the host nginx serves it at
+# /admin/circuits/basemap/tiles/<build>/ behind the route-viewer check, with no
+# access log. Empty: the route map falls back to the committed water and freeways.
+CIRCUITS_BASEMAP_BUILD = os.environ.get("CIRCUITS_BASEMAP_BUILD", "")
+# DEBUG only: a local extract directory (holding <build>/) for Django to serve.
+CIRCUITS_BASEMAP_DEV_DIR = os.environ.get("CIRCUITS_BASEMAP_DEV_DIR", "")
 
 # --- Django-Q2 background jobs ---
 # DB-backed ORM broker (no Redis): tasks + schedules ride the existing SQLite DB

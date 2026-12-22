@@ -21,13 +21,13 @@
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
   <div class="min-w-0">
     {% if has_geometry %}
-    <div id="route-map" class="route-map" data-water="{% static 'mapdata/basemap-water.json' %}"
+    <div id="route-map" class="route-map" data-tiles="{{ basemap_tiles }}" data-water="{% static 'mapdata/basemap-water.json' %}"
          data-roads="{% static 'mapdata/basemap-roads.json' %}"></div>
     {{ map_data|json_script:"route-data" }}
     <div class="flex flex-wrap gap-4 text-xs text-gray-500 mt-2">
       {% if map_data.accepted %}<span><span class="route-key route-key-accepted"></span>{% translate "Accepted route" %}</span>{% endif %}
       {% if map_data.proposals %}<span><span class="route-key route-key-proposal"></span>{% translate "Proposals" %}</span>{% endif %}
-      <span>{% translate "Basemap: water and major roads, served by the portal." %}</span>
+      <span>{% if basemap_tiles %}{% translate "Basemap: © OpenStreetMap contributors, Protomaps; served by the portal." %}{% else %}{% translate "Basemap: water and major roads, served by the portal." %}{% endif %}</span>
     </div>
     {% else %}
     <div class="route-map route-map-empty text-sm text-gray-500">

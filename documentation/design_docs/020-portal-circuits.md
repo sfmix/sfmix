@@ -104,7 +104,11 @@ Rules for route data:
 - Store files and exact routes on the portal's private `db` volume, never under a path nginx serves, and never in
   `map.json` or `map-links.json`. A test checks that the public map build never reads them.
 - Responses carry `Cache-Control: no-store`. These views accept no API tokens and load no third-party scripts.
-- The basemap is served by the portal itself, so no tile provider sees which places a reviewer looks at.
+- The basemap is served by the portal itself, so no tile provider sees which places a reviewer looks at. The
+  street-level tiles (a Protomaps OpenStreetMap extract of the Bay Area, made on a laptop with
+  `network-map/basemap/fetch_tiles.py` and copied by the portal role) are served by the host nginx to route viewers
+  only, through an `auth_request` to a fixed Django URL, with no access log: tile coordinates would record where a
+  reviewer was looking.
 - Exact routes never go in this repo, the public map, metrics, logs or Slack. Synthetic routes only in tests and
   fixtures.
 - Add the `db` volume to the fleet backups (doc 013). Access to the backup host counts as access to the routes.
@@ -456,6 +460,10 @@ the Boldyn network map alone is 116 KB. DLR-Metro, DLRMXC770107 and HE #4757047 
 cross-connects); FBDK/532999//ZFS has no A site in NetBox yet. The Boldyn backhaul circuits (SO-00000231-0001 to -0003,
 DF-00000231-0004) are routed over Boldyn's customer network map of 2025-11-13, so they are derived until Boldyn sends
 as-built files.
+
+Street-level basemap built 2026-12-22: the route map draws roads by class, rail, buildings, parks, water and street
+and place names from a Protomaps OpenStreetMap extract (z0–15, Bay Area box), with labels in Noto Sans, when the role
+sets `ixp_portal_basemap_build`; otherwise it falls back to the committed water and freeways.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

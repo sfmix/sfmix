@@ -16,4 +16,8 @@ urlpatterns = [
          name="route_accept"),
     path("admin/circuits/<int:circuit_id>/route/none/", route_views.route_none, name="route_none"),
     path("admin/circuits/<int:circuit_id>/route/mine/", route_views.route_mine, name="route_mine"),
+    # Basemap tiles: nginx serves them in production, asking basemap_check first.
+    path("admin/circuits/basemap/check/", route_views.basemap_check, name="basemap_check"),
+    path("admin/circuits/basemap/tiles/<str:build>/<path:rest>", route_views.basemap_dev_tile,
+         name="basemap_tile"),
 ]

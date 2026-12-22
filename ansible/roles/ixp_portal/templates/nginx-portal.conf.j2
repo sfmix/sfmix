@@ -25,6 +25,12 @@ map "$portal_limit_exempt$portal_limit_is_xhr" $portal_limit_key {
 }
 limit_req_zone $portal_limit_key zone=portal_pages:10m rate={{ ixp_portal_rate_limit_rate }};
 
+# Basemap vector tiles are stored gzipped, as the extract has them.
+map $uri $portal_basemap_encoding {
+    default    "";
+    ~\.mvt$    gzip;
+}
+
 # HTTP — redirect to HTTPS (or serve ACME challenge if no cert yet)
 server {
     listen 80;
@@ -124,6 +130,39 @@ server {
         proxy_read_timeout 120s;
     }
 
+{% if ixp_portal_basemap_build %}
+    # Street-level basemap for the circuit route map (doc 020): public OSM data,
+    # served here so no tile provider sees which places an operator looks at.
+    # Route viewers only, asked of Django at a fixed URL; and no access log here,
+    # because tile coordinates would record where an operator was looking.
+    location /admin/circuits/basemap/tiles/ {
+        auth_request /admin/circuits/basemap/check/;
+        alias {{ ixp_portal_basemap_dir }}/;
+        access_log off;
+        gzip off;
+        types {
+            application/vnd.mapbox-vector-tile mvt;
+            application/x-protobuf pbf;
+            application/json json;
+        }
+        default_type application/octet-stream;
+        add_header Content-Encoding $portal_basemap_encoding;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location = /admin/circuits/basemap/check/ {
+        internal;
+        proxy_pass http://127.0.0.1:{{ ixp_portal_listen_port }};
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+{% endif %}
     location / {
         limit_req zone=portal_pages burst={{ ixp_portal_rate_limit_burst }} nodelay;
         limit_req_status 429;

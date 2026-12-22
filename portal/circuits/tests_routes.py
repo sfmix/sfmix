@@ -341,6 +341,67 @@ class ReviewTests(RouteTestCase):
         self.assertNotContains(r, "Upload a route file")
 
 
+class BasemapTests(RouteTestCase):
+    """Street-level basemap tiles: public OSM data, but served by the portal to
+    route viewers only, and never with tile coordinates in a log."""
+
+    CHECK = "/admin/circuits/basemap/check/"
+
+    def test_check_answers_nginx_auth_request_without_redirects(self):
+        r = self.client.get(self.CHECK)
+        self.assertEqual(r.status_code, 401)  # auth_request takes 2xx, 401 or 403 only
+        self.login(PARTICIPANT)
+        self.assertEqual(self.client.get(self.CHECK).status_code, 403)
+        self.login(VOLUNTEER)
+        r = self.client.get(self.CHECK)
+        self.assertEqual((r.status_code, r["Cache-Control"]), (204, "no-store"))
+
+    def _extract(self):
+        root = os.path.join(self.tmp, "basemap")
+        os.makedirs(os.path.join(root, "20261221", "14", "2621"))
+        with open(os.path.join(root, "20261221", "14", "2621", "6333.mvt"), "wb") as f:
+            f.write(b"\x1f\x8b tile")
+        with open(os.path.join(root, "20261221", "tiles.json"), "w") as f:
+            f.write('{"tilejson": "3.0.0"}')
+        return root
+
+    def test_dev_tiles_only_in_debug_and_only_tile_paths(self):
+        root = self._extract()
+        tile = "/admin/circuits/basemap/tiles/20261221/14/2621/6333.mvt"
+        self.login(VOLUNTEER)
+        with override_settings(CIRCUITS_BASEMAP_DEV_DIR=root, DEBUG=False):
+            self.assertEqual(self.client.get(tile).status_code, 404)
+        with override_settings(CIRCUITS_BASEMAP_DEV_DIR=root, DEBUG=True):
+            r = self.client.get(tile)
+            self.assertEqual((r.status_code, r["Content-Encoding"]), (200, "gzip"))
+            self.assertEqual(b"".join(r.streaming_content), b"\x1f\x8b tile")
+            for bad in ("20261221/../20261221/tiles.json", "20261221/14/2621/x.mvt", "latest/tiles.json",
+                        "20261221/14/2621/6333.mvt.bak"):
+                self.assertEqual(self.client.get("/admin/circuits/basemap/tiles/" + bad).status_code, 404, bad)
+            self.login(PARTICIPANT)
+            self.assertEqual(self.client.get(tile).status_code, 403)
+
+    def test_route_page_offers_tiles_only_when_there_is_a_build(self):
+        self.login(VOLUNTEER)
+        page = "/admin/circuits/%d/route/" % CIRCUIT
+        self.stored()
+        routes.propose([CIRCUIT], SNAP)
+        self.assertContains(self.client.get(page), 'data-tiles=""')
+        with override_settings(CIRCUITS_BASEMAP_BUILD="20261221"):
+            self.assertContains(self.client.get(page),
+                                'data-tiles="/admin/circuits/basemap/tiles/20261221/tiles.json"')
+
+    def test_nginx_serves_tiles_behind_the_check_and_without_an_access_log(self):
+        conf = (pathlib.Path(settings.BASE_DIR).parent / "ansible" / "roles" / "ixp_portal" / "templates"
+                / "nginx-portal.conf.j2").read_text()
+        block = conf[conf.index("location /admin/circuits/basemap/tiles/"):]
+        block = block[:block.index("\n    }\n")]
+        for line in ("auth_request /admin/circuits/basemap/check/;", "access_log off;", 'Cache-Control "no-store"'):
+            self.assertIn(line, block)
+        check = conf[conf.index("location = /admin/circuits/basemap/check/"):]
+        self.assertIn("internal;", check[:check.index("}")])
+
+
 class VendoredAssetTests(TestCase):
     def test_vendored_files_reference_no_missing_source_maps(self):
         # collectstatic's manifest step (production storage) fails on a dangling map reference

@@ -113,6 +113,73 @@
   register: _portal_prune
   changed_when: _portal_prune.stdout is not search(':\s+0B')
 
+# --- Street-level basemap for the circuit route map (doc 020) ---
+# Made on the deploying machine (network-map/basemap/fetch_tiles.py), never on the
+# host. A host that already has the build needs no local copy.
+- name: Look for the basemap extract on the deploying machine
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ ixp_portal_basemap_src }}/{{ ixp_portal_basemap_build }}/tiles.json"
+  register: _basemap_local
+  when: ixp_portal_basemap_build | length > 0
+
+- name: Look for the basemap extract on the host
+  become: true
+  ansible.builtin.stat:
+    path: "{{ ixp_portal_basemap_dir }}/{{ ixp_portal_basemap_build }}/tiles.json"
+  register: _basemap_host
+  when: ixp_portal_basemap_build | length > 0
+
+- name: Require the basemap extract somewhere
+  ansible.builtin.assert:
+    that: _basemap_local.stat.exists or _basemap_host.stat.exists
+    fail_msg: >-
+      Basemap build {{ ixp_portal_basemap_build }} is neither on the host nor in
+      {{ ixp_portal_basemap_src }}: run network-map/basemap/fetch_tiles.py --build
+      {{ ixp_portal_basemap_build }} first.
+  when: ixp_portal_basemap_build | length > 0
+
+- name: Create the basemap directory
+  become: true
+  ansible.builtin.file:
+    path: "{{ ixp_portal_basemap_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: ixp_portal_basemap_build | length > 0
+
+- name: Copy the basemap extract
+  become: true
+  ansible.posix.synchronize:
+    src: "{{ ixp_portal_basemap_src }}/{{ ixp_portal_basemap_build }}/"
+    dest: "{{ ixp_portal_basemap_dir }}/{{ ixp_portal_basemap_build }}/"
+    delete: true
+    rsync_opts:
+      - "--chmod=D755,F644"
+      - "--exclude=*.part"
+  when: ixp_portal_basemap_build | length > 0 and _basemap_local.stat.exists
+
+- name: Find older basemap builds
+  become: true
+  ansible.builtin.find:
+    paths: "{{ ixp_portal_basemap_dir }}"
+    file_type: directory
+    excludes: "{{ ixp_portal_basemap_build }}"
+  register: _basemap_old
+  when: ixp_portal_basemap_build | length > 0
+
+- name: Remove older basemap builds
+  become: true
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ _basemap_old.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: ixp_portal_basemap_build | length > 0
+
 # --- TLS cert for portal.sfmix.org ---
 - name: Check if portal TLS certificate exists
   become: true
