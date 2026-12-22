@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Failure model" %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-full{% endblock %}
+
+{% block content %}
+<a href="{% url 'circuits:circuits' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
+<div class="flex flex-wrap items-start justify-between gap-4 mt-2 mb-2">
+  <h1 class="page-title text-2xl font-bold">{% translate "Failure model" %}</h1>
+  <div class="flex items-center gap-3 text-xs text-gray-500">
+    {% if ran %}<span>{% blocktranslate with at=ran|date:"Y-m-d H:i e" s=seconds %}Ran {{ at }} in {{ s }} s{% endblocktranslate %}</span>{% endif %}
+    {% if can_edit %}
+    <form action="{% url 'circuits:failures_run' %}" method="post">{% csrf_token %}
+      <button type="submit" class="border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-md transition">{% translate "Run now" %}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<p class="text-sm text-gray-500 mb-2 max-w-3xl">
+  {% blocktranslate %}The last five minutes of measured demand between switches, routed the way OSPF routes it, with nothing failed and then with each link, circuit, shared-risk group and switch failed in turn. Every five minutes. The planning limit applies to the 30-day p95 of these loads, which Prometheus keeps; this page shows the latest run.{% endblocktranslate %}
+</p>
+<p class="text-xs text-amber-700 mb-4">{% translate "Shows where one cut would hurt most. SFMIX operators only." %}</p>
+
+{% if request.GET.running %}<div class="nd-alert info rounded-lg p-3 text-sm mb-3">{% translate "Running. Reload in a few seconds." %}</div>{% endif %}
+
+{% if not res %}
+<p class="text-sm text-gray-500">{% translate "The model has not run yet." %}</p>
+{% else %}
+
+{% if untrusted %}
+<div class="nd-alert crit rounded-lg p-3 text-sm mb-3">{% blocktranslate with e=error_pct|default_if_none:"?" %}With nothing failed, the predicted loads are {{ e }}% away from the port counters. Do not trust the failure results until that is under 5%.{% endblocktranslate %}</div>
+{% endif %}
+
+<section class="mb-6 flex flex-wrap gap-2 text-xs">
+  <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "demand" %} <b>{{ demand_gbps }} Gbps</b></span>
+  <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "predicted against counters" %} <b>{{ error_pct|default_if_none:"–" }}%</b></span>
+  <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "links" %} <b>{{ links|length }}</b></span>
+  <span class="{% if over %}bg-red-100 text-red-800{% else %}bg-gray-100{% endif %} px-2 py-1 rounded-md">{% blocktranslate %}over {{ limit_pct }}% now{% endblocktranslate %} <b>{{ over|length }}</b></span>
+  {% if unplaced_gbps %}<span class="bg-amber-100 text-amber-800 px-2 py-1 rounded-md">{% translate "demand at switches with no link up" %} <b>{{ unplaced_gbps }} Gbps</b></span>{% endif %}
+  {% for s, v in loss %}<span class="bg-gray-100 px-2 py-1 rounded-md" title="{% translate 'sFlow datagrams lost on the way; demand counted there is scaled up to match' %}">{{ s }} {% translate "sFlow loss" %} <b>{{ v }}%</b></span>{% endfor %}
+</section>
+
+<h2 class="text-sm font-semibold mb-2">{% translate "Worst link after each failure" %}</h2>
+<div class="overflow-x-auto mb-6">
+<table class="text-xs min-w-full">
+  <thead class="text-gray-500 text-left"><tr>
+    <th class="pr-4 py-1">{% translate "Failure" %}</th><th class="pr-4">{% translate "Kind" %}</th>
+    <th class="pr-4 text-right">{% translate "Links down" %}</th><th class="pr-4">{% translate "Worst link" %}</th>
+    <th class="pr-4 text-right">{% translate "Load" %}</th><th class="pr-4 text-right">Gbps</th>
+    <th class="text-right">{% translate "No path" %}</th></tr></thead>
+  <tbody>
+  {% for c in cases %}{% if c.kind_key != "switch" %}
+  <tr class="border-t border-gray-100{% if c.over %} bg-red-50{% elif c.kind_key == 'none' %} bg-gray-50{% endif %}">
+    <td class="pr-4 py-1 font-mono">{{ c.label }}</td><td class="pr-4">{{ c.kind }}</td>
+    <td class="pr-4 text-right">{{ c.failed }}</td>
+    <td class="pr-4 font-mono">{{ c.worst_link|default:"–" }} {% if c.worst_dir == "a_to_z" %}&rarr;{% elif c.worst_dir %}&larr;{% endif %}</td>
+    <td class="pr-4 text-right font-semibold{% if c.over %} text-red-700{% elif c.warn %} text-amber-700{% endif %}">{{ c.worst_pct|default_if_none:"–" }}%</td>
+    <td class="pr-4 text-right">{{ c.worst_gbps|default_if_none:"–" }}</td>
+    <td class="text-right{% if c.cut_gbps %} text-red-700 font-semibold{% endif %}">{{ c.cut_gbps }}</td>
+  </tr>{% endif %}{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<details class="mb-6">
+  <summary class="cursor-pointer text-sm font-semibold">{% translate "Switch failures" %} ({{ switch_cases|length }})</summary>
+  <p class="text-xs text-gray-500 mt-1 mb-2">{% translate "Left out of the limit: most participants connect to one switch, so losing it cuts them off whatever the backbone does. Their traffic is dropped from the run, not counted as having no path. What remains shows where a switch is a transit point." %}</p>
+  <table class="text-xs">
+    <thead class="text-gray-500 text-left"><tr><th class="pr-4">{% translate "Switch" %}</th><th class="pr-4">{% translate "Worst link" %}</th><th class="pr-4 text-right">{% translate "Load" %}</th><th class="pr-4 text-right">Gbps</th><th class="text-right">{% translate "No path" %}</th></tr></thead>
+    <tbody>{% for c in switch_cases %}<tr class="border-t border-gray-100">
+      <td class="pr-4 py-1 font-mono">{{ c.label }}</td>
+      <td class="pr-4 font-mono">{{ c.worst_link|default:"–" }} {% if c.worst_dir == "a_to_z" %}&rarr;{% elif c.worst_dir %}&larr;{% endif %}</td>
+      <td class="pr-4 text-right{% if c.over %} text-red-700 font-semibold{% endif %}">{{ c.worst_pct|default_if_none:"–" }}%</td>
+      <td class="pr-4 text-right">{{ c.worst_gbps|default_if_none:"–" }}</td><td class="text-right">{{ c.cut_gbps }}</td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+
+<h2 class="text-sm font-semibold mb-1">{% translate "Links, nothing failed" %}</h2>
+<p class="text-xs text-gray-500 mb-2">{% blocktranslate with ref=ref_tbps %}Predicted from demand against the 5-minute mean of the sending port's counters, in Gbps. OSPF cost is worked out from the speed (reference bandwidth {{ ref }} Tbps), not read from the switches.{% endblocktranslate %}</p>
+<div class="overflow-x-auto mb-6">
+<table class="text-xs min-w-full">
+  <thead class="text-gray-500 text-left"><tr>
+    <th class="pr-4 py-1">{% translate "Link" %}</th><th class="pr-4">{% translate "Circuits" %}</th>
+    <th class="pr-4 text-right">{% translate "Speed" %}</th><th class="pr-4 text-right">{% translate "Cost" %}</th>
+    <th class="pr-4 text-right">&rarr; {% translate "predicted" %}</th><th class="pr-4 text-right">{% translate "actual" %}</th>
+    <th class="pr-4 text-right">&larr; {% translate "predicted" %}</th><th class="text-right">{% translate "actual" %}</th></tr></thead>
+  <tbody>{% for l in links %}<tr class="border-t border-gray-100">
+    <td class="pr-4 py-1 font-mono">{{ l.key }}</td>
+    <td class="pr-4 font-mono">{{ l.cids|join:", "|default:"–" }}</td>
+    <td class="pr-4 text-right">{{ l.speed_gbps }}G</td><td class="pr-4 text-right">{{ l.cost }}</td>
+    {% for d in l.dirs %}<td class="pr-4 text-right">{{ d.pred }}</td><td class="pr-4 text-right text-gray-500">{{ d.act|default_if_none:"–" }}</td>{% endfor %}
+  </tr>{% endfor %}</tbody>
+</table>
+</div>
+
+{% if res.left_out %}
+<h2 class="text-sm font-semibold mb-2">{% translate "Left out of the model" %}</h2>
+<ul class="text-xs mb-6">{% for l in res.left_out %}<li><span class="font-mono">{{ l.key }}</span> ({{ l.cids|join:", " }}): {{ l.reason }}</li>{% endfor %}</ul>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,7 +1,8 @@
 # 021 — Backbone capacity planning
 
-Status: Steps 1–3 deployed 2026-12-22: the tee and `sflow-demand` run on metrics.sfo02 (see Rollout record). Step 3's
-week of comparison against port counters is under way. Steps 4–6 are not built.
+Status: Steps 1–4 deployed 2026-12-22: the tee and `sflow-demand` run on metrics.sfo02, and the failure model runs in
+the portal (see Rollout record). Each step's week of comparison against port counters is under way. The Grafana
+dashboard, alerts and steps 5–6 are not built.
 
 ## Problem
 
@@ -157,6 +158,25 @@ on a model of tens of links, so its memory is set by the topology, not by traffi
 
 If the looking glass has no call yet for OSPF interface costs, one is needed.
 
+**As built (step 4).** `portal/circuits/failure.py`, run by the `circuits-failures` schedule every five minutes, results
+in `db/circuits/failures.json`, page at `/admin/circuits/failures/` (circuit viewers; "Run now" for administrators).
+
+- Topology: the snapshot's `backbone` list, every traced link between two IXP switches, intra-site links included,
+  AS40271 routers left out. A link whose ends report LLDP but not each other is left out and listed.
+- Cost: OSPF auto-cost from the link speed, reference bandwidth 3.2 Tbps (400G = 8, 100G = 32). The looking glass
+  has no OSPF call yet, so a cost set by hand on a switch would go unseen. The predicted-against-actual gap catches
+  that, since one changed cost moves traffic between links.
+- Demand: `sum by (src, dst)` of the 5-minute rate, so every VNI together. Each pair is scaled up by the destination
+  switch's datagram loss from the sequence gaps, since that is where `sflow-demand` counts it.
+- Cases: nothing failed, each link, each circuit, each shared-risk group or open proposal, each switch. No line
+  systems yet: none exist in NetBox. A switch failure drops the demand to and from that switch; everything else that
+  loses its path is reported as cut.
+- Published on the portal's `/metrics/`: `sfmix_backbone_failure_utilization_ratio{failure, link, direction}`,
+  `sfmix_backbone_failure_cut_bps{failure}`, `sfmix_backbone_model_predicted_bps` and `_actual_bps{link, direction}`,
+  `sfmix_backbone_model_error_ratio`, `sfmix_backbone_links_left_out`. About 4,000 series.
+- pyNTM 5.0.0 (`FlexModel`, for the parallel links). Its constructor shares default sets between instances, so the
+  job passes fresh ones.
+
 Prometheus then answers planning questions directly, such as p95 over 30 days for each failure. Taking p95 of each
 switch pair and adding those up would overstate load, because pairs do not peak together.
 
@@ -268,6 +288,11 @@ datagrams): no loss or duplicates at sFlow-RT, no sequence gaps at `sflow-demand
   from the same switches. Those switches' demand reads low by that much. Step 3's 2% target needs this fixed, or
   `D` scaled by each destination switch's loss.
 - The tee logged about 660 refused sends to 6344 while sFlow-RT started. That is the gap above, not a new loss.
+
+**Step 4, 2026-12-22.** First run against live demand at 03:00 Pacific, before deploying: 27 links in the model,
+75 cases in 2.9 s. With nothing failed, predicted load against the port counters was off by 1.3% summed over every
+link and direction, and by under 1 Gbps on every link. That is with costs from link speed only. The two nuq01 links
+are left out: NetBox has them, LLDP does not.
 
 ## Risks
 

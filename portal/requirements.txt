@@ -9,3 +9,5 @@ pynetbox>=7.3,<8.0
 requests>=2.31,<3.0
 # transitive via requests; floor for GHSA-8988-9cw3-xx77 et al.
 urllib3>=2.8.0,<3.0
+# backbone failure model (design doc 021); pulls networkx 3.1
+pyntm==5.0.0

@@ -232,6 +232,7 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `portal/circuits/snapshot.py`                             | Circuits page snapshot: NetBox circuits, traced links, 30-day utilization  |
 | `portal/circuits/routes.py`                               | Carrier route store (NDA): upload checks, private files, mining, accept    |
 | `portal/circuits/kmz.py`, `mining.py`                     | KMZ parsing and route mining, shared with the laptop atlas scripts         |
+| `portal/circuits/failure.py`                              | Backbone failure model (doc 021): demand routed with pyNTM, every 5 min    |
 | `portal/static/VENDOR.md`                                 | Vendored third-party JS/CSS (pinned; no CDN hotlinks)                      |
 | `portal/Dockerfile`                                       | Container image (Python 3.12 + Gunicorn); rebuilds Tailwind CSS at build time |
 | `portal/docker-compose.yml`                               | Docker Compose config                                                         |
@@ -254,6 +255,7 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `PROMETHEUS_TRUSTED_NETWORKS` | `127.0.0.0/8,::1/128`                          | Comma-separated CIDRs allowed to scrape `/metrics/` |
 | `CIRCUITS_SNAPSHOT_PATH`      | `db/circuits/snapshot.json`                    | Circuits page snapshot, on the private `db` volume  |
 | `CIRCUITS_ROUTES_DIR`         | `db/circuits/routes`                           | Carrier route files (NDA), on the private `db` volume |
+| `CIRCUITS_FAILURES_PATH`      | `db/circuits/failures.json`                    | Failure model results (doc 021)                     |
 
 ## NetBox Cache
 

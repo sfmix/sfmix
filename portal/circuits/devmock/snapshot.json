@@ -1040,6 +1040,112 @@
    "provider_slug": "example-fiber-co"
   }
  ],
+ "backbone": [
+  {
+   "a": {
+    "device": "switch01.pop1",
+    "ifname": "Ethernet1/1"
+   },
+   "z": {
+    "device": "switch01.pop2",
+    "ifname": "Ethernet1/1"
+   },
+   "speed_bps": 400000000000.0,
+   "path": [
+    "EXF-1001"
+   ],
+   "lldp": true
+  },
+  {
+   "a": {
+    "device": "switch01.pop1",
+    "ifname": "Ethernet49/1"
+   },
+   "z": {
+    "device": "switch02.pop1",
+    "ifname": "Ethernet49/1"
+   },
+   "speed_bps": 100000000000.0,
+   "path": [],
+   "lldp": true
+  },
+  {
+   "a": {
+    "device": "switch01.pop1",
+    "ifname": "Ethernet6/1"
+   },
+   "z": {
+    "device": "switch01.pop3",
+    "ifname": "Ethernet6/1"
+   },
+   "speed_bps": 400000000000.0,
+   "path": [
+    "EXF-1002"
+   ],
+   "lldp": true
+  },
+  {
+   "a": {
+    "device": "switch01.pop2",
+    "ifname": "Ethernet9/1"
+   },
+   "z": {
+    "device": "switch01.pop4",
+    "ifname": "Ethernet9/1"
+   },
+   "speed_bps": 100000000000.0,
+   "path": [
+    "SMP-2001",
+    "SMP-2002"
+   ],
+   "lldp": true
+  },
+  {
+   "a": {
+    "device": "switch01.pop3",
+    "ifname": "Ethernet10/1"
+   },
+   "z": {
+    "device": "switch01.pop4",
+    "ifname": "Ethernet10/1"
+   },
+   "speed_bps": 100000000000.0,
+   "path": [
+    "DMO-3001"
+   ],
+   "lldp": false
+  },
+  {
+   "a": {
+    "device": "switch01.pop3",
+    "ifname": "Ethernet5/1"
+   },
+   "z": {
+    "device": "switch02.pop1",
+    "ifname": "Ethernet5/1"
+   },
+   "speed_bps": 400000000000.0,
+   "path": [
+    "EXF-1002"
+   ],
+   "lldp": true
+  },
+  {
+   "a": {
+    "device": "switch02.pop2",
+    "ifname": "Ethernet3/1"
+   },
+   "z": {
+    "device": "switch02.pop3",
+    "ifname": "Ethernet3/1"
+   },
+   "speed_bps": 10000000000.0,
+   "path": [
+    "DMO-3002"
+   ],
+   "lldp": null
+  }
+ ],
  "lldp_error": null,
  "fabric": [
   {

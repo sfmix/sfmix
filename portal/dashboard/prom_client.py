@@ -142,6 +142,16 @@ def port_stat_query(ports: list[tuple[str, str]], direction: str, stat: str,
     return f"{fn}({terms})[{window}:{avg}]) * 8"
 
 
+def port_rate_query(ports: list[tuple[str, str]], direction: str, avg: str = "5m") -> str:
+    """Per-port ``avg``-mean throughput (bps) now, one series per (host, ifname)."""
+    metric = "sflow_ifoutoctets" if direction == "out" else "sflow_ifinoctets"
+    terms = " or ".join(
+        f'avg_over_time({metric}{{host="{_escape(h)}",ifname="{_escape(i)}"}}[{avg}])'
+        for h, i in ports
+    )
+    return f"({terms}) * 8"
+
+
 # SNMP interface counters are scraped every 60s; a rate() window must span at
 # least two samples.
 _SNMP_MIN_RATE_WINDOW = 120

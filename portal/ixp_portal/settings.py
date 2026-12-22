@@ -316,6 +316,9 @@ MAP_BUILD_CRON_UTC = os.environ.get("MAP_BUILD_CRON_UTC", "09:17")
 # private `db` volume, shared by the web and qcluster containers.
 CIRCUITS_SNAPSHOT_PATH = os.environ.get(
     "CIRCUITS_SNAPSHOT_PATH", str(BASE_DIR / "db" / "circuits" / "snapshot.json"))
+# Backbone failure model results (design doc 021), rewritten every 5 minutes.
+CIRCUITS_FAILURES_PATH = os.environ.get(
+    "CIRCUITS_FAILURES_PATH", str(BASE_DIR / "db" / "circuits" / "failures.json"))
 # Carrier route files (NDA; doc 020): the private db volume, never served by nginx.
 CIRCUITS_ROUTES_DIR = os.environ.get(
     "CIRCUITS_ROUTES_DIR", str(BASE_DIR / "db" / "circuits" / "routes"))

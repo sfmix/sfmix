@@ -1,0 +1,1531 @@
+{
+ "generated_at": "2026-12-21T12:05:00+00:00",
+ "snapshot_at": "2026-12-21T12:00:00+00:00",
+ "seconds": 0.4,
+ "ref_bps": 3200000000000.0,
+ "limit": 0.8,
+ "demand": {
+  "total_bps": 316428571429,
+  "pairs": 5,
+  "unplaced_bps": 0,
+  "loss": {
+   "switch01.pop4": 0.02
+  }
+ },
+ "model_error": {
+  "abs_bps": 6207142857,
+  "actual_bps": 722150000000,
+  "ratio": 0.0086
+ },
+ "links": [
+  {
+   "key": "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+   "a": {
+    "device": "switch01.pop1",
+    "ifname": "Ethernet1/1"
+   },
+   "z": {
+    "device": "switch01.pop2",
+    "ifname": "Ethernet1/1"
+   },
+   "speed_bps": 400000000000.0,
+   "cost": 8,
+   "cids": [
+    "EXF-1001"
+   ],
+   "circuits": [
+    101
+   ],
+   "predicted": {
+    "a_to_z": 121428571429,
+    "z_to_a": 160000000000
+   },
+   "actual": {
+    "a_to_z": 121200000000,
+    "z_to_a": 161600000000
+   }
+  },
+  {
+   "key": "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+   "a": {
+    "device": "switch01.pop1",
+    "ifname": "Ethernet49/1"
+   },
+   "z": {
+    "device": "switch02.pop1",
+    "ifname": "Ethernet49/1"
+   },
+   "speed_bps": 100000000000.0,
+   "cost": 32,
+   "cids": [],
+   "circuits": [],
+   "predicted": {
+    "a_to_z": 0,
+    "z_to_a": 0
+   },
+   "actual": {
+    "a_to_z": 0,
+    "z_to_a": 0
+   }
+  },
+  {
+   "key": "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1",
+   "a": {
+    "device": "switch01.pop1",
+    "ifname": "Ethernet6/1"
+   },
+   "z": {
+    "device": "switch01.pop3",
+    "ifname": "Ethernet6/1"
+   },
+   "speed_bps": 400000000000.0,
+   "cost": 8,
+   "cids": [
+    "EXF-1002"
+   ],
+   "circuits": [
+    102
+   ],
+   "predicted": {
+    "a_to_z": 120000000000,
+    "z_to_a": 50000000000
+   },
+   "actual": {
+    "a_to_z": 121200000000,
+    "z_to_a": 50500000000
+   }
+  },
+  {
+   "key": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+   "a": {
+    "device": "switch01.pop2",
+    "ifname": "Ethernet9/1"
+   },
+   "z": {
+    "device": "switch01.pop4",
+    "ifname": "Ethernet9/1"
+   },
+   "speed_bps": 100000000000.0,
+   "cost": 32,
+   "cids": [
+    "SMP-2001",
+    "SMP-2002"
+   ],
+   "circuits": [
+    103,
+    104
+   ],
+   "predicted": {
+    "a_to_z": 71428571429,
+    "z_to_a": 40000000000
+   },
+   "actual": {
+    "a_to_z": 70700000000,
+    "z_to_a": 40400000000
+   }
+  },
+  {
+   "key": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+   "a": {
+    "device": "switch01.pop3",
+    "ifname": "Ethernet5/1"
+   },
+   "z": {
+    "device": "switch02.pop1",
+    "ifname": "Ethernet5/1"
+   },
+   "speed_bps": 400000000000.0,
+   "cost": 8,
+   "cids": [
+    "EXF-1002"
+   ],
+   "circuits": [
+    102
+   ],
+   "predicted": {
+    "a_to_z": 120000000000,
+    "z_to_a": 35000000000
+   },
+   "actual": {
+    "a_to_z": 121200000000,
+    "z_to_a": 35350000000
+   }
+  },
+  {
+   "key": "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1",
+   "a": {
+    "device": "switch02.pop2",
+    "ifname": "Ethernet3/1"
+   },
+   "z": {
+    "device": "switch02.pop3",
+    "ifname": "Ethernet3/1"
+   },
+   "speed_bps": 10000000000.0,
+   "cost": 320,
+   "cids": [
+    "DMO-3002"
+   ],
+   "circuits": [
+    108
+   ],
+   "predicted": {
+    "a_to_z": 0,
+    "z_to_a": 0
+   },
+   "actual": {
+    "a_to_z": 0,
+    "z_to_a": 0
+   }
+  }
+ ],
+ "left_out": [
+  {
+   "key": "switch01.pop3 Ethernet10/1 - switch01.pop4 Ethernet10/1",
+   "a": {
+    "device": "switch01.pop3",
+    "ifname": "Ethernet10/1"
+   },
+   "z": {
+    "device": "switch01.pop4",
+    "ifname": "Ethernet10/1"
+   },
+   "speed_bps": 100000000000.0,
+   "cost": 32,
+   "cids": [
+    "DMO-3001"
+   ],
+   "circuits": [
+    105
+   ],
+   "reason": "no LLDP neighbour"
+  }
+ ],
+ "cases": [
+  {
+   "name": "none",
+   "kind": "none",
+   "label": "No failure",
+   "links": [],
+   "switch": null,
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "link:switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+   "kind": "link",
+   "label": "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+   "links": [
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1"
+   ],
+   "switch": null,
+   "cut_bps": 281428571429,
+   "worst": {
+    "link": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+    "direction": "z_to_a",
+    "bps": 35000000000,
+    "ratio": 0.0875
+   },
+   "util": {
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "link:switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+   "kind": "link",
+   "label": "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+   "links": [
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1"
+   ],
+   "switch": null,
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "link:switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1",
+   "kind": "link",
+   "label": "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1",
+   "links": [
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1"
+   ],
+   "switch": null,
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+    "direction": "a_to_z",
+    "bps": 120000000000,
+    "ratio": 1.2
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 1.2
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.5
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": true
+  },
+  {
+   "name": "link:switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+   "kind": "link",
+   "label": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+   "links": [
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1"
+   ],
+   "switch": null,
+   "cut_bps": 111428571429,
+   "worst": {
+    "link": "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "direction": "z_to_a",
+    "bps": 120000000000,
+    "ratio": 0.3
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     },
+     "z_to_a": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "link:switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+   "kind": "link",
+   "label": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+   "links": [
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1"
+   ],
+   "switch": null,
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+    "direction": "a_to_z",
+    "bps": 120000000000,
+    "ratio": 1.2
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 1.2
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.35
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": true
+  },
+  {
+   "name": "link:switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1",
+   "kind": "link",
+   "label": "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1",
+   "links": [
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1"
+   ],
+   "switch": null,
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "circuit:DMO-3002",
+   "kind": "circuit",
+   "label": "DMO-3002",
+   "links": [
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1"
+   ],
+   "switch": null,
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "circuit:EXF-1001",
+   "kind": "circuit",
+   "label": "EXF-1001",
+   "links": [
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1"
+   ],
+   "switch": null,
+   "cut_bps": 281428571429,
+   "worst": {
+    "link": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+    "direction": "z_to_a",
+    "bps": 35000000000,
+    "ratio": 0.0875
+   },
+   "util": {
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "circuit:EXF-1002",
+   "kind": "circuit",
+   "label": "EXF-1002",
+   "links": [
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1",
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1"
+   ],
+   "switch": null,
+   "cut_bps": 85000000000,
+   "worst": {
+    "link": "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+    "direction": "a_to_z",
+    "bps": 120000000000,
+    "ratio": 1.2
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.1786
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 1.2
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": true
+  },
+  {
+   "name": "circuit:SMP-2001",
+   "kind": "circuit",
+   "label": "SMP-2001",
+   "links": [
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1"
+   ],
+   "switch": null,
+   "cut_bps": 111428571429,
+   "worst": {
+    "link": "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "direction": "z_to_a",
+    "bps": 120000000000,
+    "ratio": 0.3
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     },
+     "z_to_a": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "circuit:SMP-2002",
+   "kind": "circuit",
+   "label": "SMP-2002",
+   "links": [
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1"
+   ],
+   "switch": null,
+   "cut_bps": 111428571429,
+   "worst": {
+    "link": "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "direction": "z_to_a",
+    "bps": 120000000000,
+    "ratio": 0.3
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     },
+     "z_to_a": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "srlg:srlg-001",
+   "kind": "srlg",
+   "label": "srlg-001 (route: EXF-1001, SMP-2002)",
+   "links": [
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1"
+   ],
+   "switch": null,
+   "cut_bps": 281428571429,
+   "worst": {
+    "link": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+    "direction": "z_to_a",
+    "bps": 35000000000,
+    "ratio": 0.0875
+   },
+   "util": {
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "switch:switch01.pop1",
+   "kind": "switch",
+   "label": "switch01.pop1",
+   "links": [
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1"
+   ],
+   "switch": "switch01.pop1",
+   "cut_bps": 170000000000,
+   "worst": {
+    "link": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+    "direction": "z_to_a",
+    "bps": 35000000000,
+    "ratio": 0.0875
+   },
+   "util": {
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "switch:switch01.pop2",
+   "kind": "switch",
+   "label": "switch01.pop2",
+   "links": [
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1"
+   ],
+   "switch": "switch01.pop2",
+   "cut_bps": 111428571429,
+   "worst": {
+    "link": "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1",
+    "direction": "z_to_a",
+    "bps": 35000000000,
+    "ratio": 0.0875
+   },
+   "util": {
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "switch:switch01.pop3",
+   "kind": "switch",
+   "label": "switch01.pop3",
+   "links": [
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1",
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1"
+   ],
+   "switch": "switch01.pop3",
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+    "direction": "a_to_z",
+    "bps": 120000000000,
+    "ratio": 1.2
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.1786
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 1.2
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": true
+  },
+  {
+   "name": "switch:switch01.pop4",
+   "kind": "switch",
+   "label": "switch01.pop4",
+   "links": [
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1"
+   ],
+   "switch": "switch01.pop4",
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1",
+    "direction": "z_to_a",
+    "bps": 120000000000,
+    "ratio": 0.3
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     },
+     "z_to_a": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "switch:switch02.pop1",
+   "kind": "switch",
+   "label": "switch02.pop1",
+   "links": [
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1",
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1"
+   ],
+   "switch": "switch02.pop1",
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.1
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "switch:switch02.pop2",
+   "kind": "switch",
+   "label": "switch02.pop2",
+   "links": [
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1"
+   ],
+   "switch": "switch02.pop2",
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    }
+   },
+   "over": false
+  },
+  {
+   "name": "switch:switch02.pop3",
+   "kind": "switch",
+   "label": "switch02.pop3",
+   "links": [
+    "switch02.pop2 Ethernet3/1 - switch02.pop3 Ethernet3/1"
+   ],
+   "switch": "switch02.pop3",
+   "cut_bps": 0,
+   "worst": {
+    "link": "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1",
+    "direction": "a_to_z",
+    "bps": 71428571429,
+    "ratio": 0.7143
+   },
+   "util": {
+    "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1": {
+     "a_to_z": {
+      "bps": 121428571429,
+      "ratio": 0.3036
+     },
+     "z_to_a": {
+      "bps": 160000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop1 Ethernet49/1 - switch02.pop1 Ethernet49/1": {
+     "a_to_z": {
+      "bps": 0,
+      "ratio": 0.0
+     },
+     "z_to_a": {
+      "bps": 0,
+      "ratio": 0.0
+     }
+    },
+    "switch01.pop1 Ethernet6/1 - switch01.pop3 Ethernet6/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 50000000000,
+      "ratio": 0.125
+     }
+    },
+    "switch01.pop2 Ethernet9/1 - switch01.pop4 Ethernet9/1": {
+     "a_to_z": {
+      "bps": 71428571429,
+      "ratio": 0.7143
+     },
+     "z_to_a": {
+      "bps": 40000000000,
+      "ratio": 0.4
+     }
+    },
+    "switch01.pop3 Ethernet5/1 - switch02.pop1 Ethernet5/1": {
+     "a_to_z": {
+      "bps": 120000000000,
+      "ratio": 0.3
+     },
+     "z_to_a": {
+      "bps": 35000000000,
+      "ratio": 0.0875
+     }
+    }
+   },
+   "over": false
+  }
+ ]
+}

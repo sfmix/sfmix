@@ -80,16 +80,38 @@ def find_shared_risk(snap=None):
     return result
 
 
+FAILURE_SCHEDULE = "circuits-failures"
+FAILURE_FUNC = "circuits.tasks.run_failure_model"
+FAILURE_MINUTES = 5
+
+
+def run_failure_model():
+    """Doc 021's failure model on the latest snapshot and the last five
+    minutes of demand. Returns counts only."""
+    from . import failure, shared_risk
+    snap = snapshot.load_snapshot(fixtures=False)
+    if not snap or "backbone" not in snap:
+        raise RuntimeError("no circuits snapshot with backbone links yet")
+    result = failure.run(snap, shared_risk.counted())
+    failure.write(result)
+    summary = {"links": len(result["links"]), "left_out": len(result["left_out"]),
+               "cases": len(result["cases"]), "over_limit": sum(c["over"] for c in result["cases"]),
+               "model_error": result["model_error"]["ratio"], "seconds": result["seconds"]}
+    log.info("failure model: %s", summary)
+    return summary
+
+
 def ensure_schedule():
-    """Idempotently register the refresh schedule; a no-op until the django_q
+    """Idempotently register the schedules; a no-op until the django_q
     tables exist."""
     try:
         from django_q.models import Schedule
-        Schedule.objects.get_or_create(
-            name=SCHEDULE_NAME,
-            defaults=dict(func=TASK_FUNC, schedule_type=Schedule.MINUTES,
-                          minutes=SCHEDULE_MINUTES, repeats=-1),
-        )
+        for name, func, minutes in ((SCHEDULE_NAME, TASK_FUNC, SCHEDULE_MINUTES),
+                                    (FAILURE_SCHEDULE, FAILURE_FUNC, FAILURE_MINUTES)):
+            Schedule.objects.get_or_create(
+                name=name,
+                defaults=dict(func=func, schedule_type=Schedule.MINUTES, minutes=minutes, repeats=-1),
+            )
     except Exception:
         log.debug("ensure_schedule skipped (django_q not ready)")
 

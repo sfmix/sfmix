@@ -110,6 +110,31 @@ def links_by_circuit(topology, speeds, port_circuits, circuit_sites):
     return out
 
 
+def backbone_links(topology, speeds, port_circuits, lldp, lldp_devices):
+    """Every traced link between two IXP switches, with or without circuits
+    under it: the failure model's topology (design doc 021). ``lldp`` is True
+    when either end sees the other, False when an end reports LLDP but not
+    this neighbour, and None when neither end reported LLDP."""
+    out = []
+    for l in topology.get("links", {}).values():
+        ends = sorted([(l["node1"], l["port1"]), (l["node2"], l["port2"])])
+        if any(d.endswith(".transit") for d, _ in ends):
+            continue  # AS40271 routers (ar1.scl02.transit) are not in the IXP underlay
+        (a, ai), (z, zi) = ends
+        path = port_circuits.get(ends[0]) or port_circuits.get(ends[1]) or []
+        if lldp.get((a, ai)) == (z, zi) or lldp.get((z, zi)) == (a, ai):
+            seen = True
+        elif lldp_devices and (a in lldp_devices or z in lldp_devices):
+            seen = False
+        else:
+            seen = None  # neither switch reported LLDP: unknown, not down
+        out.append({"a": {"device": a, "ifname": ai}, "z": {"device": z, "ifname": zi},
+                    "speed_bps": speeds.get(ends[0]) or speeds.get(ends[1]) or 0,
+                    "path": [p["cid"] for p in path], "lldp": seen})
+    out.sort(key=lambda l: (l["a"]["device"], l["a"]["ifname"]))
+    return out
+
+
 def _prom_port(p):
     return (builder.traffic_host(p["device"]), p["ifname"])
 
@@ -298,6 +323,7 @@ def build_snapshot(now=None):
         "lldp_error": lldp_error,
         "fabric": fabric,
         "circuits": circuits,
+        "backbone": backbone_links(topology, speeds, port_circuits, lldp, lldp_devices),
         # Building locations (public, like the map's sites): route mining anchors on them.
         "sites": {slug: sites[slug] for slug in sorted({t.get("site") for c in circuits
                                                       for t in c["terminations"].values()} - {None})

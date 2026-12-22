@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import risk_views, route_views, views
+from . import failure_views, risk_views, route_views, views
 
 app_name = "circuits"
 
@@ -8,6 +8,9 @@ urlpatterns = [
     path("admin/circuits/", views.circuits, name="circuits"),
     path("admin/circuits/refresh/", views.refresh, name="refresh"),
     path("admin/circuits/<int:circuit_id>/metrics/", views.link_metrics, name="link_metrics"),
+    # Failure model (doc 021): loads only, no routes.
+    path("admin/circuits/failures/", failure_views.failures, name="failures"),
+    path("admin/circuits/failures/run/", failure_views.failures_run, name="failures_run"),
     # Route files and exact routes: NDA, operators only (policy.py).
     path("admin/circuits/routes/upload/", route_views.route_upload, name="route_upload"),
     path("admin/circuits/routes/files/<int:file_id>/", route_views.route_file, name="route_file"),
