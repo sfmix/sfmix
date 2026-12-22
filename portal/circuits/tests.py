@@ -143,9 +143,32 @@ class RoleTests(TestCase):
         self.assertContains(r, '#c-103"')
         self.assertNotContains(r, 'class="cx-sheet ')
         r = self.client.get("/admin/circuits/?circuit=103")
-        self.assertContains(r, 'id="c-103" class="cx-row is-selected"')
+        self.assertRegex(r.content.decode(), r'id="c-103" data-rank="\d+" class="cx-row is-selected"')
         self.assertContains(r, 'class="cx-sheet ')
         self.assertRegex(r.content.decode(), r'data-close="\?[^"]*#c-103"')
+
+    def _order(self, r):
+        import re
+        return [int(i) for i in re.findall(r'<tr id="c-(\d+)"', r.content.decode())]
+
+    def test_sort_by_column(self):
+        self.login(VOLUNTEER)
+        default = self._order(self.client.get("/admin/circuits/"))
+        # p95 high to low; ties (103/104 at 41.0) keep the default order; no p95 sorts last
+        r = self.client.get("/admin/circuits/?sort=p95&dir=desc")
+        order = self._order(r)
+        self.assertEqual(order[:4], [101] + [i for i in default if i in (103, 104)] + [102])
+        self.assertEqual(set(order[-2:]), {106, 107})
+        self.assertEqual(self._order(self.client.get("/admin/circuits/?sort=p95&dir=asc"))[-2:], order[-2:])
+        self.assertContains(r, 'aria-sort="descending"')
+        html = r.content.decode()
+        self.assertIn("sort=p95&amp;dir=desc&amp;circuit=101", html)  # selecting keeps the order
+        self.assertIn('name="sort" value="p95"', html)                 # so does filtering
+        self.assertRegex(html, r'data-key="p95"[^>]*><a href="\?[^"]*sort=p95&amp;dir=asc"')  # flips
+        self.assertRegex(html, r'data-key="circuit"[^>]*><a href="\?[^"]*sort=circuit&amp;dir=asc"')
+        by_cid = self._order(self.client.get("/admin/circuits/?sort=circuit"))
+        self.assertEqual(by_cid[:2], [105, 108])  # DMO-3001, DMO-3002; dir defaults to the column's first
+        self.assertEqual(self._order(self.client.get("/admin/circuits/?sort=bogus&dir=up")), default)
 
     def test_detail_of_every_fixture_circuit_renders(self):
         # e.g. 107: a link with no far end and no utilization

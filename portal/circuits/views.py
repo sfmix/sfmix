@@ -126,6 +126,40 @@ def _sort_key(c):
     return (st, c["a_site"] or "", c["z_site"] or "", c["cid"] or "")
 
 
+# Column sorts: (key, header, numeric, first-click direction, value). A value of None
+# (no p95, no links) sorts last either way. Ties keep the default order (_sort_key),
+# and the page's script sorts the same values in place (data-v), so both agree.
+_ROUTE_RANK = {"as-built": 3, "proposed": 4, "derived": 5, "none": 6}
+
+
+def _route_rank(c):
+    r = c.get("route") or {}
+    if r.get("waiting"):
+        return 0  # proposals to review first
+    return _ROUTE_RANK.get(r.get("trust"), 1)
+
+
+SORTS = [
+    ("circuit", "Circuit", False, "asc", lambda c: (c["cid"] or "").lower()),
+    ("type", "Type", False, "asc", lambda c: (c["type"] or "").lower()),
+    ("status", "Status", True, "asc",
+     lambda c: STATUS_ORDER.index(c["status"]) if c["status"] in STATUS_ORDER else len(STATUS_ORDER)),
+    ("sites", "Sites", False, "asc", lambda c: "%s %s" % (c["a_site"] or "~", c["z_site"] or "~")),
+    ("carries", "Carries", True, "desc", lambda c: sum(l["speed_bps"] or 0 for l in c["links"]) or None),
+    ("p95", "p95", True, "desc", lambda c: (c.get("util") or {}).get("p95_pct")),
+    ("route", "Route", True, "asc", _route_rank),
+    ("checks", "Checks", True, "desc", lambda c: c["checks_fail"] * 1000 + c["checks_warn"]),
+]
+SORT_KEYS = {s[0]: s for s in SORTS}
+
+
+def _sorted(rows, key, direction):
+    """rows (already in default order) sorted by one column; None values last."""
+    _, _, _, _, value = SORT_KEYS[key]
+    have = [r for r in rows if value(r) is not None]
+    return sorted(have, key=value, reverse=direction == "desc") + [r for r in rows if value(r) is None]
+
+
 def _filters(request, circuits):
     types = sorted({(c["type_slug"], c["type"]) for c in circuits if c["type_slug"]},
                    key=lambda t: t[1] or "")
@@ -163,11 +197,28 @@ def circuits(request):
     types, statuses, want_types, want_status = _filters(request, all_circuits)
     rows = sorted((c for c in all_circuits
                    if c["type_slug"] in want_types and c["status"] in want_status), key=_sort_key)
+    for i, c in enumerate(rows):
+        c["rank"] = i
+    sort = request.GET.get("sort") if request.GET.get("sort") in SORT_KEYS else ""
+    direction = request.GET.get("dir") if request.GET.get("dir") in ("asc", "desc") else ""
+    if sort:
+        direction = direction or SORT_KEYS[sort][3]
+        rows = _sorted(rows, sort, direction)
+    for c in rows:
+        c["sort_values"] = ["" if v is None else v for v in (s[4](c) for s in SORTS)]
 
-    base_q = [("f", "1")] + [("type", t) for t in sorted(want_types)] + \
+    filter_q = [("f", "1")] + [("type", t) for t in sorted(want_types)] + \
         [("status", s) for s in STATUS_ORDER if s in want_status]
+    base_q = filter_q + ([("sort", sort), ("dir", direction)] if sort else [])
     for c in rows:
         c["href"] = "?" + urlencode(base_q + [("circuit", c["id"])]) + f"#c-{c['id']}"
+    sel_q = [("circuit", request.GET["circuit"])] if request.GET.get("circuit") else []
+    headers = []
+    for key, title, numeric, first, _ in SORTS:
+        nxt = ("asc" if direction == "desc" else "desc") if key == sort else first
+        headers.append({"key": key, "title": title, "numeric": numeric, "first": first,
+                        "dir": direction if key == sort else "",
+                        "href": "?" + urlencode(filter_q + [("sort", key), ("dir", nxt)] + sel_q)})
 
     selected = None
     try:
@@ -189,6 +240,9 @@ def circuits(request):
 
     ctx.update({
         "rows": rows,
+        "headers": {h["key"]: h for h in headers},
+        "sort": sort,
+        "sort_dir": direction,
         "total": len(all_circuits),
         "types": [{"slug": s, "name": n, "on": s in want_types} for s, n in types],
         "statuses": [{"slug": s, "name": STAGE_NAMES.get(s, s), "on": s in want_status}

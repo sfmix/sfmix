@@ -59,8 +59,10 @@
 </details>
 {% endif %}
 
-<form method="get" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm mb-4">
+<form method="get" class="cx-filters flex flex-wrap items-center gap-x-5 gap-y-2 text-sm mb-4">
   <input type="hidden" name="f" value="1">
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <input type="hidden" name="dir" value="{{ sort_dir }}">
   <fieldset class="flex flex-wrap items-center gap-3">
     <legend class="sr-only">{% translate "Type" %}</legend>
     <span class="text-xs uppercase tracking-wide text-gray-500">{% translate "Type" %}</span>
@@ -82,36 +84,36 @@
 <div class="grid gap-6 {% if selected %}xl:grid-cols-[minmax(0,1fr)_minmax(0,42rem)]{% endif %}">
 
 <div class="bg-white border border-gray-200 rounded-lg overflow-x-auto self-start">
-  <table class="w-full text-sm">
+  <table class="cx-table w-full text-sm">
     <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
       <tr>
-        <th class="px-3 py-2 font-medium">{% translate "Circuit" %}</th>
-        <th class="{% if selected %}hidden{% else %}hidden md:table-cell{% endif %} px-3 py-2 font-medium">{% translate "Type" %}</th>
-        <th class="px-3 py-2 font-medium">{% translate "Status" %}</th>
-        <th class="hidden sm:table-cell px-3 py-2 font-medium">{% translate "Sites" %}</th>
-        <th class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 font-medium">{% translate "Carries" %}</th>
-        <th class="hidden sm:table-cell px-3 py-2 font-medium">{% translate "p95" %}</th>
-        <th class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 font-medium">{% translate "Route" %}</th>
-        <th class="px-3 py-2 font-medium">{% translate "Checks" %}</th>
+        {% translate "Circuit" as l %}{% include "circuits/_th.html" with h=headers.circuit label=l cls="" %}
+        {% translate "Type" as l %}{% if selected %}{% include "circuits/_th.html" with h=headers.type label=l cls="hidden" %}{% else %}{% include "circuits/_th.html" with h=headers.type label=l cls="hidden md:table-cell" %}{% endif %}
+        {% translate "Status" as l %}{% include "circuits/_th.html" with h=headers.status label=l cls="" %}
+        {% translate "Sites" as l %}{% include "circuits/_th.html" with h=headers.sites label=l cls="hidden sm:table-cell" %}
+        {% translate "Carries" as l %}{% if selected %}{% include "circuits/_th.html" with h=headers.carries label=l cls="hidden" %}{% else %}{% include "circuits/_th.html" with h=headers.carries label=l cls="hidden lg:table-cell" %}{% endif %}
+        {% translate "p95" as l %}{% include "circuits/_th.html" with h=headers.p95 label=l cls="hidden sm:table-cell" %}
+        {% translate "Route" as l %}{% if selected %}{% include "circuits/_th.html" with h=headers.route label=l cls="hidden" %}{% else %}{% include "circuits/_th.html" with h=headers.route label=l cls="hidden lg:table-cell" %}{% endif %}
+        {% translate "Checks" as l %}{% include "circuits/_th.html" with h=headers.checks label=l cls="" %}
       </tr>
     </thead>
     <tbody class="divide-y divide-gray-100">
       {% for c in rows %}
-      <tr id="c-{{ c.id }}" class="cx-row{% if selected and selected.id == c.id %} is-selected{% endif %}">
-        <td class="px-2 sm:px-3 py-2">
+      <tr id="c-{{ c.id }}" data-rank="{{ c.rank }}" class="cx-row{% if selected and selected.id == c.id %} is-selected{% endif %}">
+        <td class="px-2 sm:px-3 py-2" data-v="{{ c.sort_values.0 }}">
           <a href="{{ c.href }}" class="cx-cid break-all sm:break-normal"{% if selected and selected.id == c.id %} aria-current="true"{% endif %}>{{ c.cid }}</a>
           <div class="text-xs text-gray-500">{{ c.provider }}<span class="sm:hidden"> · {{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</span></div>
         </td>
-        <td class="{% if selected %}hidden{% else %}hidden md:table-cell{% endif %} px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{{ c.type }}</td>
-        <td class="px-2 sm:px-3 py-2">{% include "circuits/_status.html" with status=c.status stage=c.stage %}
+        <td class="{% if selected %}hidden{% else %}hidden md:table-cell{% endif %} px-3 py-2 text-xs text-gray-600 whitespace-nowrap" data-v="{{ c.sort_values.1 }}">{{ c.type }}</td>
+        <td class="px-2 sm:px-3 py-2" data-v="{{ c.sort_values.2 }}">{% include "circuits/_status.html" with status=c.status stage=c.stage %}
           {% if c.placeholder %}<span class="block text-xs text-amber-700">{% translate "placeholder ID" %}</span>{% endif %}</td>
-        <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap">{{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</td>
-        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs">
+        <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap" data-v="{{ c.sort_values.3 }}">{{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</td>
+        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs" data-v="{{ c.sort_values.4 }}">
           {% if c.carries %}{{ c.carries }}{% elif c.other_use %}<span class="text-gray-500">{{ c.other_use }}</span>{% else %}<span class="text-gray-400">—</span>{% endif %}
         </td>
-        <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
-        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_route.html" with r=c.route %}</td>
-        <td class="px-2 sm:px-3 py-2 text-xs">
+        <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap" data-v="{{ c.sort_values.5 }}">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
+        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs whitespace-nowrap" data-v="{{ c.sort_values.6 }}">{% include "circuits/_route.html" with r=c.route %}</td>
+        <td class="px-2 sm:px-3 py-2 text-xs" data-v="{{ c.sort_values.7 }}">
           {% if c.checks_fail %}<span class="inline-block whitespace-nowrap bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">{{ c.checks_fail }} {% translate "failing" %}</span>{% endif %}
           {% if c.checks_warn %}<span class="inline-block whitespace-nowrap bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ c.checks_warn }} {% translate "warn" %}</span>{% endif %}
           {% if c.checks and not c.checks_fail and not c.checks_warn %}<span class="text-green-700">✓</span>{% endif %}
@@ -128,7 +130,7 @@
 {% with c=selected %}
 <aside class="cx-sheet bg-white border border-gray-200 rounded-lg p-5 self-start xl:sticky xl:top-4" aria-label="{% translate 'Circuit detail' %}" data-close="{{ close_href }}">
   <div class="cx-sheet-bar">
-    <a href="{{ close_href }}" class="text-sm font-medium text-blue-600">&larr; {% translate "All circuits" %}</a>
+    <a href="{{ close_href }}" class="cx-close text-sm font-medium text-blue-600">&larr; {% translate "All circuits" %}</a>
     <span class="font-mono text-xs text-gray-500 truncate">{{ c.cid }}</span>
   </div>
   <div class="flex items-start justify-between gap-3">
@@ -138,7 +140,7 @@
     </div>
     <div class="flex items-center gap-3 text-xs">
       <a href="{{ c.netbox_url }}" class="text-blue-600 hover:underline" rel="noopener">{% translate "NetBox" %} &rarr;</a>
-      <a href="{{ close_href }}" class="hidden xl:inline text-gray-500 hover:text-gray-800" aria-label="{% translate 'Close' %}">✕</a>
+      <a href="{{ close_href }}" class="cx-close hidden xl:inline text-gray-500 hover:text-gray-800" aria-label="{% translate 'Close' %}">✕</a>
     </div>
   </div>
   {% if c.description %}<p class="text-sm text-gray-600 mt-2">{{ c.description }}</p>{% endif %}
@@ -293,5 +295,56 @@ document.addEventListener("keydown", function (e) {
   var sheet = document.querySelector(".cx-sheet");
   if (e.key === "Escape" && sheet && !e.defaultPrevented) location.href = sheet.dataset.close;
 });
+
+// Column sorting in place. The header links also work without this (the view sorts the
+// same data-v values the same way); here we reorder rows and carry sort/dir into every
+// link that reloads the page, so selecting a circuit or filtering keeps the order.
+(function () {
+  var table = document.querySelector(".cx-table");
+  if (!table) return;
+  var ths = [].slice.call(table.tHead.rows[0].cells);
+  function withSort(href, key, dir) {
+    var u = new URL(href, location.href);
+    u.searchParams.set("sort", key);
+    u.searchParams.set("dir", dir);
+    return u.search + u.hash;
+  }
+  table.tHead.addEventListener("click", function (e) {
+    var a = e.target.closest("a.cx-sort");
+    if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    var th = a.closest("th"), idx = ths.indexOf(th), key = th.dataset.key;
+    var dir = new URL(a.href).searchParams.get("dir"), num = th.dataset.num === "1";
+    var body = table.tBodies[0];
+    var rows = [].slice.call(body.rows).filter(function (r) { return r.classList.contains("cx-row"); });
+    rows.sort(function (x, y) {
+      var p = x.cells[idx].dataset.v, q = y.cells[idx].dataset.v;
+      if (p === "" || q === "") {
+        if (p !== q) return p === "" ? 1 : -1;  // no value: last, either direction
+      } else {
+        var c = num ? parseFloat(p) - parseFloat(q) : (p < q ? -1 : p > q ? 1 : 0);
+        if (c) return dir === "desc" ? -c : c;
+      }
+      return x.dataset.rank - y.dataset.rank;
+    });
+    rows.forEach(function (r) { body.appendChild(r); });
+    ths.forEach(function (h) {
+      var link = h.querySelector("a.cx-sort"), ind = h.querySelector(".cx-sort-ind");
+      if (!link) return;
+      var on = h === th;
+      if (on) h.setAttribute("aria-sort", dir === "asc" ? "ascending" : "descending");
+      else h.removeAttribute("aria-sort");
+      ind.textContent = on ? (dir === "asc" ? "\u25B2" : "\u25BC") : "";
+      link.href = withSort(link.href, h.dataset.key, on ? (dir === "asc" ? "desc" : "asc") : h.dataset.first);
+    });
+    rows.forEach(function (r) { var l = r.querySelector("a.cx-cid"); if (l) l.href = withSort(l.href, key, dir); });
+    document.querySelectorAll("a.cx-close").forEach(function (l) { l.href = withSort(l.href, key, dir); });
+    var sheet = document.querySelector(".cx-sheet");
+    if (sheet) sheet.dataset.close = withSort(sheet.dataset.close, key, dir);
+    var form = document.querySelector(".cx-filters");
+    if (form) { form.elements.sort.value = key; form.elements.dir.value = dir; }
+    history.replaceState(null, "", withSort(location.href, key, dir));
+  });
+})();
 </script>
 {% endblock %}

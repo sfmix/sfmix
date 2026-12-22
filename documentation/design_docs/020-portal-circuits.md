@@ -112,7 +112,7 @@ Rules for route data:
 ## Circuits page
 
 One page. A table lists the circuits, and choosing one opens its detail beside the table (on narrow screens, a full-screen
-sheet over it). A filter picks types and
+sheet over it). Clicking a column header sorts by it, and the sort carries into the detail and filter links. A filter picks types and
 statuses. By default it shows backbone circuits (dark fiber and transport) that are not decommissioned.
 
 | Column | Detail when opened |

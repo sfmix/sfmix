@@ -1,0 +1,2 @@
+{# One sortable column header: a link (works without script); the page script sorts in place. #}
+<th class="{{ cls }} px-3 py-2 font-medium" data-key="{{ h.key }}" data-num="{% if h.numeric %}1{% endif %}" data-first="{{ h.first }}"{% if h.dir %} aria-sort="{% if h.dir == 'asc' %}ascending{% else %}descending{% endif %}"{% endif %}><a href="{{ h.href }}" class="cx-sort">{{ label }}<span class="cx-sort-ind" aria-hidden="true">{% if h.dir == "asc" %}▲{% elif h.dir == "desc" %}▼{% endif %}</span></a></th>
