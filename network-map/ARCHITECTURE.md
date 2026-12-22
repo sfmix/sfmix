@@ -20,7 +20,7 @@ consumes committed geometry + NetBox; it needs nothing but a public network.
   ┌─────────────────────── laptop / repo (offline, by hand) ──────────────────────┐
   │                                                                                │
   │  private KMZs ─┐                                                               │
-  │  (gitignored)  │  scripts/map_kmz.py         (KMZ parse lib)                   │
+  │  (gitignored)  │  portal/circuits/kmz.py     (KMZ parse lib + mining.py)       │
   │                ├─▶ scripts/map_kmz_mine.py   Tier 1: mine precise geometry     │
   │  NetBox  ──────┘      │                      using NetBox circuit hints        │
   │  (circuit hints)      ▼                                                        │
@@ -64,7 +64,7 @@ extracts. Both are distilled into small committed artifacts.
 
 | Step | Script | Input | Output |
 |------|--------|-------|--------|
-| KMZ parse lib | `scripts/map_kmz.py` | — | (library) |
+| KMZ parse lib + mining | `portal/circuits/kmz.py`, `portal/circuits/mining.py` (shared with the portal's route upload, doc 020) | — | (library) |
 | Tier 1 — mine | `scripts/map_kmz_mine.py` | private KMZs + NetBox circuit hints | `network-map/atlas_precise/*.geojson` **(gitignored)** |
 | Tier 2 — coarsen | `scripts/map_coarsen.py` | `atlas_precise/` | `portal/mapbuild/data/atlas/*.geojson` **(committed)** |
 | Rights-of-way | `network-map/basemap/fetch_rights_of_way.py` | OSM Overpass | `portal/mapbuild/data/rights-of-way.json` **(committed)** |

@@ -139,7 +139,7 @@ class RoleTests(TestCase):
     def test_rows_link_to_detail_and_back(self):
         self.login(VOLUNTEER)
         r = self.client.get("/admin/circuits/")
-        self.assertContains(r, 'class="cx-cid break-all"')
+        self.assertContains(r, 'class="cx-cid break-all sm:break-normal"')
         self.assertContains(r, '#c-103"')
         self.assertNotContains(r, 'class="cx-sheet ')
         r = self.client.get("/admin/circuits/?circuit=103")
@@ -265,7 +265,8 @@ def _circuit(**kw):
 def _ctx(**kw):
     from .checks import Context
     base = dict(lldp={("sw1", "Et1"): ("sw2", "Et1")}, lldp_devices={"sw1", "sw2"},
-                sflow_ports={("sw1", "Et1"), ("sw2", "Et1")}, map_tokens={"C1"})
+                sflow_ports={("sw1", "Et1"), ("sw2", "Et1")}, map_tokens={"C1"},
+                routes={1: {"trust": "as-built", "files": 1, "waiting": 0}})
     base.update(kw)
     return Context(**base)
 
@@ -279,7 +280,7 @@ class CheckTests(SimpleTestCase):
         r = self.results(_circuit())
         self.assertEqual({k: v[0] for k, v in r.items()},
                          {k: "pass" for k in ("placeholder_id", "terminations", "xconnect_label",
-                                              "traced", "lldp", "sflow", "on_map")})
+                                              "traced", "lldp", "sflow", "on_map", "route")})
 
     def test_nothing_blocks_yet(self):
         from . import checks

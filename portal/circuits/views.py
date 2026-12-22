@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 from dashboard import prom_client
 from mapbuild import builder
 
-from . import checks, policy
+from . import checks, policy, routes
 from .models import CircuitEvent
 from .snapshot import load_snapshot
 from .tasks import TASK_FUNC
@@ -151,11 +151,15 @@ def _lifecycle(status):
 def circuits(request):
     snap = load_snapshot()
     ctx = {"snapshot": snap, "is_ix_admin": request.session.get("oidc_is_ix_admin", False),
-           "can_edit": policy.can_edit_circuits(request)}
+           "can_edit": policy.can_edit_circuits(request),
+           "can_view_routes": policy.can_view_routes(request)}
     if snap is None:
         return render(request, "circuits/circuits.html", ctx)
 
     all_circuits = [_decorate(dict(c)) for c in snap["circuits"]]
+    route_summary = routes.summary()
+    for c in all_circuits:
+        c["route"] = route_summary.get(c["id"]) or {}
     types, statuses, want_types, want_status = _filters(request, all_circuits)
     rows = sorted((c for c in all_circuits
                    if c["type_slug"] in want_types and c["status"] in want_status), key=_sort_key)

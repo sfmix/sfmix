@@ -229,6 +229,9 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `portal/ixp_portal/settings.py`                           | Django settings (OIDC, logging, middleware)                                |
 | `portal/circuits/policy.py`                               | Who may see circuits and carrier routes (doc 020); every circuits view uses it |
 | `portal/circuits/snapshot.py`                             | Circuits page snapshot: NetBox circuits, traced links, 30-day utilization  |
+| `portal/circuits/routes.py`                               | Carrier route store (NDA): upload checks, private files, mining, accept    |
+| `portal/circuits/kmz.py`, `mining.py`                     | KMZ parsing and route mining, shared with the laptop atlas scripts         |
+| `portal/static/VENDOR.md`                                 | Vendored third-party JS/CSS (pinned; no CDN hotlinks)                      |
 | `portal/Dockerfile`                                       | Container image (Python 3.12 + Gunicorn); rebuilds Tailwind CSS at build time |
 | `portal/docker-compose.yml`                               | Docker Compose config                                                         |
 | `portal/static/css/tailwind.input.css`                    | Tailwind entry point (`@import "tailwindcss"`)                                |
@@ -249,6 +252,7 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `IXP_NETBOX_TOKEN`            | (empty)                                        | NetBox API read-only token                          |
 | `PROMETHEUS_TRUSTED_NETWORKS` | `127.0.0.0/8,::1/128`                          | Comma-separated CIDRs allowed to scrape `/metrics/` |
 | `CIRCUITS_SNAPSHOT_PATH`      | `db/circuits/snapshot.json`                    | Circuits page snapshot, on the private `db` volume  |
+| `CIRCUITS_ROUTES_DIR`         | `db/circuits/routes`                           | Carrier route files (NDA), on the private `db` volume |
 
 ## NetBox Cache
 

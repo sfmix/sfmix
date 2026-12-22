@@ -110,6 +110,20 @@ server {
         add_header X-Content-Type-Options "nosniff";
     }
 
+    # Carrier route files (doc 020): KMZs run to tens of MB. Only this URL takes
+    # big bodies; Django checks the same limit (circuits/routes.py) and access.
+    location = /admin/circuits/routes/upload/ {
+        client_max_body_size 64m;
+        limit_req zone=portal_pages burst={{ ixp_portal_rate_limit_burst }} nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:{{ ixp_portal_listen_port }};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+
     location / {
         limit_req zone=portal_pages burst={{ ixp_portal_rate_limit_burst }} nodelay;
         limit_req_status 429;

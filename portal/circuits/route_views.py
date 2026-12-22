@@ -1,0 +1,176 @@
+"""Route files and the route map (design doc 020, "Route files").
+
+Carrier route files and exact routes are under NDA. Every view here carries a
+policy decorator (policy.py; tests enforce it), which also marks the response
+``no-store``. The pages load only the portal's own scripts and basemap.
+"""
+import os
+
+from django.http import FileResponse, Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from . import policy, routes
+from .models import CircuitRoute, RouteFile, RouteFileCircuit, RouteProposal
+from .snapshot import load_snapshot
+from .tasks import MINE_FUNC
+from .views import DEFAULT_TYPES, STAGE_NAMES
+
+METHOD_NAMES = {
+    "merged": "every line in the file, chained",
+    "named": "the line named for this circuit",
+    "single": "the one line spanning both sites",
+    "graph": "routed over the carrier's network (derived)",
+}
+
+
+def _flash(request, level, text):
+    """A one-shot notice for the next route page (no messages framework here)."""
+    request.session["circuits_flash"] = request.session.get("circuits_flash", []) + [[level, text]]
+
+
+def _actor(request):
+    return getattr(request.user, "email", "") or request.user.get_username()
+
+
+def _circuit(snap, circuit_id):
+    c = next((c for c in (snap or {}).get("circuits", []) if c["id"] == circuit_id), None)
+    if c is None:
+        raise Http404
+    return c
+
+
+def _site_points(snap, c):
+    out = []
+    for side in ("A", "Z"):
+        slug = (c["terminations"].get(side) or {}).get("site")
+        s = (snap.get("sites") or {}).get(slug) or {}
+        if s.get("lon") is not None and s.get("lat") is not None:
+            out.append({"side": side, "slug": slug, "lon": float(s["lon"]), "lat": float(s["lat"])})
+    return out
+
+
+def _mine(circuit_ids):
+    from django_q.tasks import async_task
+    async_task(MINE_FUNC, list(circuit_ids), group="circuits")
+
+
+@policy.require_route_viewer
+def route(request, circuit_id):
+    snap = load_snapshot()
+    c = _circuit(snap, circuit_id)
+    accepted = CircuitRoute.objects.filter(circuit_id=circuit_id).select_related("file").first()
+    proposals = list(RouteProposal.objects.filter(circuit_id=circuit_id).select_related("file"))
+    files = [l.file for l in RouteFileCircuit.objects.filter(circuit_id=circuit_id).select_related("file")]
+    mined = {p.file_id for p in proposals}
+    for p in proposals:
+        p.method_name = METHOD_NAMES.get(p.method, p.method)
+        p.is_accepted = bool(accepted and accepted.file_id == p.file_id and accepted.path == p.path)
+    map_data = {
+        "sites": _site_points(snap, c),
+        "accepted": {"path": accepted.path, "trust": accepted.trust} if accepted and accepted.path else None,
+        "proposals": [{"id": p.id, "path": p.path} for p in proposals if p.path and not p.is_accepted],
+    }
+    return render(request, "circuits/route.html", {
+        "flash": request.session.pop("circuits_flash", []),
+        "c": c, "stage": STAGE_NAMES.get(c["status"], c["status"]),
+        "accepted": accepted, "proposals": proposals, "files": files,
+        "unmined": [f for f in files if f.id not in mined],
+        "map_data": map_data,
+        "has_geometry": bool(map_data["accepted"] or map_data["proposals"]),
+        "can_edit": policy.can_edit_circuits(request),
+        "back": reverse("circuits:circuits") + "?circuit=%d#c-%d" % (circuit_id, circuit_id),
+    })
+
+
+@policy.require_route_viewer
+def route_file(request, file_id):
+    """Download a stored route file as uploaded."""
+    rf = get_object_or_404(RouteFile, id=file_id)
+    path = routes.file_path(rf)
+    if not os.path.exists(path):
+        raise Http404
+    resp = FileResponse(open(path, "rb"), as_attachment=True, filename=rf.name,
+                        content_type="application/vnd.google-earth.kmz"
+                        if rf.name.lower().endswith(".kmz") else "application/vnd.google-earth.kml+xml")
+    resp["X-Content-Type-Options"] = "nosniff"
+    return resp
+
+
+@policy.require_circuit_editor
+def route_upload(request):
+    snap = load_snapshot() or {}
+    order = {t: i for i, t in enumerate(DEFAULT_TYPES)}
+    choices = sorted((c for c in snap.get("circuits", [])
+                      if c["type_slug"] in order and c["status"] != "decommissioned"),
+                     key=lambda c: (order[c["type_slug"]], c.get("provider") or "", c["cid"]))
+    try:
+        preset = {int(request.GET.get("circuit", ""))}
+    except ValueError:
+        preset = set()
+    ctx = {"choices": choices, "kinds": RouteFile.KINDS, "kind": RouteFile.AS_BUILT,
+           "chosen": preset, "error": None, "note": ""}
+    if request.method == "POST":
+        valid = {c["id"] for c in choices}
+        try:
+            chosen = {int(x) for x in request.POST.getlist("circuit")} & valid
+        except ValueError:
+            chosen = set()
+        kind = request.POST.get("kind")
+        upload = request.FILES.get("file")
+        ctx.update(chosen=chosen, kind=kind, note=request.POST.get("note", "")[:2000])
+        if kind not in dict(RouteFile.KINDS):
+            ctx["error"] = "Choose whether the file is as-built or proposed."
+        elif not chosen:
+            ctx["error"] = "Choose the circuits the file describes."
+        elif upload is None:
+            ctx["error"] = "Choose a file."
+        elif upload.size > routes.MAX_UPLOAD_BYTES:
+            ctx["error"] = "The file is larger than %d MB." % (routes.MAX_UPLOAD_BYTES >> 20)
+        else:
+            try:
+                rf, created, warnings = routes.store(upload.read(), upload.name, kind, _actor(request),
+                                                     sorted(chosen), note=ctx["note"])
+            except routes.Refused as e:
+                ctx["error"] = str(e)
+            else:
+                _mine(chosen)
+                for w in warnings:
+                    _flash(request, "warn", w)
+                _flash(request, "ok", "%s %s. Mining a path for %d circuit(s); reload in a minute."
+                                 % (rf.name, "stored" if created else "was already stored; links added",
+                                    len(chosen)))
+                first = min(chosen)
+                return redirect("circuits:route", circuit_id=first)
+    return render(request, "circuits/route_upload.html", ctx, status=400 if ctx["error"] else 200)
+
+
+@require_POST
+@policy.require_circuit_editor
+def route_accept(request, circuit_id, proposal_id):
+    p = get_object_or_404(RouteProposal, id=proposal_id, circuit_id=circuit_id)
+    if not p.path:
+        _flash(request, "error", "That proposal has no path.")
+    else:
+        routes.accept(p, _actor(request))
+        _flash(request, "ok", "Route accepted.")
+    return redirect("circuits:route", circuit_id=circuit_id)
+
+
+@require_POST
+@policy.require_circuit_editor
+def route_none(request, circuit_id):
+    _circuit(load_snapshot(), circuit_id)
+    routes.mark_none(circuit_id, _actor(request), request.POST.get("note", "")[:2000])
+    _flash(request, "ok", "Marked as having no route file.")
+    return redirect("circuits:route", circuit_id=circuit_id)
+
+
+@require_POST
+@policy.require_circuit_editor
+def route_mine(request, circuit_id):
+    _circuit(load_snapshot(), circuit_id)
+    _mine([circuit_id])
+    _flash(request, "ok", "Mining again; reload in a minute.")
+    return redirect("circuits:route", circuit_id=circuit_id)

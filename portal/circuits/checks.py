@@ -42,6 +42,8 @@ class Context:
     sflow_ports: set | None = None
     # normalized circuit ids drawn on the network map; None = map not built
     map_tokens: set | None = None
+    # routes.summary(): {circuit id: {trust, files, waiting}}; None = unknown
+    routes: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -178,6 +180,24 @@ def on_map(c, ctx):
     if builder.norm_token(c["cid"]) not in ctx.map_tokens:
         return WARN, "Not drawn on the network map. Tag it Map: Exclude if that is intended."
     return PASS, ""
+
+
+@check("route", "Route on file", BUILT, BACKBONE_TYPES)
+def route(c, ctx):
+    if ctx.routes is None:
+        return WARN, "The route store was unavailable this run."
+    r = ctx.routes.get(c["id"]) or {}
+    if r.get("trust") == "none":
+        return PASS, "Marked as having no route file."
+    if r.get("trust"):
+        if r.get("waiting"):
+            return WARN, "%d newer proposal(s) waiting for review." % r["waiting"]
+        return PASS, ""
+    if r.get("waiting"):
+        return WARN, "%d proposal(s) waiting for review." % r["waiting"]
+    if r.get("files"):
+        return WARN, "Route files linked, but no path found in them yet."
+    return WARN, "No route on file. Upload the carrier's file, or mark it as having none."
 
 
 # ── Fabric lint ─────────────────────────────────────────────────────────────

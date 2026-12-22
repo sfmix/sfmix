@@ -1,4 +1,6 @@
 db.sqlite3
+# Local dev state: snapshots and carrier route files (NDA, doc 020). Never commit.
+db/
 staticfiles/
 __pycache__/
 *.pyc

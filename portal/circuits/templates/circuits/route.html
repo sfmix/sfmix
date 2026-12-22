@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% load i18n static circuits_fmt %}
+{% block title %}{{ c.cid }} {% translate "route" %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-full{% endblock %}
+
+{% block content %}
+<a href="{{ back }}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
+<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-2 mb-1">
+  <h1 class="page-title text-2xl font-bold font-mono">{{ c.cid }}</h1>
+  {% include "circuits/_status.html" with status=c.status stage=stage %}
+  <span class="text-sm text-gray-500">{{ c.provider }} · {{ c.type }} · {{ c.terminations.A.site|default:"?" }} — {{ c.terminations.Z.site|default:"?" }}</span>
+</div>
+<p class="text-xs text-amber-700 mb-4">
+  {% translate "Carrier route under NDA. SFMIX operators only: do not share it, or screenshots of it, outside SFMIX." %}
+</p>
+
+{% for level, text in flash %}
+<div class="nd-alert {% if level == 'ok' %}info{% elif level == 'warn' %}warn{% else %}crit{% endif %} rounded-lg p-3 text-sm mb-3">{{ text }}</div>
+{% endfor %}
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+  <div class="min-w-0">
+    {% if has_geometry %}
+    <div id="route-map" class="route-map" data-water="{% static 'mapdata/basemap-water.json' %}"
+         data-roads="{% static 'mapdata/basemap-roads.json' %}"></div>
+    {{ map_data|json_script:"route-data" }}
+    <div class="flex flex-wrap gap-4 text-xs text-gray-500 mt-2">
+      {% if map_data.accepted %}<span><span class="route-key route-key-accepted"></span>{% translate "Accepted route" %}</span>{% endif %}
+      {% if map_data.proposals %}<span><span class="route-key route-key-proposal"></span>{% translate "Proposals" %}</span>{% endif %}
+      <span>{% translate "Basemap: water and major roads, served by the portal." %}</span>
+    </div>
+    {% else %}
+    <div class="route-map route-map-empty text-sm text-gray-500">
+      {% if files %}{% translate "No path found in its route files yet." %}{% else %}{% translate "No route files for this circuit." %}{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <aside class="space-y-5 text-sm">
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Route" %}</h2>
+      {% if accepted %}
+        {% if accepted.trust == "none" %}
+        <p>{% translate "Marked as having no route file." %}{% if accepted.note %} <span class="text-gray-600">{{ accepted.note }}</span>{% endif %}</p>
+        {% else %}
+        <p><span class="font-semibold">{{ accepted.get_trust_display }}</span>
+          {% translate "from" %} <span class="font-mono text-xs">{{ accepted.file.name }}</span></p>
+        {% endif %}
+        <p class="text-xs text-gray-500 mt-1">{{ accepted.decided_by }}, {{ accepted.decided_at|date:"Y-m-d H:i e" }}</p>
+      {% else %}
+      <p class="text-amber-700">{% translate "No route accepted yet." %}</p>
+      {% endif %}
+    </section>
+
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Proposals" %}</h2>
+      {% for p in proposals %}
+      <div class="border-t border-gray-100 first:border-0 py-2">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="font-mono text-xs break-all">{{ p.file.name }}</div>
+            {% if p.path %}
+            <div class="text-xs text-gray-600">{{ p.method_name }}</div>
+            <div class="text-xs text-gray-500">{% blocktranslate with a=p.a_gap_m z=p.z_gap_m %}Ends {{ a }} m from A, {{ z }} m from Z{% endblocktranslate %}</div>
+            {% endif %}
+            {% for n in p.notes %}<div class="text-xs text-amber-700">{{ n }}</div>{% endfor %}
+          </div>
+          <div class="shrink-0 flex flex-col items-end gap-1 text-xs">
+            {% if p.is_accepted %}<span class="text-green-700 font-semibold">{% translate "accepted" %}</span>
+            {% elif p.path %}
+              <label class="inline-flex items-center gap-1"><input type="checkbox" data-proposal="{{ p.id }}" checked> {% translate "show" %}</label>
+              {% if can_edit %}
+              <form method="post" action="{% url 'circuits:route_accept' c.id p.id %}">{% csrf_token %}
+                <button class="border border-gray-300 hover:bg-gray-50 rounded-md px-2 py-0.5">{% translate "Accept" %}</button>
+              </form>
+              {% endif %}
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% empty %}
+      <p class="text-xs text-gray-500">{% translate "None. Upload a route file to get one." %}</p>
+      {% endfor %}
+      {% if unmined %}<p class="text-xs text-gray-500 mt-2">{% blocktranslate count n=unmined|length %}{{ n }} file not mined yet; reload in a minute.{% plural %}{{ n }} files not mined yet; reload in a minute.{% endblocktranslate %}</p>{% endif %}
+    </section>
+
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Route files" %}</h2>
+      {% for f in files %}
+      <div class="py-1">
+        <a href="{% url 'circuits:route_file' f.id %}" class="font-mono text-xs text-blue-600 hover:underline break-all">{{ f.name }}</a>
+        <div class="text-xs text-gray-500">{{ f.get_kind_display }} · {{ f.size|filesizeformat }} · {{ f.uploaded_by }}, {{ f.uploaded_at|date:"Y-m-d" }}</div>
+      </div>
+      {% empty %}
+      <p class="text-xs text-gray-500">{% translate "None yet." %}</p>
+      {% endfor %}
+    </section>
+
+    {% if can_edit %}
+    <section class="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500">{% translate "Actions" %}</h2>
+      <a href="{% url 'circuits:route_upload' %}?circuit={{ c.id }}" class="nd-btn">{% translate "Upload a route file" %}</a>
+      {% if files %}
+      <form method="post" action="{% url 'circuits:route_mine' c.id %}">{% csrf_token %}
+        <button class="nd-btn">{% translate "Mine its files again" %}</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{% url 'circuits:route_none' c.id %}" class="space-y-1">{% csrf_token %}
+        <label class="block text-xs text-gray-500" for="none-note">{% translate "No route file exists (e.g. a carrier wave):" %}</label>
+        <div class="flex gap-2">
+          <input id="none-note" name="note" maxlength="2000" placeholder="{% translate 'Why, e.g. carrier will not share' %}"
+                 class="flex-1 min-w-0 border border-gray-300 rounded-md px-2 py-1 text-xs bg-white">
+          <button class="nd-btn">{% translate "Mark none" %}</button>
+        </div>
+      </form>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/vendor/maplibre-gl.css' %}">
+{% endblock %}
+
+{% block extra_scripts %}
+{% if has_geometry %}
+<script src="{% static 'js/vendor/maplibre-gl.js' %}"></script>
+<script src="{% static 'js/route-map.js' %}"></script>
+{% endif %}
+{% endblock %}

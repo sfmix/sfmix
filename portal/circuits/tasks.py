@@ -71,3 +71,20 @@ def ensure_schedule():
         )
     except Exception:
         log.debug("ensure_schedule skipped (django_q not ready)")
+
+
+MINE_FUNC = "circuits.tasks.mine_routes"
+
+
+def mine_routes(circuit_ids):
+    """Propose each circuit's path from its route files (doc 020, "Route files").
+    Runs after an upload, and on demand. Returns counts only: no geometry ever
+    goes in a task result or a log line."""
+    from . import routes
+    snap = snapshot.load_snapshot()
+    if not snap:
+        raise RuntimeError("no circuits snapshot yet; route mining needs its site locations")
+    found = routes.propose(list(circuit_ids), snap)
+    result = {"circuits": len(circuit_ids), "paths_found": found}
+    log.info("route mining: %s", result)
+    return result

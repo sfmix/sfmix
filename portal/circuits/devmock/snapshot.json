@@ -143,7 +143,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "example-fiber-co"
   },
   {
    "id": 102,
@@ -297,7 +298,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "example-fiber-co"
   },
   {
    "id": 103,
@@ -430,7 +432,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "sample-transport-inc"
   },
   {
    "id": 104,
@@ -563,7 +566,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "sample-transport-inc"
   },
   {
    "id": 105,
@@ -701,7 +705,8 @@
      "message": "Not drawn on the network map. Tag it Map: Exclude if that is intended.",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "demo-waves-llc"
   },
   {
    "id": 106,
@@ -742,7 +747,8 @@
    },
    "links": [],
    "util": null,
-   "checks": []
+   "checks": [],
+   "provider_slug": "example-fiber-co"
   },
   {
    "id": 107,
@@ -845,7 +851,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "sample-transport-inc"
   },
   {
    "id": 108,
@@ -941,7 +948,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "demo-waves-llc"
   },
   {
    "id": 109,
@@ -986,7 +994,8 @@
      "message": "",
      "blocking": false
     }
-   ]
+   ],
+   "provider_slug": "example-transit-co"
   },
   {
    "id": 110,
@@ -1027,7 +1036,8 @@
    },
    "links": [],
    "util": null,
-   "checks": []
+   "checks": [],
+   "provider_slug": "example-fiber-co"
   }
  ],
  "lldp_error": null,
@@ -1038,5 +1048,32 @@
    "kind": "backbone",
    "message": "no NetBox circuit on the path"
   }
- ]
+ ],
+ "sites": {
+  "pop1": {
+   "name": "Example Exchange Building 1",
+   "lon": -122.395,
+   "lat": 37.785
+  },
+  "pop2": {
+   "name": "Sample Carrier Hotel",
+   "lon": -122.268,
+   "lat": 37.805
+  },
+  "pop3": {
+   "name": "Demo Data Center",
+   "lon": -121.975,
+   "lat": 37.39
+  },
+  "pop4": {
+   "name": "Placeholder Colo",
+   "lon": -121.89,
+   "lat": 37.335
+  },
+  "pop5": {
+   "name": "Passive Splice Vault",
+   "lon": -122.08,
+   "lat": 37.56
+  }
+ }
 }

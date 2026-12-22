@@ -1,0 +1,4 @@
+# Local dev state: snapshots and carrier route files (NDA, doc 020).
+# Never in an image: production keeps them on the db volume.
+db/
+.venv/

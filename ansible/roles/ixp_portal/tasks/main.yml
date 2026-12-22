@@ -47,6 +47,8 @@
       - "--exclude=.venv"
       - "--exclude=__pycache__"
       - "--exclude=db.sqlite3"
+      # Local dev state (portal/db/): snapshots, and route files that may be under NDA.
+      - "--exclude=/db/"
       - "--exclude=staticfiles"
       - "--exclude=.env"
       - "--exclude=cache"

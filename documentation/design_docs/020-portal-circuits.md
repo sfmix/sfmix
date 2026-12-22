@@ -1,6 +1,6 @@
 # 020 — Circuits in the portal
 
-Status: Rollout steps 1–2 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks). Steps 3–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
+Status: Rollout steps 1–3 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload and route map). Step 3's real uploads are next; steps 4–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
 
 ## Problem
 
@@ -111,7 +111,8 @@ Rules for route data:
 
 ## Circuits page
 
-One page. A table lists the circuits, and choosing one opens its detail beside the table. A filter picks types and
+One page. A table lists the circuits, and choosing one opens its detail beside the table (on narrow screens, a full-screen
+sheet over it). A filter picks types and
 statuses. By default it shows backbone circuits (dark fiber and transport) that are not decommissioned.
 
 | Column | Detail when opened |
@@ -409,6 +410,23 @@ changed result, or a NetBox status change, is written to the circuit's history (
 `sfmix_circuit_snapshot_timestamp_seconds`. No alert rule yet. A circuit in provisioning (delivered but still being
 turned up, like nuq01's first fibers) runs the in-service checks too, as its turn-up list: a failure there is a warning
 prefixed "Before Activate", and the network map draws it as planned rather than down.
+
+Step 3 as built: the KMZ library and the mining heuristics moved from `scripts/` into `portal/circuits/kmz.py` and
+`mining.py`; the laptop scripts (`map_kmz_mine.py`, `map_coarsen.py`, `map_boldyn_route.py`) import them. An
+administrator uploads a file at `/admin/circuits/routes/upload/` and picks its circuits. `routes.py` refuses anything
+that is not a KMZ or KML, declares XML entities, holds no lines, or has no line in the Bay Area. It keeps the file
+under its checksum in `db/circuits/routes/` (mode 0600), then a task mines each circuit's path from it, anchored on
+the NetBox site coordinates now in the snapshot. A carrier without a profile gets the generic one: the line named for
+the circuit, else the one line spanning both sites, else a route over the carrier's lines. Each circuit's route page
+(`/admin/circuits/<id>/route/`) shows the proposals on a map drawn from the committed basemap (water and major roads)
+with vendored MapLibre, lists and serves its files, and lets an administrator accept a proposal or mark the circuit as
+having no file. A graph-routed proposal is accepted as derived; otherwise the file's kind (as-built or proposed) is the
+trust. Picking lines by hand is not built yet. A `route` check warns for every backbone circuit with no accepted route
+or with proposals waiting. Refusal tests (`circuits/tests_routes.py`) cover every role on every route URL, file modes,
+that nothing nginx serves holds the files, that `mapbuild` never reads them, and that the pages load only the portal's
+own assets. The portal's third-party scripts are all vendored now (`portal/static/VENDOR.md`); Alpine.js was the last
+CDN hotlink. The `db` volume is in the fleet backups (doc 013) since 2026-12-22, and nginx accepts 64 MB bodies on the
+upload URL only.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

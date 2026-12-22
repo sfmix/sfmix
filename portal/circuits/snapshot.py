@@ -23,7 +23,7 @@ from dashboard import prom_client
 from dashboard.lg_client import LookingGlassClient
 from mapbuild import builder
 
-from . import checks
+from . import checks, routes
 
 log = logging.getLogger("circuits")
 
@@ -216,7 +216,8 @@ def _tracer(S, api):
 def build_snapshot(now=None):
     nb, S, api = builder._netbox_session()
     topology, speeds, port_circuits = builder.netbox_topology(nb, S, api)
-    sites = {s["slug"]: {"name": s.get("description") or s.get("facility") or s["name"]}
+    sites = {s["slug"]: {"name": s.get("description") or s.get("facility") or s["name"],
+                         "lon": s.get("longitude"), "lat": s.get("latitude")}
              for s in builder.nb_get_all(S, api, "/dcim/sites/")}
     terms = {}
     for t in builder.nb_get_all(S, api, "/circuits/circuit-terminations/"):
@@ -235,6 +236,7 @@ def build_snapshot(now=None):
             "cid": c["cid"],
             "provider": (c.get("provider") or {}).get("name"),
             "provider_id": (c.get("provider") or {}).get("id"),
+            "provider_slug": (c.get("provider") or {}).get("slug"),
             "type": (c.get("type") or {}).get("name"),
             "type_slug": (c.get("type") or {}).get("slug"),
             "status": _choice(c.get("status")),
@@ -267,8 +269,13 @@ def build_snapshot(now=None):
         log.warning("LLDP from the looking glass unavailable", exc_info=True)
         lldp_error = str(e)
 
+    try:
+        route_summary = routes.summary()
+    except Exception:
+        log.warning("route store unavailable", exc_info=True)
+        route_summary = None
     ctx = checks.Context(lldp=lldp, lldp_devices=lldp_devices, sflow_ports=sflow_ports,
-                         map_tokens=load_map_tokens())
+                         map_tokens=load_map_tokens(), routes=route_summary)
     for c in circuits:
         c["checks"] = checks.run(c, ctx)
 
@@ -289,6 +296,10 @@ def build_snapshot(now=None):
         "lldp_error": lldp_error,
         "fabric": fabric,
         "circuits": circuits,
+        # Building locations (public, like the map's sites): route mining anchors on them.
+        "sites": {slug: sites[slug] for slug in sorted({t.get("site") for c in circuits
+                                                      for t in c["terminations"].values()} - {None})
+                  if slug in sites},
     }
 
 

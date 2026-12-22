@@ -191,7 +191,8 @@ portal/mapbuild/data/
 ```
 
 Related code: `portal/mapbuild/` (builder/geometry/routing/circuits/tasks/views),
-`scripts/map_kmz*.py` + `scripts/map_coarsen.py` (offline KMZ pipeline),
+`portal/circuits/kmz.py` + `mining.py` (KMZ library, shared with the portal's route upload),
+`scripts/map_kmz_mine.py` + `scripts/map_coarsen.py` (offline KMZ pipeline),
 `portal/circuits/checks.py` + `scripts/map_intra_cabling.py` (NetBox lint/reconcile),
 `website/layouts/_default/network-map.html`, `website/static/js/network-map.js`,
 `portal/dashboard/` (traffic view), `ansible/roles/ixp_portal`.

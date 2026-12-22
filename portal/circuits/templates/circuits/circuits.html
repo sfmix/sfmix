@@ -79,18 +79,19 @@
   <span class="text-xs text-gray-500">{{ rows|length }} {% translate "of" %} {{ total }}</span>
 </form>
 
-<div class="grid gap-6 {% if selected %}xl:grid-cols-[minmax(0,1fr)_minmax(0,46rem)]{% endif %}">
+<div class="grid gap-6 {% if selected %}xl:grid-cols-[minmax(0,1fr)_minmax(0,42rem)]{% endif %}">
 
 <div class="bg-white border border-gray-200 rounded-lg overflow-x-auto self-start">
   <table class="w-full text-sm">
     <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
       <tr>
         <th class="px-3 py-2 font-medium">{% translate "Circuit" %}</th>
-        <th class="hidden md:table-cell px-3 py-2 font-medium">{% translate "Type" %}</th>
+        <th class="{% if selected %}hidden{% else %}hidden md:table-cell{% endif %} px-3 py-2 font-medium">{% translate "Type" %}</th>
         <th class="px-3 py-2 font-medium">{% translate "Status" %}</th>
         <th class="hidden sm:table-cell px-3 py-2 font-medium">{% translate "Sites" %}</th>
-        <th class="hidden lg:table-cell px-3 py-2 font-medium">{% translate "Carries" %}</th>
+        <th class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 font-medium">{% translate "Carries" %}</th>
         <th class="hidden sm:table-cell px-3 py-2 font-medium">{% translate "p95" %}</th>
+        <th class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 font-medium">{% translate "Route" %}</th>
         <th class="px-3 py-2 font-medium">{% translate "Checks" %}</th>
       </tr>
     </thead>
@@ -98,17 +99,18 @@
       {% for c in rows %}
       <tr id="c-{{ c.id }}" class="cx-row{% if selected and selected.id == c.id %} is-selected{% endif %}">
         <td class="px-2 sm:px-3 py-2">
-          <a href="{{ c.href }}" class="cx-cid break-all"{% if selected and selected.id == c.id %} aria-current="true"{% endif %}>{{ c.cid }}</a>
+          <a href="{{ c.href }}" class="cx-cid break-all sm:break-normal"{% if selected and selected.id == c.id %} aria-current="true"{% endif %}>{{ c.cid }}</a>
           <div class="text-xs text-gray-500">{{ c.provider }}<span class="sm:hidden"> · {{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</span></div>
         </td>
-        <td class="hidden md:table-cell px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{{ c.type }}</td>
+        <td class="{% if selected %}hidden{% else %}hidden md:table-cell{% endif %} px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{{ c.type }}</td>
         <td class="px-2 sm:px-3 py-2">{% include "circuits/_status.html" with status=c.status stage=c.stage %}
           {% if c.placeholder %}<span class="block text-xs text-amber-700">{% translate "placeholder ID" %}</span>{% endif %}</td>
         <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap">{{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</td>
-        <td class="hidden lg:table-cell px-3 py-2 text-xs">
+        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs">
           {% if c.carries %}{{ c.carries }}{% elif c.other_use %}<span class="text-gray-500">{{ c.other_use }}</span>{% else %}<span class="text-gray-400">—</span>{% endif %}
         </td>
         <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
+        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_route.html" with r=c.route %}</td>
         <td class="px-2 sm:px-3 py-2 text-xs">
           {% if c.checks_fail %}<span class="inline-block whitespace-nowrap bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">{{ c.checks_fail }} {% translate "failing" %}</span>{% endif %}
           {% if c.checks_warn %}<span class="inline-block whitespace-nowrap bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ c.checks_warn }} {% translate "warn" %}</span>{% endif %}
@@ -116,7 +118,7 @@
         </td>
       </tr>
       {% empty %}
-      <tr><td colspan="7" class="px-3 py-6 text-center text-gray-400">{% translate "No circuits match." %}</td></tr>
+      <tr><td colspan="8" class="px-3 py-6 text-center text-gray-400">{% translate "No circuits match." %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -197,6 +199,15 @@
     {% empty %}
     <div class="text-xs text-amber-700">{% translate "No terminations in NetBox." %}</div>
     {% endfor %}
+  </div>
+
+  {# ── Route ─────────────────────────────────────────────── #}
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mt-5 mb-2">{% translate "Route" %}</h2>
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+    {% include "circuits/_route.html" with r=c.route long=True %}
+    {% if c.route.files %}<span class="text-gray-500">{% blocktranslate count n=c.route.files %}{{ n }} route file{% plural %}{{ n }} route files{% endblocktranslate %}</span>{% endif %}
+    {% if can_view_routes %}<a href="{% url 'circuits:route' c.id %}" class="text-blue-600 hover:underline">{% translate "Route map" %} &rarr;</a>{% endif %}
+    {% if can_edit %}<a href="{% url 'circuits:route_upload' %}?circuit={{ c.id }}" class="text-blue-600 hover:underline">{% translate "Upload a route file" %}</a>{% endif %}
   </div>
 
   {# ── Links ─────────────────────────────────────────────── #}

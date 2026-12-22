@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Upload a route file" %} – SFMIX Portal{% endblock %}
+
+{% block content %}
+<a href="{% url 'circuits:circuits' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
+<h1 class="page-title text-2xl font-bold mt-2 mb-1">{% translate "Upload a route file" %}</h1>
+<p class="text-sm text-gray-500 mb-5 max-w-3xl">
+  {% blocktranslate %}A carrier's KMZ or KML. It is kept on the portal's private volume and shown only to SFMIX operators. The portal then looks in it for each chosen circuit's path, for you to accept on the circuit's route map.{% endblocktranslate %}
+</p>
+
+{% if error %}<div class="nd-alert crit rounded-lg p-3 text-sm mb-4">{{ error }}</div>{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="space-y-5 text-sm">
+  {% csrf_token %}
+  <div>
+    <label for="route-file" class="block font-medium mb-1">{% translate "File" %}</label>
+    <input id="route-file" type="file" name="file" accept=".kmz,.kml" required>
+  </div>
+
+  <fieldset>
+    <legend class="font-medium mb-1">{% translate "What the carrier sent" %}</legend>
+    {% for value, label in kinds %}
+    <label class="inline-flex items-center gap-1 mr-4"><input type="radio" name="kind" value="{{ value }}" {% if value == kind %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset>
+    <legend class="font-medium mb-1">{% translate "Circuits it describes" %}</legend>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1 max-h-96 overflow-y-auto border border-gray-200 rounded-md p-3 bg-white">
+      {% for c in choices %}
+      <label class="flex items-baseline gap-2">
+        <input type="checkbox" name="circuit" value="{{ c.id }}" {% if c.id in chosen %}checked{% endif %}>
+        <span><span class="font-mono text-xs">{{ c.cid }}</span>
+          <span class="text-xs text-gray-500">{{ c.provider }} · {{ c.terminations.A.site|default:"?" }}—{{ c.terminations.Z.site|default:"?" }}</span></span>
+      </label>
+      {% empty %}
+      <p class="text-gray-500">{% translate "No circuits in the snapshot yet." %}</p>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <div>
+    <label for="route-note" class="block font-medium mb-1">{% translate "Note (optional)" %}</label>
+    <textarea id="route-note" name="note" rows="2" maxlength="2000" class="w-full max-w-xl border border-gray-300 rounded-md px-2 py-1 bg-white">{{ note }}</textarea>
+  </div>
+
+  <button type="submit" class="nd-btn">{% translate "Upload" %}</button>
+</form>
+{% endblock %}

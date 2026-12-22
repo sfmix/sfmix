@@ -197,7 +197,13 @@ LOCALE_PATHS = [BASE_DIR / "locale"]
 # --- Static files ---
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_DIRS = [BASE_DIR / "static"]
+STATICFILES_DIRS = [
+    BASE_DIR / "static",
+    # The map builder's committed public inputs (basemap water and roads, coarse
+    # atlas). The route map draws on the basemap, so no tile provider sees what
+    # an operator reviews. Nothing NDA'd is ever in this directory.
+    ("mapdata", BASE_DIR / "mapbuild" / "data"),
+]
 STORAGES = {
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
@@ -310,6 +316,9 @@ MAP_BUILD_CRON_UTC = os.environ.get("MAP_BUILD_CRON_UTC", "09:17")
 # private `db` volume, shared by the web and qcluster containers.
 CIRCUITS_SNAPSHOT_PATH = os.environ.get(
     "CIRCUITS_SNAPSHOT_PATH", str(BASE_DIR / "db" / "circuits" / "snapshot.json"))
+# Carrier route files (NDA; doc 020): the private db volume, never served by nginx.
+CIRCUITS_ROUTES_DIR = os.environ.get(
+    "CIRCUITS_ROUTES_DIR", str(BASE_DIR / "db" / "circuits" / "routes"))
 
 # --- Django-Q2 background jobs ---
 # DB-backed ORM broker (no Redis): tasks + schedules ride the existing SQLite DB

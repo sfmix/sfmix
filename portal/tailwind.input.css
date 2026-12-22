@@ -893,3 +893,18 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
     background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
   body:has(.cx-sheet) { overflow: hidden; }
 }
+
+/* ── Circuit route map (/admin/circuits/<id>/route/) ───────────────── */
+.route-map { height: min(70vh, 44rem); min-height: 22rem; border: 1px solid var(--color-border);
+  border-radius: var(--radius-card); overflow: hidden; }
+.route-map-empty { display: flex; align-items: center; justify-content: center;
+  background: light-dark(#f7f8fa, #13222a); }
+.route-site { font: 600 .72rem/1 var(--font-sans, system-ui); padding: .2rem .45rem .2rem .35rem;
+  border-radius: 999px; white-space: nowrap; color: light-dark(#0b3640, #e4e9ec);
+  background: light-dark(rgba(255,255,255,.92), rgba(15,26,30,.9)); border: 1px solid var(--color-border);
+  display: inline-flex; align-items: center; gap: .3rem; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+.route-site::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%;
+  background: var(--color-accent); border: 2px solid light-dark(#fff, #0f1a1e); }
+.route-key { display: inline-block; width: 1.4rem; height: 0; vertical-align: middle; margin-right: .35rem; }
+.route-key-accepted { border-top: 4px solid light-dark(#0f766e, #5eead4); }
+.route-key-proposal { border-top: 3px dashed light-dark(#d97706, #fbbf24); }
