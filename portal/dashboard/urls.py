@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.urls import path
 
-from . import views
+from . import adminnav, views
 
 urlpatterns = [
     path("", views.index, name="index"),
@@ -16,6 +16,7 @@ urlpatterns = [
     path("route-servers/", views.route_server_parity, name="route_server_parity"),
     path("participants/<int:asn>/", views.participant_detail, name="participant_detail"),
     path("participants/<int:asn>/metrics/", views.participant_metrics, name="participant_metrics"),
+    path("admin/", adminnav.index, name="admin_index"),
     path("admin/lldp/", views.lldp_neighbors, name="lldp_neighbors"),
     path("lan-events/", views.lan_events, name="lan_events"),
     path("lan-events/<str:event_id>/pcap/", views.lan_event_pcap, name="lan_event_pcap"),

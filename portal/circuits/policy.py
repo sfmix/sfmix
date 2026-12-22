@@ -73,7 +73,3 @@ require_circuit_editor = _require(CIRCUIT_EDITORS, "circuit_editor")
 # rule as require_route_viewer, answering 401 rather than redirecting to sign-in.
 check_route_viewer = _require(ROUTE_VIEWERS, "route_viewer", login_redirect=False)
 
-
-def nav_context(request):
-    """Template context: whether to show the Circuits link in the nav."""
-    return {"can_view_circuits": can_view_circuits(request)}

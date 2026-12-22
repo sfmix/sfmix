@@ -112,8 +112,8 @@
       <a href="{% url 'lan_events' %}" class="site-nav-link">{% translate "LAN Events" %}</a>
       {% if user.is_authenticated %}
         <span class="text-white/60 hidden sm:flex items-center px-3">{{ user.email }}</span>
-        {% if is_ix_admin %}
-          {# All admin-only pages live under one dropdown, accented in indigo to set it apart from the regular (teal) nav links. #}
+        {% if admin_menu %}
+          {# Operator pages, from the one tree in dashboard/adminnav.py (what this user may open), accented in indigo to set them apart from the regular (teal) nav links. #}
           {% comment %}When collapsed into the mobile panel, the submenu expands inline (accordion,
           indented) instead of as an absolute popover — which, anchored to the narrow left-aligned
           toggle, would overflow off the left edge. Mirrors the sfmix.org mobile nav.{% endcomment %}
@@ -124,23 +124,20 @@
               {% translate "Admin" %}
               <svg class="w-3 h-3 transition-transform" :class="open && 'rotate-180'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </button>
-            <div x-show="open" x-cloak class="z-10"
+            <div x-show="open" x-cloak class="z-10 pb-1"
                  :class="collapsed
                    ? 'nav-submenu-inline mt-1 w-full'
-                   : 'nav-dropdown absolute right-0 mt-1 w-44 bg-white border border-gray-200 rounded-b-md shadow-lg'">
-              <a href="{% url 'circuits:circuits' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Circuits" %}</a>
-              <a href="{% url 'lldp_neighbors' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "LLDP" %}</a>
-              <a href="{% url 'optics' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Optics" %}</a>
-              <a href="{% url 'optics_problems' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Optic problems" %}</a>
-              <div class="border-t border-gray-100 my-1"></div>
-              <a href="{% url 'device_cache_status' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Device cache" %}</a>
-              <a href="{% url 'netbox_status' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "NetBox" %}</a>
-              <a href="{% url 'mapbuild:status' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Map build" %}</a>
+                   : 'nav-dropdown absolute right-0 mt-1 w-56 bg-white border border-gray-200 rounded-b-md shadow-lg'">
+              <a href="{% url 'admin_index' %}" class="block px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50">{% translate "All admin pages" %}</a>
+              {% for group, rows in admin_menu %}
+              <div class="nav-group-label px-4 pt-2 pb-0.5 text-[11px] font-semibold uppercase tracking-wide">{{ group }}</div>
+              {% for item, kids in rows %}
+              <a href="{{ item.url }}" class="block px-4 py-1.5 text-sm text-gray-600 hover:bg-gray-50">{{ item.label }}</a>
+              {% for k in kids %}<a href="{{ k.url }}" class="block pl-7 pr-4 py-1 text-[13px] text-gray-500 hover:bg-gray-50">{{ k.label }}</a>{% endfor %}
+              {% endfor %}
+              {% endfor %}
             </div>
           </div>
-        {% elif can_view_circuits %}
-          {# IX Volunteers: the operator pages they may see (circuits/policy.py). #}
-          <a href="{% url 'circuits:circuits' %}" class="site-nav-link">{% translate "Circuits" %}</a>
         {% endif %}
         <a href="{% url 'logout' %}?next={{ request.get_full_path|urlencode }}" class="site-nav-link">{% translate "Sign out" %}</a>
       {% else %}
@@ -184,6 +181,21 @@
   </nav>
 
   <main class="flex-1 {% block container_class %}max-w-5xl{% endblock %} mx-auto w-full px-6 py-8">
+    {% if admin_trail %}
+    {# Where this operator page sits (dashboard/adminnav.py): breadcrumbs, then its section's tabs. #}
+    <div class="admin-subnav mb-6">
+      <nav aria-label="{% translate 'Breadcrumb' %}" class="admin-crumbs flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs mb-2">
+        <a href="{% url 'admin_index' %}">{% translate "Admin" %}</a>
+        {% for c in admin_trail %}<span aria-hidden="true">›</span>{% if c.current %}<span aria-current="page">{{ c.label }}</span>{% else %}<a href="{{ c.url }}">{{ c.label }}</a>{% endif %}{% endfor %}
+        {% block crumb %}{% endblock %}
+      </nav>
+      {% if admin_tabs %}
+      <div class="admin-tabs flex gap-1 overflow-x-auto" role="navigation" aria-label="{% translate 'Section' %}">
+        {% for t in admin_tabs %}<a href="{{ t.url }}" class="admin-tab{% if t.active %} is-active{% endif %}"{% if t.active %} aria-current="page"{% endif %}>{{ t.tab }}{% with n=t.badge %}{% if n %}<span class="admin-tab-badge" title="{% translate 'to review' %}">{{ n }}</span>{% endif %}{% endwith %}</a>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 

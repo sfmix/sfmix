@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% translate "Route files" %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-6xl{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-start justify-between gap-4 mb-2">
+  <h1 class="page-title text-2xl font-bold">{% translate "Route files" %}</h1>
+  {% if can_edit %}<a href="{% url 'circuits:route_upload' %}" class="nd-btn">{% translate "Upload a route file" %}</a>{% endif %}
+</div>
+<p class="text-sm text-gray-500 mb-2 max-w-3xl">
+  {% blocktranslate %}Each carrier file as uploaded, and the circuits it covers. A circuit's route is mined from these files and accepted on its route map, which keeps a copy of the file trimmed to that circuit.{% endblocktranslate %}
+</p>
+<p class="text-xs text-amber-700 mb-5">{% translate "Carrier routes under NDA. SFMIX operators only." %}</p>
+
+<section class="mb-8">
+  <h2 class="text-sm font-semibold mb-2">{% translate "Backbone circuits without a route" %} <span class="text-gray-500 font-normal">({{ missing|length }})</span></h2>
+  {% if missing %}
+  <div class="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
+        <tr><th class="px-3 py-2">{% translate "Circuit" %}</th><th class="px-3 py-2">{% translate "Provider" %}</th>
+          <th class="px-3 py-2">{% translate "Stage" %}</th><th class="px-3 py-2">{% translate "Needs" %}</th></tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for c in missing %}
+        <tr>
+          <td class="px-3 py-2"><a href="{% url 'circuits:route' c.id %}" class="font-mono text-blue-600 hover:underline">{{ c.cid }}</a></td>
+          <td class="px-3 py-2">{{ c.provider }}</td>
+          <td class="px-3 py-2 text-gray-500">{{ c.stage }}</td>
+          <td class="px-3 py-2 text-gray-500">{% if c.has_file %}{% translate "a route accepted from its file" %}{% else %}{% translate "a file from the carrier, or marked none" %}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-gray-500">{% translate "Every backbone circuit has a route or is marked as having none." %}</p>
+  {% endif %}
+  {% if marked_none %}
+  <details class="mt-3">
+    <summary class="cursor-pointer text-xs text-gray-500">{% blocktranslate count n=marked_none|length %}{{ n }} circuit marked as having no route file{% plural %}{{ n }} circuits marked as having no route file{% endblocktranslate %}</summary>
+    <ul class="text-xs mt-2 space-y-1">
+      {% for cid, id, note in marked_none %}<li><a href="{% url 'circuits:route' id %}" class="font-mono text-blue-600 hover:underline">{{ cid }}</a>{% if note %} <span class="text-gray-500">· {{ note }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+
+<section>
+  <h2 class="text-sm font-semibold mb-2">{% translate "Files" %} <span class="text-gray-500 font-normal">({{ files|length }})</span></h2>
+  {% if files %}
+  <div class="bg-white border border-gray-200 rounded-lg overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
+        <tr><th class="px-3 py-2">{% translate "File" %}</th><th class="px-3 py-2">{% translate "Kind" %}</th>
+          <th class="px-3 py-2">{% translate "Circuits" %}</th><th class="px-3 py-2">{% translate "Uploaded" %}</th></tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for f in files %}
+        <tr class="align-top">
+          <td class="px-3 py-2">
+            <a href="{% url 'circuits:route_file' f.id %}" class="font-mono text-xs text-blue-600 hover:underline break-all">{{ f.name }}</a>
+            <div class="text-xs text-gray-500">{{ f.size|filesizeformat }}{% if f.trimmed_count %} · {% blocktranslate count n=f.trimmed_count %}{{ n }} trimmed copy{% plural %}{{ n }} trimmed copies{% endblocktranslate %}{% endif %}</div>
+            {% if f.note %}<div class="text-xs text-gray-500 mt-1">{{ f.note }}</div>{% endif %}
+          </td>
+          <td class="px-3 py-2 text-xs">{{ f.get_kind_display }}</td>
+          <td class="px-3 py-2 text-xs">
+            {% for c in f.covers %}<a href="{% url 'circuits:route' c.id %}" class="font-mono text-blue-600 hover:underline whitespace-nowrap" {% if c.accepted %}title="{% translate 'Route accepted from this file' %}"{% endif %}>{{ c.cid }}{% if c.accepted %} ✓{% endif %}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-gray-500">{% translate "none" %}</span>{% endfor %}
+          </td>
+          <td class="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">{{ f.uploaded_at|date:"Y-m-d" }}<div>{{ f.uploaded_by }}</div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="text-xs text-gray-500 mt-2">{% translate "✓ the circuit's accepted route came from this file." %}</p>
+  {% else %}
+  <p class="text-sm text-gray-500">{% translate "None yet." %}</p>
+  {% endif %}
+</section>
+{% endblock %}

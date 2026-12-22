@@ -738,6 +738,8 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
 .nav-submenu-inline button.font-semibold,
 .nav-submenu-inline .text-gray-900 { color: #fff; }
 .nav-submenu-inline .border-t { border-color: rgba(255,255,255,0.18); }
+.nav-group-label { color: light-dark(#9ca3af, #7d8f97); }
+.nav-submenu-inline .nav-group-label { color: rgba(255,255,255,0.45); }
 .rainbow-bar { height: 3px; background: linear-gradient(90deg, #8B2FC9, #3B7DD8, #A0C814, #E8B000, #D42020); }
 .site-footer { background: var(--color-brand-hero-dark, #071f26); color: #9fb2bb; font-size: .85rem; }
 
@@ -747,6 +749,20 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
 .page-title-lg { font-size: 2rem; color: var(--color-primary-text); margin: 0 0 0.4rem; }
 .page-subtitle { font-size: 1.05rem; color: var(--color-text-light); line-height: 1.55; margin: 0; }
 
+/* Operator pages: breadcrumbs and section tabs above the page (base.html, dashboard/adminnav.py). */
+.admin-crumbs { color: var(--color-text-light); }
+.admin-crumbs a { color: var(--color-primary-light-text); text-decoration: none; }
+.admin-crumbs a:hover { color: var(--color-accent); }
+.admin-crumbs [aria-current] { color: var(--color-text); }
+.admin-tabs { box-shadow: inset 0 -1px var(--color-border); scrollbar-width: thin; }
+.admin-tab { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; padding: .45rem .8rem;
+  font-size: .85rem; font-weight: 500; color: var(--color-text-light); text-decoration: none; border-bottom: 2px solid transparent; }
+.admin-tab:hover { color: var(--color-primary-text); border-bottom-color: var(--color-border); }
+.admin-tab.is-active { color: var(--color-portal-700); border-bottom-color: var(--color-portal-600); }
+.admin-tab-badge { font-size: .7rem; font-weight: 600; line-height: 1; padding: .2rem .45rem; border-radius: 999px;
+  background: light-dark(#fef3c7, #4a3a10); color: light-dark(#92400e, #fcd34d); }
+.admin-card-title, .admin-card-link { color: var(--color-primary-text); text-decoration: none; }
+.admin-card-title:hover, .admin-card-link:hover { color: var(--color-accent); }
 .back-link { color: var(--color-primary-light-text); text-decoration: none; }
 .back-link:hover { color: var(--color-accent); }
 

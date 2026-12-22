@@ -110,7 +110,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.template.context_processors.i18n",
-                "circuits.policy.nav_context",
+                "dashboard.adminnav.context",
             ],
         },
     },

@@ -92,7 +92,6 @@ def route(request, circuit_id):
         "has_geometry": bool(map_data["accepted"] or map_data["proposals"]),
         "risks": [r for r in SharedRisk.objects.all() if circuit_id in r.members and not (r.gone and not r.is_open)],
         "can_edit": policy.can_edit_circuits(request),
-        "back": reverse("circuits:circuits") + "?circuit=%d#c-%d" % (circuit_id, circuit_id),
     })
 
 
@@ -108,6 +107,47 @@ def route_file(request, file_id):
                         if rf.name.lower().endswith(".kmz") else "application/vnd.google-earth.kml+xml")
     resp["X-Content-Type-Options"] = "nosniff"
     return resp
+
+
+@policy.require_route_viewer
+def route_files(request):
+    """Every carrier file on record, and the backbone circuits still without a route."""
+    snap = load_snapshot() or {}
+    circuits = {c["id"]: c for c in snap.get("circuits", [])}
+    covers = {}
+    for link in RouteFileCircuit.objects.all():
+        covers.setdefault(link.file_id, []).append(link.circuit_id)
+    files = list(RouteFile.objects.filter(trimmed_from__isnull=True))
+    trimmed = {}
+    for t in RouteFile.objects.filter(trimmed_from__isnull=False).only("id", "trimmed_from_id"):
+        trimmed[t.trimmed_from_id] = trimmed.get(t.trimmed_from_id, 0) + 1
+    accepted_from = {}
+    for r in CircuitRoute.objects.exclude(file=None).only("circuit_id", "file_id"):
+        accepted_from.setdefault(r.file_id, set()).add(r.circuit_id)
+    for f in files:
+        ids = covers.get(f.id, [])
+        f.covers = sorted(
+            ({"id": i, "cid": circuits.get(i, {}).get("cid") or "#%d" % i, "accepted": i in accepted_from.get(f.id, ())}
+             for i in ids), key=lambda c: c["cid"])
+        f.trimmed_count = trimmed.get(f.id, 0)
+    routes_by_circuit = {r.circuit_id: r for r in CircuitRoute.objects.only("circuit_id", "trust", "path")}
+    has_file = set(RouteFileCircuit.objects.values_list("circuit_id", flat=True))
+    missing = []
+    for c in circuits.values():
+        if c["type_slug"] not in DEFAULT_TYPES or c["status"] == "decommissioned":
+            continue
+        r = routes_by_circuit.get(c["id"])
+        if r and (r.path or r.trust == CircuitRoute.NONE):
+            continue
+        missing.append({"id": c["id"], "cid": c["cid"], "provider": c.get("provider") or "",
+                        "stage": STAGE_NAMES.get(c["status"], c["status"]), "has_file": c["id"] in has_file})
+    missing.sort(key=lambda c: (c["provider"], c["cid"]))
+    marked_none = sorted((circuits.get(r.circuit_id, {}).get("cid") or "#%d" % r.circuit_id, r.circuit_id, r.note)
+                         for r in routes_by_circuit.values() if r.trust == CircuitRoute.NONE)
+    return render(request, "circuits/route_files.html", {
+        "files": files, "missing": missing, "marked_none": marked_none,
+        "can_edit": policy.can_edit_circuits(request),
+    })
 
 
 @policy.require_circuit_editor

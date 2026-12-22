@@ -437,7 +437,8 @@ is live" instead of failing.
 
 Step 3 as built: the KMZ library and the mining heuristics moved from `scripts/` into `portal/circuits/kmz.py` and
 `mining.py`; the laptop scripts (`map_kmz_mine.py`, `map_coarsen.py`, `map_boldyn_route.py`) import them. An
-administrator uploads a file at `/admin/circuits/routes/upload/` and picks its circuits. `routes.py` refuses anything
+administrator uploads a file at `/admin/circuits/routes/upload/` and picks its circuits. `/admin/circuits/routes/` lists
+every file with the circuits it covers, and the backbone circuits still without a route. `routes.py` refuses anything
 that is not a KMZ or KML, declares XML entities, holds no lines, or has no line in the Bay Area. It keeps the file
 under its checksum in `db/circuits/routes/` (mode 0600), then a task mines each circuit's path from it, anchored on
 the NetBox site coordinates now in the snapshot. A carrier without a profile gets the generic one: the line named for

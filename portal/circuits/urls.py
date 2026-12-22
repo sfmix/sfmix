@@ -12,6 +12,7 @@ urlpatterns = [
     path("admin/circuits/failures/", failure_views.failures, name="failures"),
     path("admin/circuits/failures/run/", failure_views.failures_run, name="failures_run"),
     # Route files and exact routes: NDA, operators only (policy.py).
+    path("admin/circuits/routes/", route_views.route_files, name="route_files"),
     path("admin/circuits/routes/upload/", route_views.route_upload, name="route_upload"),
     path("admin/circuits/routes/files/<int:file_id>/", route_views.route_file, name="route_file"),
     path("admin/circuits/<int:circuit_id>/route/", route_views.route, name="route"),

@@ -12,7 +12,7 @@ See it in action at [portal.sfmix.org](https://portal.sfmix.org/)
 - **Data:** NetBox API with proactive in-process cache (background thread per Gunicorn worker, 4-hour refresh cycle with exponential backoff on failure)
 - **Monitoring:** Prometheus metrics at `/metrics/` (restricted to trusted networks), admin health dashboard at `/admin/netbox-status/`
 - **ASN gating:** Authentik groups like `as64500` (sourced from PeeringDB federation) are extracted from the OIDC `groups` claim and stored in the Django session. Each user sees only their own networks.
-- **Operator pages:** `/admin/circuits/` (design doc 020) is open to IX Administrators and IX Volunteers; its access policy lives in `circuits/policy.py`. Other `/admin/` pages are IX Administrators only.
+- **Operator pages:** `/admin/circuits/` (design doc 020) is open to IX Administrators and IX Volunteers; its access policy lives in `circuits/policy.py`. Other `/admin/` pages are IX Administrators only. Every operator page is listed once in `dashboard/adminnav.py`, which drives the Admin menu, the `/admin/` index, and the breadcrumbs and section tabs above each page (e.g. Circuits › Shared risk, Failure model, Route files); add new pages there. A test fails if an `/admin/` page is missing from it.
 - **Install dir:** `/opt/ixp_portal/`
 
 ## Authentik Setup
@@ -268,7 +268,7 @@ The portal maintains an in-process cache of participant data from NetBox, refres
 
 ### Health & Observability
 
-- **Admin dashboard:** IX Administrators see a "NetBox Status" link in the nav bar, leading to `/admin/netbox-status/`. Shows health badge (Healthy / Degraded / No data), cache age, item counts, refresh duration, success/failure counts, and last error message. Includes a "Clear Cache & Refresh Now" button.
+- **Admin dashboard:** IX Administrators reach `/admin/netbox-status/` from the Admin menu (Systems › NetBox). Shows health badge (Healthy / Degraded / No data), cache age, item counts, refresh duration, success/failure counts, and last error message. Includes a "Clear Cache & Refresh Now" button.
 - **Prometheus metrics** at `/metrics/`, restricted to `PROMETHEUS_TRUSTED_NETWORKS`:
 
 | Metric                            | Type      | Description                                                 |

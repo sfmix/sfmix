@@ -3,10 +3,6 @@
 {% block title %}{% translate "Network Map Build" %} – SFMIX Portal{% endblock %}
 
 {% block content %}
-<div class="mb-4">
-  <a href="/" class="back-link text-sm">&larr; {% translate "Back to dashboard" %}</a>
-</div>
-
 <div class="flex items-center justify-between mb-6">
   <h1 class="page-title text-2xl font-bold">{% translate "Network Map Build" %}</h1>
   <form action="{% url 'mapbuild:rebuild' %}" method="post">

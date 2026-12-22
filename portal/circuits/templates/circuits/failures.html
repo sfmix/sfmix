@@ -4,8 +4,7 @@
 {% block container_class %}max-w-full{% endblock %}
 
 {% block content %}
-<a href="{% url 'circuits:circuits' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
-<div class="flex flex-wrap items-start justify-between gap-4 mt-2 mb-2">
+<div class="flex flex-wrap items-start justify-between gap-4 mb-2">
   <h1 class="page-title text-2xl font-bold">{% translate "Failure model" %}</h1>
   <div class="flex items-center gap-3 text-xs text-gray-500">
     {% if ran %}<span>{% blocktranslate with at=ran|date:"Y-m-d H:i e" s=seconds %}Ran {{ at }} in {{ s }} s{% endblocktranslate %}</span>{% endif %}

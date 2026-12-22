@@ -3,9 +3,10 @@
 {% block title %}{{ r.rec.name|default:"Shared-risk proposal" }} – SFMIX Portal{% endblock %}
 {% block container_class %}max-w-full{% endblock %}
 
+{% block crumb %}<span aria-hidden="true">›</span><span aria-current="page">{% if r.rec.name %}{{ r.rec.name }}{% else %}{% blocktranslate with n=r.rec.id %}Proposal {{ n }}{% endblocktranslate %}{% endif %}</span>{% endblock %}
+
 {% block content %}
-<a href="{% url 'circuits:shared_risk' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Shared risk" %}</a>
-<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-2 mb-1">
+<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1">
   <h1 class="page-title text-2xl font-bold font-mono">{% if r.rec.name %}{{ r.rec.name }}{% else %}{% blocktranslate with n=r.rec.id %}Proposal {{ n }}{% endblocktranslate %}{% endif %}</h1>
   <span class="text-sm font-medium {% if r.state == 'waiting' or r.state == 'reopened' %}text-amber-700{% endif %}">{{ r.state_name }}</span>
   <span class="text-sm text-gray-500">{{ r.rec.get_kind_display }}</span>

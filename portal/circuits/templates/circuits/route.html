@@ -3,9 +3,10 @@
 {% block title %}{{ c.cid }} {% translate "route" %} – SFMIX Portal{% endblock %}
 {% block container_class %}max-w-full{% endblock %}
 
+{% block crumb %}<span aria-hidden="true">›</span><span aria-current="page" class="font-mono">{{ c.cid }}</span>{% endblock %}
+
 {% block content %}
-<a href="{{ back }}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
-<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-2 mb-1">
+<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1">
   <h1 class="page-title text-2xl font-bold font-mono">{{ c.cid }}</h1>
   {% include "circuits/_status.html" with status=c.status stage=stage %}
   <span class="text-sm text-gray-500">{{ c.provider }} · {{ c.type }} · {{ c.terminations.A.site|default:"?" }} — {{ c.terminations.Z.site|default:"?" }}</span>

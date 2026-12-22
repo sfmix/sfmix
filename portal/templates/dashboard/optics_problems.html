@@ -4,11 +4,6 @@
 {% block container_class %}max-w-full{% endblock %}
 
 {% block content %}
-<div class="mb-4 flex items-center justify-between">
-  <a href="/" class="back-link text-sm">&larr; {% translate "Back to dashboard" %}</a>
-  <a href="{% url 'optics' %}" class="text-sm text-blue-600 hover:underline">{% translate "Full transceiver inventory" %} &rarr;</a>
-</div>
-
 <h1 class="page-title text-2xl font-bold mb-2">{% translate "Optic problems" %}</h1>
 <p class="text-sm text-gray-500 mb-6 max-w-3xl">
   {% translate "Every DOM lane on a link-up port, classified against the IEEE receive window for its optic type. Down and disabled ports read no light by design and are listed separately below rather than flagged." %}

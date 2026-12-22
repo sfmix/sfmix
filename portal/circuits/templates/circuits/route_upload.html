@@ -2,9 +2,10 @@
 {% load i18n %}
 {% block title %}{% translate "Upload a route file" %} – SFMIX Portal{% endblock %}
 
+{% block crumb %}<span aria-hidden="true">›</span><span aria-current="page">{% translate "Upload" %}</span>{% endblock %}
+
 {% block content %}
-<a href="{% url 'circuits:circuits' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
-<h1 class="page-title text-2xl font-bold mt-2 mb-1">{% translate "Upload a route file" %}</h1>
+<h1 class="page-title text-2xl font-bold mb-1">{% translate "Upload a route file" %}</h1>
 <p class="text-sm text-gray-500 mb-5 max-w-3xl">
   {% blocktranslate %}A carrier's KMZ or KML. It is kept on the portal's private volume and shown only to SFMIX operators. The portal then looks in it for each chosen circuit's path, for you to accept on the circuit's route map.{% endblocktranslate %}
 </p>
