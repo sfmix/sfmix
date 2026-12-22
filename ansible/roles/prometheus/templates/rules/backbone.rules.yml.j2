@@ -1,0 +1,24 @@
+# Managed by Ansible (prometheus role).
+groups:
+  # Backbone capacity planning (design doc 021). Small rollups so 30-day
+  # questions stay cheap: the raw failure metric is ~4,000 series from the
+  # portal, the demand counters ~150 from sflow-demand. No alerts yet: those
+  # come with doc 021 step 5.
+  - name: backbone-capacity
+    interval: 1m
+    rules:
+      # Worst link load after each failure. The planning limit is its 30-day
+      # p95: quantile_over_time(0.95, sfmix:backbone_failure_worst_ratio[30d]).
+      # That reads a little high next to each link's own p95, which errs safe.
+      - record: sfmix:backbone_failure_worst_ratio
+        expr: max by (failure) (sfmix_backbone_failure_utilization_ratio)
+      - record: sfmix:backbone_demand_bps:by_pair
+        expr: sum by (src, dst) (rate(sfmix_backbone_demand_bytes_total[5m])) * 8
+      - record: sfmix:backbone_demand_bps:by_vni
+        expr: sum by (vni) (rate(sfmix_backbone_demand_bytes_total[5m])) * 8
+      # Share of each switch's sFlow datagrams lost before sflow-demand.
+      - record: sfmix:sflow_demand_loss:ratio
+        expr: |
+          sum by (switch) (rate(sfmix_sflow_demand_sequence_gaps_total[5m]))
+            / (sum by (switch) (rate(sfmix_sflow_demand_sequence_gaps_total[5m]))
+               + sum by (switch) (rate(sfmix_sflow_demand_datagrams_total[5m])))

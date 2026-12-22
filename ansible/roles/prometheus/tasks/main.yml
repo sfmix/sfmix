@@ -34,6 +34,7 @@
     - backup.rules.yml         # fleet backup freshness from the backup target's textfile metrics (013)
     - alice.rules.yml          # daily RIB snapshots published by Alice (017)
     - sflow.rules.yml          # per-member sflow-rt peering totals at 5s (cheap long ranges, doc 012)
+    - backbone.rules.yml       # backbone failure model + demand rollups (doc 021)
 
 - name: "Prometheus: Template config"
   become: true

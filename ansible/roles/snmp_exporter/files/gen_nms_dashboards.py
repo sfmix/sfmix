@@ -34,6 +34,7 @@ from nms_telemetry_dashboards import telemetry_dashboards  # noqa: E402
 from nms_backup_dashboards import backup_dashboards  # noqa: E402
 from nms_peering_dashboards import peering_dashboards  # noqa: E402
 from nms_environment_dashboards import environment_dashboards  # noqa: E402
+from nms_backbone_dashboards import backbone_dashboards  # noqa: E402
 
 log = logging.getLogger("nms-dashboards")
 logging.basicConfig(level=logging.INFO, stream=sys.stderr,
@@ -1697,6 +1698,8 @@ def main():
     # Per-site temperature/humidity (switch inlets, PDU probes, room sensor)
     # — see nms_environment_dashboards.py.
     dashboards += environment_dashboards()
+    # Backbone capacity under failure (doc 021) — see nms_backbone_dashboards.py.
+    dashboards += backbone_dashboards()
     for d in dashboards:
         push(gurl, hdrs, folder, d, ds_uid, loki_uid)
     cleanup_stale(gurl, hdrs, {d["uid"] for d in dashboards})

@@ -145,6 +145,7 @@
     - nms_backup_dashboards.py   # fleet backups (doc 013) + storage health
     - nms_peering_dashboards.py  # peering traffic from sflow-rt ixp-metrics
     - nms_environment_dashboards.py  # per-site temperatures / humidity
+    - nms_backbone_dashboards.py     # backbone capacity under failure (doc 021)
 
 - name: "SNMP exporter: Template dashboard generator env"
   become: true
