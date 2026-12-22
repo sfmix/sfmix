@@ -13,5 +13,7 @@ require it). Pin an exact version; never a range.
 | `js/vendor/maplibre-gl.js`, `css/vendor/maplibre-gl.css` | MapLibre GL JS | 5.24.0 | BSD-3-Clause | `https://unpkg.com/maplibre-gl@5.24.0/dist/` (same copy as `website/static/vendor/maplibre-gl/`) |
 
 To upgrade: download the exact version, keep the one-line header naming it,
+delete any trailing `sourceMappingURL` line (collectstatic's manifest step fails
+on a map file we don't ship),
 update this table, and check the pages that use it (Alpine: every page's nav;
 uPlot: traffic charts; MapLibre: the circuit route map).

@@ -272,3 +272,12 @@ class ReviewTests(RouteTestCase):
         self.assertContains(r, "1 to review")
         self.assertContains(r, "Route map")
         self.assertNotContains(r, "Upload a route file")
+
+
+class VendoredAssetTests(TestCase):
+    def test_vendored_files_reference_no_missing_source_maps(self):
+        # collectstatic's manifest step (production storage) fails on a dangling map reference
+        static = pathlib.Path(settings.BASE_DIR, "static")
+        for f in static.rglob("vendor/*"):
+            for ref in re.findall(r"sourceMappingURL=(\S+?)(?:\s|\*/|$)", f.read_text(errors="replace")):
+                self.assertTrue((f.parent / ref).exists(), "%s points at missing %s" % (f, ref))
