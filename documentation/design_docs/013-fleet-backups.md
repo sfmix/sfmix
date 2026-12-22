@@ -1,7 +1,7 @@
 # 013 — Fleet backups (push to backup01.scl04)
 
 Status: live for NetBox, Teleport, LibreNMS and authentik (login.sfmix.org), 2026-11-10;
-Alice's RIB snapshots, 2026-12-20.
+Alice's RIB snapshots, 2026-12-20; the portal's `db` volume, 2026-12-22.
 
 ## Problem
 
@@ -100,6 +100,7 @@ For an archive that only grows, use `backup_push_incremental_paths` instead of
 | librenms | daily 11:20 UTC | ~1G | `mariadb-dump`, RRDs (flushed from rrdcached first), `.env`, `config.php` |
 | login (authentik) | 6-hourly | ~69M | `pg_dump` in the compose `postgresql` container, `/opt/authentik/{.env,docker-compose.yml,media,certs,custom-templates}` |
 | alice | daily 02:00 UTC | ~16M, incremental | `/var/lib/alice/snapshots` (doc 017) |
+| portal | 6-hourly | small | SQLite online backup of `db.sqlite3`, the rest of the compose `db` volume (circuits snapshot, map, carrier route files from doc 020: NDA'd), `docker-compose.yml` |
 
 ## Restore (NetBox)
 
@@ -168,6 +169,21 @@ and migrations only run forward.
     docker compose exec -T postgresql sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --clean --if-exists' <"$OLDPWD/dump/authentik.pgdump"
     docker compose up -d
 
+## Restore (portal)
+
+Bundles are in `/srv/backup/portal/archive/`. Secrets come from the Ansible
+vault, so a fresh `deploy_portal.playbook.yml` rebuilds everything but the
+volume. With the containers stopped:
+
+    tar --zstd -xf portal-<stamp>.tar.zst
+    V=/var/lib/docker/volumes/ixp_portal_db/_data
+    rsync -a var/lib/docker/volumes/ixp_portal_db/_data/ "$V/"
+    cp dump/portal.sqlite3 "$V/db.sqlite3"
+    cd /opt/ixp_portal && docker-compose up -d
+
+The bundle holds carrier route files under NDA (doc 020), so a restore copy is
+as sensitive as the portal itself: delete it when done.
+
 ## Restore (Alice snapshots)
 
 Copy every bundle from `/srv/backup/alice/archive/` to the restore host and
@@ -187,6 +203,6 @@ quarantined, delete `/var/lib/sfmix-backup-push/pushed` on Alice and start
 - `backup01` shares the `tank` pool with pve01.scl04's own guests. It is
   off-site for sfo/fmt sources, but only protects scl04 sources against
   mistakes, not against losing the host. A second copy elsewhere is future work.
-  authentik (login.sfmix.org, VM 105) is one of those scl04 sources.
+  authentik (login.sfmix.org, VM 105) and the portal are scl04 sources.
 - `tank` is 8 aged ST4000DM000 drives in raidz2, and nothing alerts on pool
   or SMART state yet.

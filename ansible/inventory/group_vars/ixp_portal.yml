@@ -2,3 +2,32 @@
 # Allow the Prometheus server (metrics.sfo02) to scrape the portal's
 # /metrics/ endpoint (sfmix_peering_port_info + NetBox-cache health).
 ixp_portal_prometheus_trusted_networks: "127.0.0.0/8,::1/128,192.33.255.10/32,2620:11a:b000::10/128"
+
+# Fleet backups (design doc 013, deploy_backups.playbook.yml). The compose `db`
+# volume holds the portal's SQLite database (pledges, circuit history, task
+# queue), the circuits snapshot and, from doc 020 step 3, the carrier route
+# files (NDA'd: access to the backup host counts as access to the routes).
+# The database is copied with SQLite's online backup, not as a raw file, which
+# a write could catch half-done; the raw db.sqlite3* files are left out.
+backup_push_dump_script: |
+  python3 - "$DUMP" <<'PY'
+  import sqlite3, sys
+  src = sqlite3.connect("file:/var/lib/docker/volumes/ixp_portal_db/_data/db.sqlite3?mode=ro", uri=True, timeout=60)
+  dst = sqlite3.connect(f"{sys.argv[1]}/portal.sqlite3")
+  src.backup(dst)
+  dst.close()
+  src.close()
+  PY
+backup_push_verify_script: |
+  python3 - "$DUMP" <<'PY'
+  import sqlite3, sys
+  db = sqlite3.connect(f"file:{sys.argv[1]}/portal.sqlite3?mode=ro", uri=True)
+  ok = db.execute("PRAGMA integrity_check").fetchall()
+  assert ok == [("ok",)], ok
+  assert db.execute("SELECT count(*) FROM django_migrations").fetchone()[0] > 0, "no migrations"
+  PY
+backup_push_paths:
+  - /var/lib/docker/volumes/ixp_portal_db/_data
+  - /opt/ixp_portal/docker-compose.yml
+backup_push_excludes:
+  - "db.sqlite3*"
