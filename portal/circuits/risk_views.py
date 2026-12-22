@@ -4,12 +4,14 @@ The detail page draws exact carrier routes, so every page here is for route
 viewers (policy.ROUTE_VIEWERS) and decisions are for administrators. Every
 view carries a policy decorator (tests enforce it), which marks it no-store.
 """
+import math
+
 from django.conf import settings
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from . import policy, shared_risk
+from . import policy, risk_geom, shared_risk
 from .models import CircuitRoute, SharedRisk
 from .route_views import _actor, _site_points, _flash
 from .snapshot import load_snapshot
@@ -39,6 +41,30 @@ def _row(rec, circuits):
         "closest_m": ev.get("closest_m"),
         "along": names.get(ev.get("along"), ""), "fiber": ev.get("fiber", False), "pairs": pairs,
     }
+
+
+def _zones(geometry):
+    """The shared stretches as places to step through on the map. The job splits
+    a stretch into pieces where the distance band changes and the pieces meet end
+    to end, so a piece that starts where the last one ended is the same stretch.
+    Returns (pieces, each with its zone's index; zones, each with bounds and
+    length in metres)."""
+    pieces, zones, last = [], [], None
+    for g in geometry:
+        if last is None or g["path"][0] != last:
+            zones.append({"points": [], "length_m": 0.0})
+        z = zones[-1]
+        xy = [risk_geom.to_xy(*p) for p in g["path"]]
+        z["length_m"] += sum(math.dist(a, b) for a, b in zip(xy, xy[1:]))
+        z["points"] += g["path"]
+        pieces.append({**g, "zone": len(zones) - 1})
+        last = g["path"][-1]
+    for z in zones:
+        pts = z.pop("points")
+        z["bounds"] = [[min(p[0] for p in pts), min(p[1] for p in pts)],
+                       [max(p[0] for p in pts), max(p[1] for p in pts)]]
+        z["length_m"] = round(z["length_m"])
+    return pieces, zones
 
 
 @policy.require_route_viewer
@@ -76,18 +102,21 @@ def shared_risk_detail(request, risk_id):
         if cid in circuits:
             for s in _site_points(snap, circuits[cid]):
                 sites[s["slug"]] = s
+    row = _row(rec, circuits)
+    pieces, zones = _zones(rec.geometry or [])
     map_data = {
-        "members": [{"id": cid, "cid": (circuits.get(cid) or {}).get("cid") or str(cid), "path": accepted[cid].path}
-                    for cid in rec.members if cid in accepted],
-        "others": [r.path for cid, r in accepted.items() if cid not in members
-                   and cid in circuits and shared_risk.in_scope(circuits[cid])],
-        "stretches": rec.geometry,
+        "members": [{"id": m["id"], "cid": m["cid"], "sites": m["sites"], "path": accepted[m["id"]].path}
+                    for m in row["members"] if m["id"] in accepted],
+        "others": [{"cid": circuits[cid].get("cid") or str(cid), "path": r.path} for cid, r in accepted.items()
+                   if cid not in members and cid in circuits and shared_risk.in_scope(circuits[cid])],
+        "stretches": pieces,
+        "zones": zones,
         "sites": list(sites.values()),
         "site_radius_m": shared_risk.risk_geom.SITE_RADIUS_M,
     }
     build = settings.CIRCUITS_BASEMAP_BUILD
     return render(request, "circuits/shared_risk_detail.html", {
-        "r": _row(rec, circuits), "map_data": map_data,
+        "r": row, "map_data": map_data,
         "has_geometry": bool(map_data["members"]),
         "basemap_tiles": reverse("circuits:basemap_tile", args=[build, "tiles.json"]) if build else "",
         "decisions": SharedRisk.DECISIONS,

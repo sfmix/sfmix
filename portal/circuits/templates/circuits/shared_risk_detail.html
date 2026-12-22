@@ -27,6 +27,18 @@
 <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
   <div class="min-w-0">
     {% if has_geometry %}
+    <div class="risk-bar">
+      <div id="risk-layers" class="risk-chips" role="group" aria-label="{% translate 'Layers' %}"
+           data-stretches="{% translate 'Shared stretches' %}" data-others="{% translate 'Other routes' %}"
+           data-circles="{% blocktranslate with m=map_data.site_radius_m %}{{ m }} m site circles{% endblocktranslate %}"
+           data-all="{% translate 'Show all' %}" data-chip-title="{% translate 'Click to hide or show. Double-click to show only this circuit.' %}"></div>
+      <div id="risk-zones" class="risk-chips" role="group" aria-label="{% translate 'Shared stretches' %}"
+           data-prev="{% translate 'Previous stretch' %}" data-next="{% translate 'Next stretch' %}"
+           data-all="{% translate 'All stretches' %}" data-routes="{% translate 'Whole routes' %}"
+           data-all-label="{% translate '{n} stretches' %}" data-one-label="{% translate 'Stretch {k} of {n} · {len}' %}"
+           data-single="{% translate 'The stretch · {len}' %}" data-other="{% translate 'other route' %}"
+           data-band25="{% translate 'shared, within 25 m' %}" data-band50="{% translate 'shared, within 50 m' %}"></div>
+    </div>
     <div id="risk-map" class="route-map" data-tiles="{{ basemap_tiles }}" data-water="{% static 'mapdata/basemap-water.json' %}"
          data-roads="{% static 'mapdata/basemap-roads.json' %}"></div>
     {{ map_data|json_script:"risk-data" }}
@@ -34,7 +46,9 @@
       <span><span class="route-key risk-key-25"></span>{% translate "within 25 m" %}</span>
       <span><span class="route-key risk-key-50"></span>{% translate "within 50 m" %}</span>
       <span><span class="route-key risk-key-site"></span>{% blocktranslate with m=map_data.site_radius_m %}{{ m }} m around each site, left out{% endblocktranslate %}</span>
-      <span><span class="route-key risk-key-other"></span>{% translate "other routes" %}</span>
+      <span>{% translate "Point at a line to name it." %}
+        {% blocktranslate count n=map_data.members|length %}Key 1 hides or shows the circuit.{% plural %}Keys 1–{{ n }} hide or show a circuit; double-click a chip, or press Alt+number, to show only that one.{% endblocktranslate %}
+        {% if map_data.zones|length > 1 %}{% translate "[ and ] step through the stretches; 0 frames them all." %}{% endif %}</span>
       <span>{% if basemap_tiles %}{% translate "Basemap: © OpenStreetMap contributors, Protomaps; served by the portal." %}{% else %}{% translate "Basemap: water and major roads, served by the portal." %}{% endif %}</span>
     </div>
     {% else %}
@@ -57,7 +71,7 @@
     <section class="bg-white border border-gray-200 rounded-lg p-4">
       <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Evidence" %}</h2>
       {% if r.fiber %}<p class="mb-2">{% translate "Cores of one leased fiber: same carrier, same sites, same circuit-id stem." %}</p>{% endif %}
-      {% if r.length_m %}<p class="mb-2">{% if r.members|length > 2 %}{% blocktranslate with m=r.length_m|floatformat:0 a=r.along %}Each within 50 m of {{ a }} for {{ m }} m{% endblocktranslate %}{% else %}{% blocktranslate with m=r.length_m|floatformat:0 %}Within 50 m of each other for {{ m }} m{% endblocktranslate %}{% endif %}{% if r.stretches|length > 1 %}, {% blocktranslate count n=r.stretches|length %}in {{ n }} stretch{% plural %}in {{ n }} stretches{% endblocktranslate %} ({% for s in r.stretches %}{{ s }} m{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %}.</p>{% endif %}
+      {% if r.length_m %}<p class="mb-2">{% if r.members|length > 2 %}{% blocktranslate with m=r.length_m|floatformat:0 a=r.along %}Each within 50 m of {{ a }} for {{ m }} m{% endblocktranslate %}{% else %}{% blocktranslate with m=r.length_m|floatformat:0 %}Within 50 m of each other for {{ m }} m{% endblocktranslate %}{% endif %}{% if r.stretches|length > 1 %}, {% blocktranslate count n=r.stretches|length %}in {{ n }} stretch{% plural %}in {{ n }} stretches{% endblocktranslate %} ({% for s in r.stretches %}<button type="button" class="risk-goto" data-goto-stretch="{{ forloop.counter0 }}" disabled title="{% translate 'Show on the map' %}">{{ s }} m</button>{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %}.</p>{% endif %}
       {% if r.pairs %}
       <table class="w-full text-xs">
         <thead class="text-gray-500"><tr><th class="text-left font-medium">{% translate "Pair, whole route" %}</th><th class="text-right font-medium pl-3">25 m</th><th class="text-right font-medium pl-3">50 m</th><th class="text-right font-medium pl-3">100 m</th><th class="text-right font-medium pl-3">{% translate "Closest" %}</th></tr></thead>

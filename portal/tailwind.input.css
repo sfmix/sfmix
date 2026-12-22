@@ -934,3 +934,38 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
 .risk-key-50 { border-top: 8px solid light-dark(rgb(217 119 6 / .45), rgb(251 191 36 / .45)); }
 .risk-key-site { border-top: 1px dashed light-dark(#0b3640, #e4e9ec); }
 .risk-key-other { border-top: 2px solid light-dark(#9aa5a8, #5b6b71); }
+/* Shared-risk map toolbar: a chip per layer, and the stretch stepper. */
+.risk-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .5rem 1rem; margin-bottom: .5rem; }
+.risk-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+.risk-chips:empty { display: none; }
+.risk-chip { display: inline-flex; align-items: center; gap: .4rem; min-height: 1.9rem;
+  padding: .2rem .65rem; border: 1px solid var(--color-border); border-radius: 999px;
+  background: var(--color-surface); color: var(--color-text); font-size: .75rem; line-height: 1;
+  cursor: pointer; user-select: none; transition: opacity .12s, border-color .12s; }
+.risk-chip:hover { border-color: var(--color-primary-light-text); }
+.risk-chip:focus-visible { outline: 2px solid var(--color-primary-light-text); outline-offset: 1px; }
+.risk-chip[aria-pressed="false"] { opacity: .5; border-style: dashed; }
+.risk-chip[aria-pressed="false"] span { text-decoration: line-through; }
+.risk-chip[aria-pressed="false"] svg { filter: grayscale(1); }
+.risk-chip kbd { font: 600 .62rem/1 var(--font-mono, ui-monospace, monospace); padding: .12rem .3rem;
+  border-radius: .25rem; border: 1px solid var(--color-border); color: light-dark(#6b7280, #9aa5a8); }
+.risk-chip-reset { border-style: dashed; color: var(--color-primary-light-text); }
+.risk-chip[hidden] { display: none; }
+.risk-zone-label { font-size: .75rem; font-variant-numeric: tabular-nums; min-width: 9.5rem; text-align: center;
+  color: var(--color-text); }
+.risk-zone-pin { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center;
+  font: 700 .72rem/1 var(--font-sans, system-ui); cursor: pointer; color: light-dark(#0b3640, #e4e9ec);
+  background: light-dark(rgba(255,255,255,.95), rgba(15,26,30,.92)); border: 2px solid light-dark(#dc2626, #f87171);
+  box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.risk-zone-pin.is-current { background: light-dark(#dc2626, #f87171); color: light-dark(#fff, #0f1a1e); }
+.risk-zone-pin:focus-visible { outline: 2px solid var(--color-primary-light-text); outline-offset: 2px; }
+.risk-goto { color: inherit; }
+.risk-goto:enabled { color: var(--color-primary-light-text); text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.risk-goto:enabled:hover { text-decoration-style: solid; }
+.risk-pop .maplibregl-popup-content { background: var(--color-surface); color: var(--color-text);
+  border: 1px solid var(--color-border); border-radius: .5rem; padding: .4rem .6rem; font-size: .75rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.risk-pop .maplibregl-popup-tip { display: none; }
+.risk-pop-row { display: flex; align-items: center; gap: .4rem; padding: .1rem 0; }
+.risk-pop-note { color: light-dark(#6b7280, #9aa5a8); }

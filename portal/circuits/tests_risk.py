@@ -320,6 +320,29 @@ class PageTests(TestCase):
             self.client.post("/admin/circuits/shared-risk/run/")
         task.assert_called_once_with(tasks.RISK_FUNC, group="circuits")
 
+    def test_map_data_steps_through_stretches(self):
+        from .risk_views import _zones
+        a, b, c, d = [-122.40, 37.70], [-122.39, 37.70], [-122.38, 37.70], [-122.30, 37.75]
+        pieces, zones = _zones([{"band": 25, "path": [a, b]}, {"band": 50, "path": [b, c]},
+                                {"band": 25, "path": [d, [-122.30, 37.76]]}])
+        self.assertEqual([p["zone"] for p in pieces], [0, 0, 1])
+        self.assertEqual(len(zones), 2)
+        self.assertEqual(zones[0]["bounds"], [[-122.40, 37.70], [-122.38, 37.70]])
+        self.assertAlmostEqual(zones[0]["length_m"], 2 * 0.01 * G.KX, delta=1)
+        self.assertAlmostEqual(zones[1]["length_m"], 0.01 * G.KY, delta=1)
+        self.assertEqual(_zones([]), ([], []))
+
+        self.login(VOLUNTEER)
+        html = self.client.get("/admin/circuits/shared-risk/%d/" % self.rec.id).content.decode()
+        data = json.loads(re.search(r'<script id="risk-data" type="application/json">(.*?)</script>', html, re.S).group(1))
+        self.assertEqual([m["cid"] for m in data["members"]], ["SMP-2002", "SMP-2003"])
+        self.assertTrue(all(m["sites"] for m in data["members"]))
+        self.assertEqual(len(data["zones"]), 1)
+        self.assertTrue(all(s["zone"] == 0 for s in data["stretches"]))
+        self.assertTrue(all(set(o) == {"cid", "path"} for o in data["others"]))
+        self.assertIn('id="risk-layers"', html)
+        self.assertIn('id="risk-zones"', html)
+
     def test_metrics_are_counts_only(self):
         from prometheus_client import generate_latest
         from prometheus_client.core import CollectorRegistry

@@ -490,7 +490,11 @@ The list page counts every pair of backbone circuits as grouped, to review, aske
 and nothing was found) or unknown (one has no route), lists the circuits with no route, and lists pairs within 100 m
 for over 200 m that were not proposed (two sides of one street, perhaps). The detail page draws the member routes,
 the shared stretches coloured by band, the 500 m site circles and the other routes faintly, on the same basemap as
-the route page (`static/js/basemap.js`, shared by both maps). The Circuits page shows each circuit's group names and a
+the route page (`static/js/basemap.js`, shared by both maps). For review, each member route is its own layer: chips
+above the map (and keys 1–9) hide or show one, double-click or Alt shows only that one, and hovering a chip or a line
+names the circuit. Each shared stretch gets a numbered pin; the stepper (and `[` `]`) frames one stretch at a time.
+Pieces that meet end to end are one stretch, so the steps match the lengths under Evidence, which also link to the
+map. The Circuits page shows each circuit's group names and a
 count to review. `/metrics/` exports `sfmix_circuit_shared_risk{state}`: counts only. Task results and history
 entries carry ids, names and lengths, never geometry. Tests: `circuits/tests_risk.py`.
 
