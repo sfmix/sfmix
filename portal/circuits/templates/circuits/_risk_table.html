@@ -1,0 +1,13 @@
+{% load i18n %}
+<div class="bg-white border border-gray-200 rounded-lg overflow-x-auto mb-6">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
+      <tr><th class="px-3 py-2">{% translate "Group" %}</th><th class="px-3 py-2">{% translate "Circuits" %}</th>
+        <th class="px-3 py-2">{% translate "Shared (50 m)" %}</th><th class="px-3 py-2">{% translate "Closest" %}</th>
+        <th class="px-3 py-2">{% translate "Trust" %}</th><th class="px-3 py-2">{% translate "Decision" %}</th></tr>
+    </thead>
+    <tbody class="divide-y divide-gray-100">
+      {% for r in rows %}{% include "circuits/_risk_row.html" %}{% endfor %}
+    </tbody>
+  </table>
+</div>

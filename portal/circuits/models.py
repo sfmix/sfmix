@@ -12,7 +12,8 @@ class CircuitEvent(models.Model):
     KIND_CHECK = "check"
     KIND_STATUS = "status"
     KIND_ROUTE = "route"
-    KINDS = [(KIND_CHECK, "Check"), (KIND_STATUS, "Status"), (KIND_ROUTE, "Route")]
+    KIND_RISK = "risk"
+    KINDS = [(KIND_CHECK, "Check"), (KIND_STATUS, "Status"), (KIND_ROUTE, "Route"), (KIND_RISK, "Shared risk")]
 
     circuit_id = models.IntegerField(db_index=True, help_text="NetBox circuit id")
     at = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -114,3 +115,76 @@ class CircuitRoute(models.Model):
     decided_by = models.CharField(max_length=254)
     decided_at = models.DateTimeField(auto_now=True)
     note = models.TextField(blank=True)
+
+
+# ── Shared risk (doc 020, "Shared risk") ────────────────────────────────────
+
+class SharedRisk(models.Model):
+    """A set of circuits one event could take down: a shared risk link group
+    (SRLG), from the moment shared_risk.py proposes it to its decision.
+
+    Found records (``key`` set: the member ids) come from the scheduled job, which
+    updates their evidence in place. Hand-added ones (``key`` None) are groups
+    the routes cannot show, such as one building entrance.
+
+    A record is *open* until an administrator decides it, and again whenever its
+    inputs change: the members' routes, trust or sites (``fingerprint`` differs
+    from ``decided_fingerprint``), or the job no longer finds it (``gone``).
+    ``geometry`` holds the shared stretches for the operator-only map; nothing
+    else here holds a location, and the name never does (it becomes a metric
+    label)."""
+
+    ROUTE, FIBER, ENTRANCE, OPTICAL, OTHER = "route", "fiber", "entrance", "optical", "other"
+    KINDS = [(ROUTE, "Routes run together"), (FIBER, "Cores of one leased fiber"),
+             (ENTRANCE, "One building entrance or splice site"), (OPTICAL, "Waves on one optical system"),
+             (OTHER, "Other")]
+    GROUPED, CLEARED, ASKED = "grouped", "cleared", "asked"
+    DECISIONS = [(GROUPED, "Grouped"), (CLEARED, "Cleared"), (ASKED, "Asked the carrier")]
+
+    key = models.CharField(max_length=255, unique=True, null=True, blank=True,
+                           help_text="Sorted member ids, for records the job found; None for hand-added groups")
+    name = models.CharField(max_length=16, unique=True, null=True, blank=True,
+                            help_text="srlg-NNN, given when first grouped and never reused")
+    kind = models.CharField(max_length=16, choices=KINDS)
+    members = models.JSONField(help_text="NetBox circuit ids, sorted")
+    evidence = models.JSONField(default=dict, help_text="Lengths and circuit ids only, no locations")
+    geometry = models.JSONField(default=list, help_text="Shared stretches: NDA, operator-only map")
+    fingerprint = models.CharField(max_length=64, blank=True)
+    gone = models.BooleanField(default=False, help_text="The job no longer finds it")
+    found_at = models.DateTimeField(auto_now_add=True)
+    computed_at = models.DateTimeField(auto_now=True)
+
+    decision = models.CharField(max_length=16, choices=DECISIONS, blank=True)
+    decided_fingerprint = models.CharField(max_length=64, blank=True)
+    decided_by = models.CharField(max_length=254, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["found_at", "id"]
+
+    @property
+    def is_open(self):
+        return (not self.decision or self.gone or self.decided_fingerprint != self.fingerprint)
+
+    @property
+    def state(self):
+        """waiting (never decided), reopened (decided, then its inputs changed),
+        or the decision."""
+        if not self.decision:
+            return "waiting"
+        return "reopened" if self.is_open else self.decision
+
+    def __str__(self):
+        return self.name or self.key or "hand-added %s" % self.id
+
+
+class SharedRiskRun(models.Model):
+    """The last run of the shared-risk job (one row): when, and what it saw per
+    pair of circuits. Lengths and ids only."""
+
+    at = models.DateTimeField()
+    seconds = models.FloatField()
+    scope = models.JSONField(help_text="Circuit ids in scope")
+    with_route = models.JSONField(help_text="Circuit ids in scope with an accepted path")
+    pairs = models.JSONField(help_text="[[a, b, {m25, m50, m100, closest}], ...] for pairs within 100 m")

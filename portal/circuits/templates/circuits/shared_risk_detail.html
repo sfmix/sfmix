@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% load i18n static %}
+{% block title %}{{ r.rec.name|default:"Shared-risk proposal" }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-full{% endblock %}
+
+{% block content %}
+<a href="{% url 'circuits:shared_risk' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Shared risk" %}</a>
+<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mt-2 mb-1">
+  <h1 class="page-title text-2xl font-bold font-mono">{% if r.rec.name %}{{ r.rec.name }}{% else %}{% blocktranslate with n=r.rec.id %}Proposal {{ n }}{% endblocktranslate %}{% endif %}</h1>
+  <span class="text-sm font-medium {% if r.state == 'waiting' or r.state == 'reopened' %}text-amber-700{% endif %}">{{ r.state_name }}</span>
+  <span class="text-sm text-gray-500">{{ r.rec.get_kind_display }}</span>
+</div>
+<p class="text-xs text-amber-700 mb-4">{% translate "Carrier routes under NDA. SFMIX operators only: do not share them, or screenshots of them, outside SFMIX." %}</p>
+
+{% for level, text in flash %}
+<div class="nd-alert {% if level == 'ok' %}info{% elif level == 'warn' %}warn{% else %}crit{% endif %} rounded-lg p-3 text-sm mb-3">{{ text }}</div>
+{% endfor %}
+
+{% if r.state == "reopened" %}
+<div class="nd-alert warn rounded-lg p-3 text-sm mb-3">
+  {% if r.rec.gone %}{% translate "The job no longer finds these routes running together. Keep the group, or clear it." %}
+  {% else %}{% translate "A member's route, trust or sites changed since this was decided. Decide again." %}{% endif %}
+</div>
+{% endif %}
+
+<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+  <div class="min-w-0">
+    {% if has_geometry %}
+    <div id="risk-map" class="route-map" data-tiles="{{ basemap_tiles }}" data-water="{% static 'mapdata/basemap-water.json' %}"
+         data-roads="{% static 'mapdata/basemap-roads.json' %}"></div>
+    {{ map_data|json_script:"risk-data" }}
+    <div class="flex flex-wrap gap-4 text-xs text-gray-500 mt-2">
+      <span><span class="route-key risk-key-25"></span>{% translate "within 25 m" %}</span>
+      <span><span class="route-key risk-key-50"></span>{% translate "within 50 m" %}</span>
+      <span><span class="route-key risk-key-site"></span>{% blocktranslate with m=map_data.site_radius_m %}{{ m }} m around each site, left out{% endblocktranslate %}</span>
+      <span><span class="route-key risk-key-other"></span>{% translate "other routes" %}</span>
+      <span>{% if basemap_tiles %}{% translate "Basemap: © OpenStreetMap contributors, Protomaps; served by the portal." %}{% else %}{% translate "Basemap: water and major roads, served by the portal." %}{% endif %}</span>
+    </div>
+    {% else %}
+    <div class="route-map route-map-empty text-sm text-gray-500">{% translate "None of these circuits has an accepted route." %}</div>
+    {% endif %}
+  </div>
+
+  <aside class="space-y-5 text-sm">
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Circuits" %}</h2>
+      {% for m in r.members %}
+      <div class="py-1 flex justify-between gap-3">
+        <span><a href="{% url 'circuits:route' m.id %}" class="font-mono text-xs text-blue-600 hover:underline">{{ m.cid }}</a>
+          <span class="block text-xs text-gray-500">{{ m.sites }}</span></span>
+        <span class="text-xs text-gray-600 whitespace-nowrap">{{ m.trust }}</span>
+      </div>
+      {% endfor %}
+    </section>
+
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Evidence" %}</h2>
+      {% if r.fiber %}<p class="mb-2">{% translate "Cores of one leased fiber: same carrier, same sites, same circuit-id stem." %}</p>{% endif %}
+      {% if r.length_m %}<p class="mb-2">{% if r.members|length > 2 %}{% blocktranslate with m=r.length_m|floatformat:0 a=r.along %}Each within 50 m of {{ a }} for {{ m }} m{% endblocktranslate %}{% else %}{% blocktranslate with m=r.length_m|floatformat:0 %}Within 50 m of each other for {{ m }} m{% endblocktranslate %}{% endif %}{% if r.stretches|length > 1 %}, {% blocktranslate count n=r.stretches|length %}in {{ n }} stretch{% plural %}in {{ n }} stretches{% endblocktranslate %} ({% for s in r.stretches %}{{ s }} m{% if not forloop.last %}, {% endif %}{% endfor %}){% endif %}.</p>{% endif %}
+      {% if r.pairs %}
+      <table class="w-full text-xs">
+        <thead class="text-gray-500"><tr><th class="text-left font-medium">{% translate "Pair, whole route" %}</th><th class="text-right font-medium pl-3">25 m</th><th class="text-right font-medium pl-3">50 m</th><th class="text-right font-medium pl-3">100 m</th><th class="text-right font-medium pl-3">{% translate "Closest" %}</th></tr></thead>
+        <tbody>{% for p in r.pairs %}<tr><td class="font-mono pr-2 py-0.5">{{ p.a }}<br>{{ p.b }}</td><td class="text-right pl-3 whitespace-nowrap">{{ p.m25 }} m</td><td class="text-right pl-3 whitespace-nowrap">{{ p.m50 }} m</td><td class="text-right pl-3 whitespace-nowrap">{{ p.m100 }} m</td><td class="text-right pl-3 whitespace-nowrap">{{ p.closest }} m</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="text-xs text-gray-500 mt-1">{% translate "Metres of the first circuit's route within each distance of the second, away from both circuits' sites." %}</p>
+      {% elif not r.fiber and not r.rec.key %}<p class="text-xs text-gray-500">{% translate "Added by hand: see the note." %}</p>{% endif %}
+    </section>
+
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Decision" %}</h2>
+      {% if r.rec.decision %}
+      <p><span class="font-semibold">{{ r.rec.get_decision_display }}</span>{% if r.state == "reopened" %} <span class="text-amber-700">({% translate "before the change" %})</span>{% endif %}</p>
+      <p class="text-gray-700 whitespace-pre-line">{{ r.rec.note }}</p>
+      <p class="text-xs text-gray-500 mt-1">{{ r.rec.decided_by }}, {{ r.rec.decided_at|date:"Y-m-d H:i e" }}</p>
+      {% else %}<p class="text-amber-700">{% translate "Not decided yet." %}</p>{% endif %}
+      {% if can_edit %}
+      <form method="post" action="{% url 'circuits:shared_risk_decide' r.rec.id %}" class="mt-3 space-y-2">{% csrf_token %}
+        <div class="flex flex-wrap gap-3">{% for d, label in decisions %}
+          <label class="inline-flex items-center gap-1 text-xs"><input type="radio" name="decision" value="{{ d }}" required> {{ label }}</label>{% endfor %}</div>
+        <textarea name="note" required maxlength="2000" rows="3" placeholder="{% translate 'Why: e.g. same trench on the bridge approach; or two sides of the freeway, carrier confirmed separate ducts' %}"
+                  class="block w-full border border-gray-300 rounded-md px-2 py-1 bg-white text-xs"></textarea>
+        <button class="nd-btn">{% translate "Save decision" %}</button>
+      </form>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/vendor/maplibre-gl.css' %}">
+{% endblock %}
+
+{% block extra_scripts %}
+{% if has_geometry %}
+<script src="{% static 'js/vendor/maplibre-gl.js' %}"></script>
+<script src="{% static 'js/basemap.js' %}"></script>
+<script src="{% static 'js/risk-map.js' %}"></script>
+{% endif %}
+{% endblock %}

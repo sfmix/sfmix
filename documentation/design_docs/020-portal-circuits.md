@@ -1,6 +1,6 @@
 # 020 — Circuits in the portal
 
-Status: Rollout steps 1–3 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload and route map). Accepted routes get a canonical file trimmed to their circuit; step 3's real uploads are next; steps 4–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
+Status: Rollout steps 1–4 built 2026-12-22. Steps 1–3: policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload, route map, trimmed canonical files, and every carrier file on the drive imported. Step 4: shared-risk proposals and reconciliation at `/admin/circuits/shared-risk/`, waiting for decisions. Steps 5–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
 
 ## Problem
 
@@ -385,8 +385,7 @@ map:
 - **Proposals waiting**, oldest first, with shared length in each band, closest distance, and each route's trust level.
 - **Map:** the exact routes of the circuits involved. The shared stretch is colored by distance band, and sites are
   marked with their 500 m circles. Other routes show faintly for context. The basemap shows roads, rail lines, bridges,
-  water and their names. `network-map/basemap/fetch_basemap.py` needs rail lines, bridges and more street detail for
-  this.
+  water and their names (the street-level basemap, below).
 - **Decide** (administrators): group, clear (the routes are separate), or ask the carrier. Each needs a note.
 - Some groups do not come from routes, and are added by hand:
   - cores of one leased fiber
@@ -445,7 +444,7 @@ the NetBox site coordinates now in the snapshot. A carrier without a profile get
 the circuit, else the one line spanning both sites, else a route over the carrier's lines. Each circuit's route page
 (`/admin/circuits/<id>/route/`) shows the proposals on a map drawn from the committed basemap (water and major roads)
 with vendored MapLibre, lists and serves its files, and lets an administrator accept a proposal or mark the circuit as
-having no file. A graph-routed proposal is accepted as derived; otherwise the file's kind (as-built or proposed) is the
+having no file. A graph-routed proposal is accepted as derived; otherwise the file's kind (as-built or planned) is the
 trust. Picking lines by hand is not built yet. A `route` check warns for every backbone circuit with no accepted route
 or with proposals waiting. Refusal tests (`circuits/tests_routes.py`) cover every role on every route URL, file modes,
 that nothing nginx serves holds the files, that `mapbuild` never reads them, and that the pages load only the portal's
@@ -464,6 +463,42 @@ as-built files.
 Street-level basemap built 2026-12-22: the route map draws roads by class, rail, buildings, parks, water and street
 and place names from a Protomaps OpenStreetMap extract (z0–15, Bay Area box), with labels in Noto Sans, when the role
 sets `ixp_portal_basemap_build`; otherwise it falls back to the committed water and freeways.
+
+Every backbone circuit in service or on order now has an accepted route except six: DLRMXC770107 and HE #4757047
+(cross-connect and wave: to be marked as having none), FID-2025-0763-1/-2 (BIG has not sent a file),
+DF-00000231-0000-0002 (no Z site in NetBox, so nothing to mine against) and FBDK/532999//ZFS (no A site yet). Route trust after import: one as-built (Zayo F22M-0204477), BIG's all planned (change-order drawings, until
+BIG sends as-builts), Boldyn's derived.
+
+Step 4 as built: `circuits/risk_geom.py` does the geometry in plain Python: routes projected to metres, sampled every
+10 m, nearest points found through a 100 m grid. Sharing is measured away from each circuit's own sites (500 m), in
+the 25, 50 and 100 m bands. Groups are found per stretch: along each route, the set of routes within 50 m at each
+sample; a set that holds for more than 200 m is a candidate, and a subset of a group is kept only where it shares a
+stretch of its own. `circuits/shared_risk.py` stores them as `SharedRisk` records, one per set of circuits, updated in
+place by a job that runs after every snapshot and every route decision (20 routes took 0.7 s). It also proposes the
+cores of each leased fiber (same carrier, sites and circuit-id stem), with or without routes. Circuits being retired
+are left out.
+
+A record is open until an administrator groups it, clears it or records that the carrier was asked, with a note. It
+reopens when a member's path, trust or sites change (a fingerprint of them is kept with the decision), or when the job
+stops finding it. A reopened group keeps its name. If the job no longer finds a group, keeping it turns it into a
+hand-added group, and clearing it deletes it. Every decision and reopening goes into each member circuit's history.
+Names are `srlg-NNN`, given on first grouping and never reused. Hand-added groups (one entrance, one optical system,
+or anything else) are grouped at once.
+
+The list page counts every pair of backbone circuits as grouped, to review, asked, cleared, apart (both have routes
+and nothing was found) or unknown (one has no route), lists the circuits with no route, and lists pairs within 100 m
+for over 200 m that were not proposed (two sides of one street, perhaps). The detail page draws the member routes,
+the shared stretches coloured by band, the 500 m site circles and the other routes faintly, on the same basemap as
+the route page (`static/js/basemap.js`, shared by both maps). The Circuits page shows each circuit's group names and a
+count to review. `/metrics/` exports `sfmix_circuit_shared_risk{state}`: counts only. Task results and history
+entries carry ids, names and lengths, never geometry. Tests: `circuits/tests_risk.py`.
+
+`shared_risk.counted()` is what doc 021's failure model fails: every group, and every open proposal, because when in
+doubt they are grouped. Cleared records are left out.
+
+On the first run against the real routes the job proposed 11 groups from 20 routes, the longest the two Boldyn
+DF-00000231-0004 cores with BIG FID-2023-0407 (15 km within 50 m). The FID-2025-0741 cores share only 60 m away from
+their sites, though they are one fiber: worth checking their two routes against each other.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

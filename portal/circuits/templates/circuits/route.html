@@ -59,6 +59,16 @@
       {% endif %}
     </section>
 
+    {% if risks %}
+    <section class="bg-white border border-gray-200 rounded-lg p-4">
+      <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Shared risk" %}</h2>
+      {% for k in risks %}
+      <div class="py-0.5 text-xs"><a href="{% url 'circuits:shared_risk_detail' k.id %}" class="font-mono text-blue-600 hover:underline">{% if k.name %}{{ k.name }}{% else %}{% blocktranslate with n=k.id %}proposal {{ n }}{% endblocktranslate %}{% endif %}</a>
+        <span class="text-gray-500">· {{ k.get_kind_display }} · {% if k.is_open %}<span class="text-amber-700">{% translate "to review" %}</span>{% else %}{{ k.get_decision_display }}{% endif %}</span></div>
+      {% endfor %}
+    </section>
+    {% endif %}
+
     <section class="bg-white border border-gray-200 rounded-lg p-4">
       <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% translate "Proposals" %}</h2>
       {% for p in proposals %}
@@ -138,6 +148,7 @@
 {% block extra_scripts %}
 {% if has_geometry %}
 <script src="{% static 'js/vendor/maplibre-gl.js' %}"></script>
+<script src="{% static 'js/basemap.js' %}"></script>
 <script src="{% static 'js/route-map.js' %}"></script>
 {% endif %}
 {% endblock %}

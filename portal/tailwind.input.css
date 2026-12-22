@@ -914,3 +914,7 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
 .route-key { display: inline-block; width: 1.4rem; height: 0; vertical-align: middle; margin-right: .35rem; }
 .route-key-accepted { border-top: 4px solid light-dark(#0f766e, #5eead4); }
 .route-key-proposal { border-top: 3px dashed light-dark(#d97706, #fbbf24); }
+.risk-key-25 { border-top: 8px solid light-dark(rgb(220 38 38 / .45), rgb(248 113 113 / .45)); }
+.risk-key-50 { border-top: 8px solid light-dark(rgb(217 119 6 / .45), rgb(251 191 36 / .45)); }
+.risk-key-site { border-top: 1px dashed light-dark(#0b3640, #e4e9ec); }
+.risk-key-other { border-top: 2px solid light-dark(#9aa5a8, #5b6b71); }

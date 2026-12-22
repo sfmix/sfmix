@@ -1,0 +1,1 @@
+{% load i18n %}{% for m in r.members %}<a href="{% url 'circuits:route' m.id %}" class="font-mono text-xs text-blue-600 hover:underline">{{ m.cid }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}

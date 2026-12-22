@@ -1,0 +1,11 @@
+{% load i18n circuits_fmt %}
+<tr>
+  <td class="px-3 py-2"><a href="{% url 'circuits:shared_risk_detail' r.rec.id %}" class="font-mono text-blue-600 hover:underline">{% if r.rec.name %}{{ r.rec.name }}{% else %}{% blocktranslate with n=r.rec.id %}proposal {{ n }}{% endblocktranslate %}{% endif %}</a>
+    <span class="block text-xs text-gray-500">{{ r.rec.get_kind_display }}</span>
+    {% if r.state == "reopened" %}<span class="block text-xs text-amber-700">{% if r.rec.gone %}{% translate "no longer found" %}{% else %}{% translate "a route changed" %}{% endif %}</span>{% endif %}</td>
+  <td class="px-3 py-2">{% include "circuits/_risk_members.html" %}</td>
+  <td class="px-3 py-2 text-xs whitespace-nowrap">{% if r.length_m %}{{ r.length_m|floatformat:0 }} m{% if r.stretches|length > 1 %} <span class="text-gray-500">{% blocktranslate count n=r.stretches|length %}in {{ n }} stretch{% plural %}in {{ n }} stretches{% endblocktranslate %}</span>{% endif %}{% elif r.fiber %}{% translate "one fiber" %}{% else %}<span class="text-gray-400">—</span>{% endif %}</td>
+  <td class="px-3 py-2 text-xs whitespace-nowrap">{% if r.closest_m is not None %}{{ r.closest_m }} m{% else %}<span class="text-gray-400">—</span>{% endif %}</td>
+  <td class="px-3 py-2 text-xs">{% for m in r.members %}<span class="block whitespace-nowrap">{{ m.trust }}</span>{% endfor %}</td>
+  <td class="px-3 py-2 text-xs text-gray-600">{% if r.rec.decision %}{{ r.rec.get_decision_display }}{% if r.rec.note %}: {{ r.rec.note|truncatechars:120 }}{% endif %}<span class="block text-gray-500">{{ r.rec.decided_by }}, {{ r.rec.decided_at|date:"Y-m-d" }}</span>{% else %}{% blocktranslate with d=r.rec.found_at|date:"Y-m-d" %}found {{ d }}{% endblocktranslate %}{% endif %}</td>
+</tr>

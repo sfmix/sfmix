@@ -55,7 +55,28 @@ def refresh_snapshot():
         "utilization_error": snap["utilization"]["error"],
         "lldp_error": snap["lldp_error"],
     }
+    try:
+        result["shared_risk"] = find_shared_risk(snap)
+    except Exception:  # shared risk must never fail the snapshot
+        log.exception("shared risk job failed")
+        result["shared_risk"] = "failed"
     log.info("circuits snapshot ok: %s", result)
+    return result
+
+
+RISK_FUNC = "circuits.tasks.find_shared_risk"
+
+
+def find_shared_risk(snap=None):
+    """Compare every pair of accepted routes and update the shared-risk
+    proposals (doc 020, "Shared risk"). Runs after each snapshot and after a
+    route is accepted. Returns counts only: no geometry in a task result."""
+    from . import shared_risk
+    snap = snap or snapshot.load_snapshot()
+    if not snap:
+        raise RuntimeError("no circuits snapshot yet")
+    result = shared_risk.sync(snap)
+    log.info("shared risk: %s", result)
     return result
 
 

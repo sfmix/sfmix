@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 from dashboard import prom_client
 from mapbuild import builder
 
-from . import checks, policy, routes
+from . import checks, policy, routes, shared_risk
 from .models import CircuitEvent
 from .snapshot import load_snapshot
 from .tasks import TASK_FUNC
@@ -192,8 +192,11 @@ def circuits(request):
 
     all_circuits = [_decorate(dict(c)) for c in snap["circuits"]]
     route_summary = routes.summary()
+    risk = shared_risk.membership()
     for c in all_circuits:
         c["route"] = route_summary.get(c["id"]) or {}
+        c["risk"] = risk.get(c["id"]) or {}
+    ctx["risk_open"] = sum(1 for r in shared_risk.SharedRisk.objects.all() if r.is_open)
     types, statuses, want_types, want_status = _filters(request, all_circuits)
     rows = sorted((c for c in all_circuits
                    if c["type_slug"] in want_types and c["status"] in want_status), key=_sort_key)

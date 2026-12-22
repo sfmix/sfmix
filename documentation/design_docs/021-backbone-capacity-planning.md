@@ -173,6 +173,9 @@ For each group, the model fails every link that uses any circuit in it. A link c
 sites with no switch, and with DWDM one circuit carries several links. So the job must follow every link's whole cable
 path. The map builder keeps only the first circuit it meets, so it cannot be reused for this as it is.
 
+The model reads them with `circuits.shared_risk.counted()`: every group, plus every proposal still open, because
+when in doubt they are grouped. Cleared ones are left out.
+
 **A circuit with no route is unknown, not separate.** Report it as a gap, so that a missing file never reads as good
 news.
 

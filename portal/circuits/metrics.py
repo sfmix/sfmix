@@ -40,12 +40,30 @@ class CircuitsCollector:
             fabric.add_metric([kind], n)
         yield fabric
 
+        yield from self.shared_risk()
+
         try:
             ts = datetime.datetime.fromisoformat(snap["generated_at"]).timestamp()
         except (KeyError, ValueError):
             return
         yield GaugeMetricFamily(
             "sfmix_circuit_snapshot_timestamp_seconds", "When the circuits snapshot was built", value=ts)
+
+    def shared_risk(self):
+        """Shared-risk records by state: counts only, never names or members."""
+        from .models import SharedRisk
+        try:
+            recs = list(SharedRisk.objects.all())
+        except Exception:
+            log.exception("shared-risk metrics unavailable")
+            return
+        fam = GaugeMetricFamily("sfmix_circuit_shared_risk", "Shared-risk records by state", labels=["state"])
+        counts = {s: 0 for s in ("waiting", "reopened", "grouped", "cleared", "asked")}
+        for r in recs:
+            counts[r.state] += 1
+        for state, n in sorted(counts.items()):
+            fam.add_metric([state], n)
+        yield fam
 
 
 _registered = False

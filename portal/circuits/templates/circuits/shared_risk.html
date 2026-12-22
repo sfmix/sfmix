@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load i18n static %}
+{% block title %}{% translate "Shared risk" %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-full{% endblock %}
+
+{% block content %}
+<a href="{% url 'circuits:circuits' %}" class="text-sm text-blue-600 hover:underline">&larr; {% translate "Circuits" %}</a>
+<div class="flex flex-wrap items-start justify-between gap-4 mt-2 mb-2">
+  <h1 class="page-title text-2xl font-bold">{% translate "Shared risk" %}</h1>
+  <div class="flex items-center gap-3 text-xs text-gray-500">
+    {% if run %}<span>{% blocktranslate with at=run.at|date:"Y-m-d H:i e" n=run.with_route|length s=run.seconds %}Routes compared {{ at }}: {{ n }} with a path, {{ s }} s{% endblocktranslate %}</span>{% endif %}
+    {% if can_edit %}
+    <form action="{% url 'circuits:shared_risk_run' %}" method="post">{% csrf_token %}
+      <button type="submit" class="border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-md transition">{% translate "Compare now" %}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<p class="text-sm text-gray-500 mb-2 max-w-3xl">
+  {% blocktranslate %}Circuits one event could take down together: shared risk link groups. The job compares every pair of accepted routes after each snapshot and proposes a group where routes stay within 50 m of each other for more than 200 m, leaving out the last 500 m at each site. It also proposes the cores of each leased fiber. When in doubt, group them, then ask the carrier.{% endblocktranslate %}
+</p>
+<p class="text-xs text-amber-700 mb-4">{% translate "Carrier routes under NDA. SFMIX operators only." %}</p>
+
+{% for level, text in flash %}
+<div class="nd-alert {% if level == 'ok' %}info{% elif level == 'warn' %}warn{% else %}crit{% endif %} rounded-lg p-3 text-sm mb-3">{{ text }}</div>
+{% endfor %}
+
+<section class="mb-6">
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mb-2">{% blocktranslate count n=pairs_total %}{{ n }} pair of backbone circuits{% plural %}{{ n }} pairs of backbone circuits{% endblocktranslate %}</h2>
+  <div class="flex flex-wrap gap-2 text-xs">
+    <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "grouped" %} <b>{{ counts.grouped }}</b></span>
+    <span class="bg-amber-100 text-amber-800 px-2 py-1 rounded-md">{% translate "to review" %} <b>{{ counts.open }}</b></span>
+    <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "asked the carrier" %} <b>{{ counts.asked }}</b></span>
+    <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "cleared" %} <b>{{ counts.cleared }}</b></span>
+    <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "apart" %} <b>{{ counts.apart }}</b></span>
+    <span class="bg-gray-100 px-2 py-1 rounded-md">{% translate "unknown" %} <b>{{ counts.unknown }}</b></span>
+  </div>
+  <p class="text-xs text-gray-500 mt-2">{% translate "Apart: both have routes and nothing shared was found. Unknown: one has no accepted route, so the model cannot call it separate." %}
+    {% if unknown %}{% translate "No route:" %} {% for u in unknown %}<a href="{% url 'circuits:route' u.id %}" class="font-mono text-blue-600 hover:underline">{{ u.cid }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+</section>
+
+<h2 class="text-sm font-semibold mb-2">{% translate "Proposals to review" %} <span class="text-gray-500 font-normal">({{ open|length }})</span></h2>
+{% if open %}{% include "circuits/_risk_table.html" with rows=open %}{% else %}<p class="text-sm text-gray-500 mb-6">{% translate "Nothing waiting." %}</p>{% endif %}
+
+{% if asked %}
+<h2 class="text-sm font-semibold mb-2">{% translate "Asked the carrier" %}</h2>
+{% include "circuits/_risk_table.html" with rows=asked %}
+{% endif %}
+
+<h2 class="text-sm font-semibold mb-2">{% translate "Groups" %} <span class="text-gray-500 font-normal">({{ groups|length }})</span></h2>
+{% if groups %}{% include "circuits/_risk_table.html" with rows=groups %}{% else %}<p class="text-sm text-gray-500 mb-6">{% translate "None yet." %}</p>{% endif %}
+
+{% if near %}
+<details class="mb-6">
+  <summary class="cursor-pointer text-sm font-semibold">{% blocktranslate count n=near|length %}{{ n }} pair close but not proposed{% plural %}{{ n }} pairs close but not proposed{% endblocktranslate %}</summary>
+  <p class="text-xs text-gray-500 mt-1 mb-2">{% translate "Within 100 m for more than 200 m in all, but not within 50 m for one stretch of 200 m. Two sides of one street or rail line can still be cut together: add a group by hand if so." %}</p>
+  <table class="text-xs">
+    <thead class="text-gray-500"><tr><th class="pr-4 text-left">{% translate "Circuits" %}</th><th class="pr-4 text-right">25 m</th><th class="pr-4 text-right">50 m</th><th class="pr-4 text-right">100 m</th><th class="text-right">{% translate "Closest" %}</th></tr></thead>
+    <tbody>{% for p in near %}<tr><td class="pr-4 font-mono">{{ p.a }} · {{ p.b }}</td><td class="pr-4 text-right">{{ p.m25 }} m</td><td class="pr-4 text-right">{{ p.m50 }} m</td><td class="pr-4 text-right">{{ p.m100 }} m</td><td class="text-right">{{ p.closest }} m</td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+{% endif %}
+
+{% if cleared %}
+<details class="mb-6">
+  <summary class="cursor-pointer text-sm font-semibold">{% translate "Cleared" %} ({{ cleared|length }})</summary>
+  <div class="mt-2">{% include "circuits/_risk_table.html" with rows=cleared %}</div>
+</details>
+{% endif %}
+
+{% if can_edit %}
+<section id="add" class="bg-white border border-gray-200 rounded-lg p-4 max-w-3xl">
+  <h2 class="text-sm font-semibold mb-1">{% translate "Add a group by hand" %}</h2>
+  <p class="text-xs text-gray-500 mb-3">{% translate "For risks the routes cannot show: cores of one leased fiber, one building entrance or splice site, waves on one optical system." %}</p>
+  <form method="post" action="{% url 'circuits:shared_risk_add' %}" class="space-y-3 text-sm">{% csrf_token %}
+    <label class="block"><span class="text-xs text-gray-500">{% translate "What they share" %}</span>
+      <select name="kind" class="block border border-gray-300 rounded-md px-2 py-1 bg-white">{% for k, label in kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></label>
+    <fieldset><legend class="text-xs text-gray-500">{% translate "Circuits" %}</legend>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-4">{% for c in scope %}
+        <label class="inline-flex items-center gap-1 text-xs"><input type="checkbox" name="circuit" value="{{ c.id }}"> <span class="font-mono">{{ c.cid }}</span></label>{% endfor %}</div></fieldset>
+    <label class="block"><span class="text-xs text-gray-500">{% translate "Note (required): the evidence" %}</span>
+      <textarea name="note" required maxlength="2000" rows="2" class="block w-full border border-gray-300 rounded-md px-2 py-1 bg-white text-xs"></textarea></label>
+    <button class="nd-btn">{% translate "Add group" %}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

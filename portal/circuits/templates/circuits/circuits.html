@@ -8,6 +8,7 @@
   <h1 class="page-title text-2xl font-bold">{% translate "Circuits" %}</h1>
   <div class="flex items-center gap-3 text-xs text-gray-500">
     {% if snapshot %}<span>{% translate "From NetBox at" %} {{ generated_at }}</span>{% endif %}
+    {% if can_view_routes %}<a href="{% url 'circuits:shared_risk' %}" class="text-blue-600 hover:underline text-xs font-medium">{% translate "Shared risk" %}{% if risk_open %} <span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ risk_open }} {% translate "to review" %}</span>{% endif %}</a>{% endif %}
     {% if can_edit %}
     <form action="{% url 'circuits:refresh' %}" method="post">
       {% csrf_token %}
@@ -112,7 +113,7 @@
           {% if c.carries %}{{ c.carries }}{% elif c.other_use %}<span class="text-gray-500">{{ c.other_use }}</span>{% else %}<span class="text-gray-400">—</span>{% endif %}
         </td>
         <td class="hidden sm:table-cell px-3 py-2 text-xs whitespace-nowrap" data-v="{{ c.sort_values.5 }}">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
-        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs whitespace-nowrap" data-v="{{ c.sort_values.6 }}">{% include "circuits/_route.html" with r=c.route %}</td>
+        <td class="{% if selected %}hidden{% else %}hidden lg:table-cell{% endif %} px-3 py-2 text-xs whitespace-nowrap" data-v="{{ c.sort_values.6 }}">{% include "circuits/_route.html" with r=c.route %}{% if c.risk.groups %}<span class="block text-gray-500 font-mono">{{ c.risk.groups|join:", " }}</span>{% endif %}</td>
         <td class="px-2 sm:px-3 py-2 text-xs" data-v="{{ c.sort_values.7 }}">
           {% if c.checks_fail %}<span class="inline-block whitespace-nowrap bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">{{ c.checks_fail }} {% translate "failing" %}</span>{% endif %}
           {% if c.checks_warn %}<span class="inline-block whitespace-nowrap bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ c.checks_warn }} {% translate "warn" %}</span>{% endif %}
@@ -211,6 +212,14 @@
     {% if can_view_routes %}<a href="{% url 'circuits:route' c.id %}" class="text-blue-600 hover:underline">{% translate "Route map" %} &rarr;</a>{% endif %}
     {% if can_edit %}<a href="{% url 'circuits:route_upload' %}?circuit={{ c.id }}" class="text-blue-600 hover:underline">{% translate "Upload a route file" %}</a>{% endif %}
   </div>
+  {% if c.risk.groups or c.risk.open %}
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs mt-1">
+    <span class="text-gray-500">{% translate "Shared risk:" %}</span>
+    {% if c.risk.groups %}<span class="font-mono">{{ c.risk.groups|join:", " }}</span>{% endif %}
+    {% if c.risk.open %}<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{% blocktranslate count n=c.risk.open %}{{ n }} to review{% plural %}{{ n }} to review{% endblocktranslate %}</span>{% endif %}
+    {% if can_view_routes %}<a href="{% url 'circuits:shared_risk' %}" class="text-blue-600 hover:underline">{% translate "Shared risk" %} &rarr;</a>{% endif %}
+  </div>
+  {% endif %}
 
   {# ── Links ─────────────────────────────────────────────── #}
   <div class="flex items-center justify-between mt-5 mb-2">

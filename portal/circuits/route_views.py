@@ -14,9 +14,9 @@ from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from . import policy, routes
-from .models import CircuitRoute, RouteFile, RouteFileCircuit, RouteProposal
+from .models import CircuitRoute, RouteFile, RouteFileCircuit, RouteProposal, SharedRisk
 from .snapshot import load_snapshot
-from .tasks import MINE_FUNC
+from .tasks import MINE_FUNC, RISK_FUNC
 from .views import DEFAULT_TYPES, STAGE_NAMES
 
 METHOD_NAMES = {
@@ -58,6 +58,12 @@ def _mine(circuit_ids):
     async_task(MINE_FUNC, list(circuit_ids), group="circuits")
 
 
+def _find_shared_risk():
+    """A route changed: compare it with the others now, not at the next snapshot."""
+    from django_q.tasks import async_task
+    async_task(RISK_FUNC, group="circuits")
+
+
 @policy.require_route_viewer
 def route(request, circuit_id):
     snap = load_snapshot()
@@ -84,6 +90,7 @@ def route(request, circuit_id):
         "unmined": [f for f in files if f.id not in mined],
         "map_data": map_data,
         "has_geometry": bool(map_data["accepted"] or map_data["proposals"]),
+        "risks": [r for r in SharedRisk.objects.all() if circuit_id in r.members and not (r.gone and not r.is_open)],
         "can_edit": policy.can_edit_circuits(request),
         "back": reverse("circuits:circuits") + "?circuit=%d#c-%d" % (circuit_id, circuit_id),
     })
@@ -163,6 +170,7 @@ def route_accept(request, circuit_id, proposal_id):
             _flash(request, "ok", "Route accepted. Canonical file: %s, trimmed to this circuit." % canonical.name)
         else:
             _flash(request, "warn", "Route accepted, but no canonical file: %s. The original is kept." % why)
+        _find_shared_risk()
     return redirect("circuits:route", circuit_id=circuit_id)
 
 
@@ -171,6 +179,7 @@ def route_accept(request, circuit_id, proposal_id):
 def route_none(request, circuit_id):
     _circuit(load_snapshot(), circuit_id)
     routes.mark_none(circuit_id, _actor(request), request.POST.get("note", "")[:2000])
+    _find_shared_risk()
     _flash(request, "ok", "Marked as having no route file.")
     return redirect("circuits:route", circuit_id=circuit_id)
 
