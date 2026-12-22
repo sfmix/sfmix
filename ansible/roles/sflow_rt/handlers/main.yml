@@ -17,13 +17,16 @@
 # over a restart, and their cron jobs run only every 12 hours (doc 021, step 2).
 - name: Push topology and members to sflow-rt
   become: true
-  become_user: sfmix
+  # runuser, not become_user: the deploy user's sudo is for root only.
   ansible.builtin.shell: |
     set -e
     for i in $(seq 60); do curl -fsS -o /dev/null http://localhost:8008/version && break; sleep 2; done
-    /home/sfmix/topology.py
-    curl -fsS -o "$HOME/participants.json" https://lg.sfmix.org/api/v1/participants.json
-    curl -fsS -d @"$HOME/participants.json" -X PUT -H "Content-Type: application/json" \
-      http://localhost:8008/app/ixp-metrics/scripts/metrics.js/members/json
+    runuser -u sfmix -- bash -c '
+      set -e
+      cd ~
+      ./topology.py
+      curl -fsS -o "$HOME/participants.json" https://lg.sfmix.org/api/v1/participants.json
+      curl -fsS -d @"$HOME/participants.json" -X PUT -H "Content-Type: application/json" \
+        http://localhost:8008/app/ixp-metrics/scripts/metrics.js/members/json'
   args:
     executable: /bin/bash

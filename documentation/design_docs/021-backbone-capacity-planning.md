@@ -1,7 +1,7 @@
 # 021 — Backbone capacity planning
 
-Status: Draft 2026-12-21. Nothing is deployed. The demand method is proven on one minute of live sFlow, and the route
-comparison on our own KMZ files.
+Status: Steps 1–3 deployed 2026-12-22: the tee and `sflow-demand` run on metrics.sfo02 (see Rollout record). Step 3's
+week of comparison against port counters is under way. Steps 4–6 are not built.
 
 ## Problem
 
@@ -96,7 +96,7 @@ id=2  ip=127.0.0.1:6345
 
 - **Copy whole datagrams, no filters.** sFlow-RT also needs the interface counters and drop notices inside them.
 - **No source address spoofing** (`tee_transparent`). Receivers identify the switch from the agent address inside the
-  datagram. sFlow-RT appears to; step 1 confirms it.
+  datagram. sFlow-RT does: in step 1 every datagram came from 127.0.0.1 and it still kept each agent apart.
 - Adding a stack is one line in `receivers.lst` and a `SIGUSR2`, sent with `docker exec`, not `docker kill`.
 - Load is about 550 datagrams per second.
 
@@ -128,8 +128,10 @@ Rules that keep it predictable:
 - **Its health is exported:** datagrams and samples per switch, decode errors, samples skipped and why, table drops,
   and gaps in each switch's sFlow sequence numbers. Those gaps measure loss anywhere between the switch and us,
   including the tee.
-- **The switch map is a file.** A cron job already running on the metrics host writes it from NetBox, next to
-  `topology.py`. The binary rereads it when it changes, and holds no NetBox token.
+- **The switch map is a file.** `topology.py`, which already runs on the metrics host every 12 hours, writes it: for
+  each active peering switch in NetBox, the agent address from `show sflow` and the VTEP from `show interfaces
+  Vxlan1`. A switch it cannot reach keeps its previous entry. The binary rereads the file when it changes, and holds
+  no NetBox token.
 - **Tests use made-up datagrams**, built in the test code, never captured from the network.
 
 This is at most a few thousand series. Thanos (doc 012) keeps the history.
@@ -231,7 +233,7 @@ service in use: sFlow-RT.
 
 Pull the pmacct image first, pinned to a release. Then:
 
-1. Restart sFlow-RT on port 6344 (`-Dsflow.port=6344`, to be confirmed in step 1).
+1. Restart sFlow-RT on port 6344 (`-Dsflow.port=6344`).
 2. Start the tee on 6343.
 3. Run `topology.py` and the `participants.json` import by hand. Their cron jobs run only every 12 hours, and we should
    not assume sFlow-RT keeps that data over a restart.
@@ -240,6 +242,37 @@ Pull the pmacct image first, pinned to a release. Then:
 Expect a short gap in sFlow graphs. SNMP graphs are not affected.
 
 Rollback: stop the tee, restart sFlow-RT on 6343, repeat 3 and 4.
+
+`deploy_sflow.playbook.yml` (hosts `metrics`, role `sflow_rt`) does all of this in order. It installs and starts
+`sflow-demand` first, stages the tee's config and image, recreates sFlow-RT, and starts the tee right after. A handler
+then waits for sFlow-RT and runs 3. Rollback by hand:
+
+```
+docker stop sflow-tee && docker rm sflow-tee
+# remove -Dsflow.port from the role (sflow_rt_sflow_port) and rerun the playbook, or:
+docker rm -f sflow-rt  # then rerun deploy_sflow with the flag reverted
+```
+
+### Rollout record
+
+**Step 1, 2026-12-22.** Done locally with pmacct `sfacctd` 1.7.9 (image `pmacct/sfacctd:v1.7.9`), sFlow-RT
+`sflow/ixp-metrics` on 6344, and `sflow-demand` on 6345, fed by `examples/replay.rs`. 30 s at 600 datagrams per
+second: both receivers got every datagram, and the matrix came out exact. 60 s at 5,000 per second (300,000
+datagrams): no loss or duplicates at sFlow-RT, no sequence gaps at `sflow-demand`, and its memory stayed at 2.5 MB.
+
+**Steps 2 and 3, 2026-12-22, together**, since `sflow-demand` listens on its own port and cannot disturb sFlow-RT.
+
+- IXP metrics gap: no scrape from 10:42:35 to 10:43:10 UTC, then about 25 s while sFlow-RT's averages refilled.
+  Member-pair series were back to their usual count, about 915, within 4 minutes. sFlow-RT kept the member map
+  over the restart, so the `participants.json` import is a precaution.
+- All 5 sFlow-RT scrape jobs up; all 14 switches report through the tee. switch02.sjc01, decommissioning in NetBox,
+  still sends sFlow, so it shows up as an unknown agent at `sflow-demand`.
+- First demand reading, 02:50 Pacific: 197 Gbps, 178 of it on the peering LAN (VNI 998).
+- Sequence gaps: 2.5 to 3% of datagrams from switch03.sjc01, switch04.sjc01 and switch01.scl05, near zero
+  elsewhere. The loss is before the metrics host: no socket on it dropped anything, and sFlow-RT sees the same loss
+  from the same switches. Those switches' demand reads low by that much. Step 3's 2% target needs this fixed, or
+  `D` scaled by each destination switch's loss.
+- The tee logged about 660 refused sends to 6344 while sFlow-RT started. That is the gap above, not a new loss.
 
 ## Risks
 
