@@ -11,7 +11,7 @@ SFMIX circuit is the *chain of segments* between two datacenters. This tool:
      to bridge laterals that join a line mid-span;
   2. Dijkstra-routes between the graph nodes nearest the two datacenters;
   3. coarsens the chained polyline and emits the committed atlas format
-     (map_kmz.public_fc).
+     (circuits/kmz.public_fc).
 
 The KMZ is NDA; only the coarsened output is committable.
 
@@ -24,22 +24,15 @@ Usage:
   scripts/map_boldyn_route.py "…Boldyn….kmz" --list
 """
 import argparse
-import heapq
 import json
-import math
 import os
-import re
 import sys
-import xml.etree.ElementTree as ET
 
-import map_kmz as K  # coarsening + committed format
-import map_trace_path as mtp  # shared KMZ read (same scripts/ dir)
+import map_trace_path as mtp  # SITE_COORDS (same scripts/ dir)
 
-GRID_DEG = 0.0002      # ~22 m vertex-snap grid
-STITCH_M = 70.0        # bridge laterals/gaps within this many metres
-LAT = 37.6             # bay-area reference latitude for the metric approximation
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "portal"))
+from circuits import kmz as K  # noqa: E402  parsing, graph routing, coarsening (one copy)
 
-# SFMIX site code -> the datacenter Point name as it appears in Boldyn KMZs.
 SITE_DC_NAME = {
     "sfo01": "365 Main", "sfo02": "200 Paul", "fmt01": "48233 Warm Springs",
     "sjc02": "55 South Market", "scl05": "2805 Lafayette", "sjc01": "11 Great Oaks",
@@ -48,155 +41,6 @@ SITE_DC_NAME = {
 # Fallback: route by the real site coordinate (nearest graph node) when the DC
 # has no matching named Point in the KMZ. Same public coords as map_trace_path.
 SITE_COORDS = mtp.SITE_COORDS
-
-
-def meters(a, b):
-    dx = (a[0] - b[0]) * math.cos(math.radians(LAT)) * 111320.0
-    dy = (a[1] - b[1]) * 111320.0
-    return math.hypot(dx, dy)
-
-
-def _localname(t):
-    return t.rsplit("}", 1)[-1]
-
-
-def _folder_medium_status(folders):
-    """Map a placemark's folder-path names to (medium, built).
-
-    Boldyn organizes the built network under CONSTRUCTION COMPLETE with
-    Underground / Aerial / Elevated Bart sub-layers, and proposed routes under
-    IN PROGRESS. We route preferentially over built fiber and tag segments by
-    their real medium."""
-    joined = " / ".join(folders).lower()
-    built = "construction complete" in joined
-    if "elevated bart" in joined or "aerial" in joined:
-        medium = "aerial"
-    elif "underground" in joined:
-        medium = "underground"
-    else:
-        medium = "underground"
-    return medium, built
-
-
-def parse_kml(kml):
-    """Folder-aware parse. Returns (segments, points) where segments is a list of
-    (coords, medium, built) and points is {name_lower: (lon,lat)}.
-
-    Uses ElementTree with namespace prefixes stripped (these KMLs declare gx:/etc
-    inconsistently), so we can read the Folder hierarchy for medium/status."""
-    raw = re.sub(r"<(/?)(\w+):", r"<\1", kml)  # drop namespace prefixes
-    root = ET.fromstring(raw)
-    segments, points = [], {}
-
-    def walk(el, folders):
-        for ch in el:
-            tag = _localname(ch.tag)
-            if tag in ("Folder", "Document"):
-                nm = ""
-                for c in ch:
-                    if _localname(c.tag) == "name":
-                        nm = (c.text or "").strip()
-                walk(ch, folders + ([nm] if tag == "Folder" and nm else []))
-            elif tag == "Placemark":
-                nm = ""
-                for c in ch:
-                    if _localname(c.tag) == "name":
-                        nm = (c.text or "").strip()
-                for g in ch.iter():
-                    gt = _localname(g.tag)
-                    if gt == "LineString":
-                        for cc in g.iter():
-                            if _localname(cc.tag) == "coordinates":
-                                pts = mtp._parse_coords(cc.text or "")
-                                if len(pts) >= 2:
-                                    medium, built = _folder_medium_status(folders)
-                                    segments.append((pts, medium, built))
-                    elif gt == "Point":
-                        for cc in g.iter():
-                            if _localname(cc.tag) == "coordinates":
-                                pts = mtp._parse_coords(cc.text or "")
-                                if pts and nm:
-                                    points[nm.lower()] = pts[0]
-            else:
-                walk(ch, folders)
-
-    walk(root, [])
-    return segments, points
-
-
-PLANNED_PENALTY = 4.0  # prefer built fiber; use in-progress only to bridge
-
-
-def build_graph(segments):
-    def snap(p):
-        return (round(p[0] / GRID_DEG), round(p[1] / GRID_DEG))
-    node_xy, adj, emeta = {}, {}, {}
-
-    def add(u, v, medium, built):
-        adj.setdefault(u, {})
-        dm = meters(node_xy[u], node_xy[v])
-        cost = dm * (1.0 if built else PLANNED_PENALTY)
-        if v not in adj[u] or cost < adj[u][v]:
-            adj[u][v] = cost
-            emeta[(u, v)] = {"m": dm, "medium": medium, "built": built}
-    for seg, medium, built in segments:
-        prev = None
-        for p in seg:
-            s = snap(p)
-            node_xy[s] = p
-            if prev is not None and s != prev:
-                add(prev, s, medium, built)
-                add(s, prev, medium, built)
-            prev = s
-    # stitch near nodes (bucketed by ~STITCH cells) to bridge mid-span joins;
-    # a stitch inherits "built" so it doesn't distort the built/planned choice
-    cx_deg = STITCH_M / (111320.0 * math.cos(math.radians(LAT)))
-    cy_deg = STITCH_M / 111320.0
-    buck = {}
-    for s, xy in node_xy.items():
-        buck.setdefault((int(xy[0] / cx_deg), int(xy[1] / cy_deg)), []).append(s)
-    for s, xy in node_xy.items():
-        bx, by = int(xy[0] / cx_deg), int(xy[1] / cy_deg)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for t in buck.get((bx + dx, by + dy), []):
-                    if t <= s:
-                        continue
-                    d = meters(xy, node_xy[t])
-                    if 0 < d <= STITCH_M:
-                        add(s, t, "underground", True)
-                        add(t, s, "underground", True)
-    return node_xy, adj, emeta
-
-
-def nearest_node(node_xy, coord):
-    best, bd = None, 1e18
-    for s, xy in node_xy.items():
-        d = meters(xy, coord)
-        if d < bd:
-            bd, best = d, s
-    return best, bd
-
-
-def dijkstra(adj, src, dst):
-    dist = {src: 0.0}; prev = {}; pq = [(0.0, src)]
-    while pq:
-        d, u = heapq.heappop(pq)
-        if u == dst:
-            break
-        if d > dist.get(u, 1e18):
-            continue
-        for v, w in adj.get(u, {}).items():
-            nd = d + w
-            if nd < dist.get(v, 1e18):
-                dist[v] = nd; prev[v] = u; heapq.heappush(pq, (nd, v))
-    if dst not in dist:
-        return None, None
-    path = [dst]
-    while path[-1] != src:
-        path.append(prev[path[-1]])
-    path.reverse()
-    return path, dist[dst]
 
 
 def resolve_dc(points, site, name):
@@ -228,14 +72,8 @@ def main():
                     "(raise for dense DC clusters whose ring fragments are far apart)")
     ap.add_argument("--grid", type=float, help="override vertex-snap grid in degrees")
     args = ap.parse_args()
-    global STITCH_M, GRID_DEG
-    if args.stitch:
-        STITCH_M = args.stitch
-    if args.grid:
-        GRID_DEG = args.grid
-
-    kml = mtp.read_kml(args.kmz)
-    segments, points = parse_kml(kml)
+    kml = K.read_kml(args.kmz)
+    segments, points = K.parse_folders(kml)
 
     if args.list:
         for nm in sorted(points):
@@ -247,14 +85,15 @@ def main():
     if not a or not z:
         sys.exit("could not resolve endpoints; use --list then --a-name/--z-name")
 
-    node_xy, adj, emeta = build_graph(segments)
-    sa, da = nearest_node(node_xy, a)
-    sz, dz = nearest_node(node_xy, z)
+    node_xy, adj, emeta = K.build_graph(segments, grid_deg=args.grid or K.GRAPH_GRID_DEG,
+                                        stitch_m=args.stitch or K.STITCH_M)
+    sa, da = K.nearest_node(node_xy, a)
+    sz, dz = K.nearest_node(node_xy, z)
     print("nearest-node offsets: a=%.0fm z=%.0fm" % (da, dz), file=sys.stderr)
-    path, cost = dijkstra(adj, sa, sz)
+    path, cost = K.dijkstra(adj, sa, sz)
     if not path:
         sys.exit("no BART-corridor path between endpoints (disconnected in this KMZ); "
-                 "try a different Boldyn KMZ or a larger STITCH_M")
+                 "try a different Boldyn KMZ or a larger --stitch")
 
     # walk the path edges, grouping consecutive same-medium runs into segments,
     # bracketed by the short connectors from the datacenter points to the graph
@@ -269,7 +108,7 @@ def main():
     verts.append(z)
     edge_medium.append(edge_medium[-1])  # last graph node -> z connector
 
-    straight = meters(a, z)
+    straight = K.meters(a, z)
     print("routed %.1f km over %d hops (straight %.1f km)"
           % (real_m / 1000, len(path), straight / 1000), file=sys.stderr)
 

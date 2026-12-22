@@ -16,6 +16,9 @@ published-safe geometry from it.
     # show NetBox geometry hints for all transport circuits (no KMZ needed):
     scripts/map_kmz_mine.py --hints
 
+The mining itself lives in the portal (portal/circuits/mining.py), which runs
+the same heuristics on uploaded files; this is its laptop front end.
+
 Run only on a machine where the NDA KMZs live. The exact output is gitignored;
 never commit network-map/atlas_precise/.  NetBox creds: SFMIX_OPERATOR_CONFIG_FILE
 (yaml, like netbox_ix_lint.py) or NETBOX_API_ENDPOINT / NETBOX_API_TOKEN env.
@@ -27,9 +30,9 @@ import os
 import re
 import sys
 
-import map_kmz as K
-
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "portal"))
+from circuits import kmz as K  # noqa: E402
+from circuits import mining  # noqa: E402
 from mapbuild.circuits import circuit_hints, get_netbox  # noqa: E402  shared with the map builder
 
 PRECISE_DIR = os.path.join(
@@ -38,232 +41,28 @@ PRECISE_DIR = os.path.join(
 )
 
 
-# ---------------------------------------------------------------------------
-# Provider extraction profiles (KMZ -> exact path). Anchored on NetBox coords.
-# ---------------------------------------------------------------------------
-ENDPOINT_TOL_M = 2000  # an endpoint must land within ~2 km of the NetBox site
-
-
-def _load_lss(files):
-    lss = []
-    for f in files:
-        try:
-            lss += K.linestrings(K.read_kml(f))
-        except Exception as e:
-            print("  ! %s: %s" % (os.path.basename(f), e), file=sys.stderr)
-    return lss
-
-
-SINGLE_SPAN_TOL_M = 700  # each end of a single-span route must be this close to
-# its OWN site. Tighter than inter-site spacing (~1.3 km) so a route ending at a
-# NEIGHBOURING datacenter (e.g. scl04 when we want scl02) is rejected -> graph-stitch.
-
-
-def _span_score(pts, a, z):
-    """Best (A-end + Z-end) fit of a linestring to the circuit's endpoints, meters."""
-    e0, e1 = pts[0], pts[-1]
-    return min(K.meters_between(e0, a) + K.meters_between(e1, z),
-               K.meters_between(e1, a) + K.meters_between(e0, z))
-
-
-def _endpoint_gap(pts, a, z):
-    """The WORSE of the two endpoint distances, in the better orientation — so both
-    ends must independently land near their site (sum can hide one bad end)."""
-    e0, e1 = pts[0], pts[-1]
-    return min(max(K.meters_between(e0, a), K.meters_between(e1, z)),
-               max(K.meters_between(e1, a), K.meters_between(e0, z)))
-
-
-def profile_merge(files, hint):
-    """Zayo-style single-service KMZ: every LineString is part of the one path;
-    chain them all, anchored/oriented by the NetBox endpoints."""
-    lss = _load_lss(files)
-    if not lss:
-        return None
-    path = K.chain_segments([pts for _, _, pts in lss])
-    return K.orient_a_to_z(path, hint["a_coords"], hint["z_coords"])
-
-
-def graph_route(files, hint, folder_aware=False):
-    """Route A->Z over the provider's own drawn segments (map_boldyn_route's
-    snap-graph + Dijkstra between the nodes nearest the NetBox A/Z coords). Used
-    when no single LineString spans the circuit — the physical path is a chain
-    through a waypoint (Boldyn's BART network; BIG's off-ring sites like QTS that
-    reach the ring only via OpenColo). This DERIVES the chain from real segments
-    rather than hand-assuming it. Returns None if an endpoint is off-network or
-    the route is disconnected. folder_aware uses Boldyn's built/planned costing."""
-    import map_boldyn_route as B
-    a, z = hint["a_coords"], hint["z_coords"]
-    if not (a and z):
-        return None
-    segs = []
-    for f in files:
-        try:
-            if folder_aware:
-                s, _pts = B.parse_kml(B.mtp.read_kml(f))
-                segs += s
-            else:
-                segs += [(pts, "underground", True) for _n, _d, pts in K.linestrings(K.read_kml(f))]
-        except Exception as e:
-            print("  ! %s: %s" % (os.path.basename(f), e), file=sys.stderr)
-    if not segs:
-        return None
-    node_xy, adj, _emeta = B.build_graph(segs)
-    sa, da = B.nearest_node(node_xy, a)
-    sz, dz = B.nearest_node(node_xy, z)
-    if da > ENDPOINT_TOL_M or dz > ENDPOINT_TOL_M:
-        return None
-    path, _cost = B.dijkstra(adj, sa, sz)
-    if not path:
-        return None
-    return [a] + [node_xy[s] for s in path] + [z]
-
-
-def profile_named(files, hint):
-    """BIG-style multi-route KMZ: pick the route for THIS circuit. Prefer a
-    LineString whose name/description carries the CID token; else the single
-    LineString that best spans both NetBox endpoints. If no single route spans
-    them (an off-ring site reached only via a waypoint), fall back to routing the
-    chain over the provider's drawn segments — never hand-assume the waypoint."""
-    a, z = hint["a_coords"], hint["z_coords"]
-    if not (a and z):
-        return None
-    lss = _load_lss(files)
-    if not lss:
-        return None
-    toks = [t.lower() for t in hint.get("match", []) if t]
-    named = [(n, d, p) for (n, d, p) in lss
-             if any(t in (n + " " + d).lower() for t in toks)]
-    # SINGLE best-spanning candidate (prefer CID-named). Never chain duplicates.
-    # Accept only if BOTH ends land near their own site.
-    pool = named or lss
-    best = min(pool, key=lambda it: _span_score(it[2], a, z))
-    if _endpoint_gap(best[2], a, z) <= SINGLE_SPAN_TOL_M:
-        return K.orient_a_to_z(best[2], a, z)
-    # no single span — route the chain over the provider's segments
-    routed = graph_route(files, hint, folder_aware=False)
-    if routed:
-        print("  · %s: no single-span route; graph-stitched over provider segments"
-              % hint["cid"], file=sys.stderr)
-    return routed
-
-
-def profile_boldyn(files, hint):
-    """Boldyn rides BART rights-of-way — the KMZ is a network, not a per-circuit
-    path, so always graph-route (built/planned aware)."""
-    return graph_route(files, hint, folder_aware=True)
-
-
-PROFILES = {
-    "zayo": profile_merge,
-    "big_fiber": profile_named,
-    "digital-realty": profile_named,
-    "hurricane-electric": profile_named,
-    "boldyn-networks": profile_boldyn,
-}
-
-
-def _norm(s):
-    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
-
-
-def _digits(s):
-    return re.sub(r"\D", "", s or "")
-
-
 def discover_kmz(kmz_dir):
     return sorted(glob.glob(os.path.join(kmz_dir, "**", "*.kmz"), recursive=True)
                   + glob.glob(os.path.join(kmz_dir, "**", "*.kml"), recursive=True))
 
 
-def _path_matches(path, hint):
-    """True if the KMZ file path carries the circuit's CID/order token. Provider
-    folders here are named by circuit, so the path is the most reliable selector.
-    Matches on alnum-normalized token OR a >=6-digit run (handles FBDK/1721530/ZFS
-    vs FBDK-1721530-ZFS, and SO-00000231-0000 vs a '00000231-0000' folder)."""
-    np, dp = _norm(path), _digits(path)
-    for tok in hint.get("match", []):
-        if not tok:
-            continue
-        if _norm(tok) and _norm(tok) in np:
-            return True
-        dt = _digits(tok)
-        if len(dt) >= 6 and dt in dp:
-            return True
-    return False
-
-
-# provider_slug -> substring identifying that provider's KMZ folder. Used to
-# scope the same-provider fallback so we never mine across unrelated providers.
-PROVIDER_FOLDER = {
-    "big_fiber": "BIG Fiber", "zayo": "Zayo", "boldyn-networks": "Boldyn",
-}
-
-
-def _file_provider_ok(path, slug):
-    sub = PROVIDER_FOLDER.get(slug)
-    return bool(sub) and sub.lower() in path.lower()
-
-
-# Regional/marketing overview maps (a provider's whole footprint, other metros)
-# — the "context" hierarchy, not SFMIX service maps. Excluded from the fallback
-# routing graph so a stray far-away segment can't shortcut a local route.
-_OVERVIEW_PATTERNS = ("external-sales", "external sales", "sales map")
-
-
-def _is_overview(path):
-    p = path.lower()
-    return any(pat in p for pat in _OVERVIEW_PATTERNS)
-
-
-def _boldyn_graph_files(files):
-    """The Boldyn BART network graph: prefer the newest 'Customer Facing Boldyn
-    Fiber Network <M.D.YY>' map; else the access-points map; else whatever's given."""
-    net = [f for f in files if "customer facing boldyn fiber network" in f.lower()]
-    if net:
-        def datekey(f):
-            m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{2})", os.path.basename(f))
-            return (int(m.group(3)), int(m.group(1)), int(m.group(2))) if m else (0, 0, 0)
-        return [max(net, key=datekey)]
-    ap = [f for f in files if "boldyn fiber route" in f.lower()]
-    return ap or files
-
-
 def mine_circuit(hint, kmz_files):
-    """Return (path, used_files, matched_by_path) for one circuit."""
-    prof = PROFILES.get(hint["provider_slug"])
-    if not prof:
-        print("  ! no extraction profile for provider %r (cid %s) — Boldyn graph-stitch TODO"
-              % (hint["provider_slug"], hint["cid"]), file=sys.stderr)
-        return None, [], False
-    if not (hint["a_coords"] and hint["z_coords"]):
-        print("  ! %s: missing A/Z site geo in NetBox — cannot anchor, skip" % hint["cid"],
+    """(path, used_files, matched_by_path) for one circuit."""
+    paths, by_path = mining.select_files(hint, kmz_files)
+    if not paths:
+        print("  ! no KMZ for %s (%s): wave or hand-draw?" % (hint["cid"], hint["provider_slug"]),
               file=sys.stderr)
         return None, [], False
-    # First choice: KMZ files whose PATH carries the CID (provider folders are
-    # named by circuit). Fallback: any same-provider map (the route may be a
-    # placemark inside another circuit's folder / a shared regional map) — the
-    # profile's both-endpoint scoring picks the right route and rejects if none
-    # spans this circuit. Never fall across providers (that fabricates garbage).
-    cand = [f for f in kmz_files if _path_matches(f, hint)]
-    by_path = bool(cand)
-    if not cand:
-        cand = [f for f in kmz_files
-                if _file_provider_ok(f, hint["provider_slug"]) and not _is_overview(f)]
-    # Boldyn without a dedicated route KMZ routes over the shared BART network graph.
-    if hint["provider_slug"] == "boldyn-networks" and not by_path:
-        cand = _boldyn_graph_files(cand)
-    if not cand:
-        print("  ! no KMZ for %s (%s) — wave/hand-draw?" % (hint["cid"], hint["provider_slug"]),
-              file=sys.stderr)
-        return None, [], False
-    path = prof(cand, hint)
-    if not path:
-        print("  ! %s: no route in %d %s map(s) spans %s->%s"
-              % (hint["cid"], len(cand), hint["provider_slug"], hint["a_site"], hint["z_site"]),
-              file=sys.stderr)
-        return None, cand, by_path
-    return path, cand, by_path
+    docs = []
+    for f in paths:
+        try:
+            docs.append(mining.Doc(f, K.read_kml(f)))
+        except Exception as e:
+            print("  ! %s: %s" % (os.path.basename(f), e), file=sys.stderr)
+    r = mining.mine(hint, docs)
+    for n in r["notes"]:
+        print("  · %s: %s" % (hint["cid"], n), file=sys.stderr)
+    return r["path"], paths, by_path
 
 
 def main():

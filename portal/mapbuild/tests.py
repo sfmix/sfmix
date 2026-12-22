@@ -27,7 +27,7 @@ class CommittedAtlasTests(SimpleTestCase):
                 self.assertEqual(set(f["properties"]), {"seq", "medium"}, name)
 
     def test_points_are_on_the_coarse_grid(self):
-        # map_kmz.coarsen() output; a point off the grid was copied from somewhere
+        # circuits/kmz.coarsen() output; a point off the grid was copied from somewhere
         for name, fc in self.atlas.items():
             for f in fc["features"]:
                 for p in f["geometry"]["coordinates"]:

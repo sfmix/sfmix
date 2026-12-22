@@ -2,8 +2,8 @@
 """Tier 2: coarsen an EXACT mined path (network-map/atlas_precise/, gitignored)
 into a committable atlas file (portal/mapbuild/data/atlas/).
 
-This is the one-way privacy gate: map_kmz.coarsen() smooths the exact NDA path and
-resamples it onto a coarse grid, and map_kmz.public_fc() drops the carrier and
+This is the one-way privacy gate: circuits/kmz.coarsen() smooths the exact NDA path and
+resamples it onto a coarse grid, and circuits/kmz.public_fc() drops the carrier and
 circuit id. It is the ONLY sanctioned way to derive a committed geometry from a
 mined one. No input point appears in the output.
 
@@ -19,7 +19,8 @@ import json
 import os
 import sys
 
-import map_kmz as K
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "portal"))
+from circuits import kmz as K  # noqa: E402  coarsening + committed format
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRECISE_DIR = os.path.join(ROOT, "network-map", "atlas_precise")

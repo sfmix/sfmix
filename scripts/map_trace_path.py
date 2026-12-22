@@ -3,7 +3,7 @@
 
 The provider KMZ files are shared under NDA and must never enter the repo, nor
 may their exact path points be revealed. This tool reads a local KMZ and emits a
-deliberately generalized approximation (map_kmz.coarsen), so the committed shape
+deliberately generalized approximation (circuits/kmz.coarsen), so the committed shape
 reads as "roughly this corridor", not the engineering route. Run it only on a
 laptop where the KMZ lives; commit only the output, under portal/mapbuild/data/atlas/.
 
@@ -25,10 +25,12 @@ circuits that have no KMZ (Hurricane Electric, Digital Realty).
 import argparse
 import math
 import re
+import os
 import sys
 import zipfile
 
-import map_kmz as K
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "portal"))
+from circuits import kmz as K  # noqa: E402  coarsening + committed format
 
 # Public site coordinates (lon, lat) — for orienting merged paths A->Z. Same values as NetBox site lat/lon.
 SITE_COORDS = {

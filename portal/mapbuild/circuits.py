@@ -70,7 +70,7 @@ def circuit_hints(nb, cids=None):
             "a_site": a[0], "a_coords": a[1], "a_addr": a[2],
             "z_site": z[0], "z_coords": z[1], "z_addr": z[2],
         })
-    _assign_geom_groups(hints)
+    assign_geom_groups(hints)
     return hints
 
 
@@ -84,7 +84,7 @@ def _cid_stem(cid):
     return cid
 
 
-def _assign_geom_groups(hints):
+def assign_geom_groups(hints):
     # Group cores of one leased fibre: same provider + A/Z sites + CID stem.
     for h in hints:
         stem = _cid_stem(h["cid"])
