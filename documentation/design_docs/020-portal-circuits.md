@@ -125,7 +125,7 @@ statuses. By default it shows backbone circuits (dark fiber and transport) that 
 | Sites, A and Z | Terminations, patch panels, DWDM line systems |
 | Carries: the links on it, or another use | Each link with its switch and interface at both ends; for DWDM, every channel, used or free |
 | Speed and utilization: 30-day p95 and peak in each direction, as a share of speed | A 30-day traffic chart per link. After doc 021, the worst case after any single failure, and which failure. |
-| Route: as-built, proposed, derived or none | Route files, and a map of the exact route with its sites |
+| Route: as-built, planned, derived or none | Route files, and a map of the exact route with its sites |
 | Shared risk: groups, proposals waiting | The groups it is in, and its open proposals |
 | Checks failing | Each failing check, with what to fix |
 | Status age | History: every action and status change, with who and when |
@@ -317,9 +317,9 @@ the script is retired in the same change, so there is one implementation.
 
 | Record | Holds |
 |---|---|
-| Route file | The KMZ, who uploaded it and when, a checksum, and its kind: as-built or proposed |
+| Route file | The KMZ, who uploaded it and when, a checksum, and its kind: as-built or planned (drawn before construction, e.g. a change order) |
 | File to circuit | Which circuits a file describes. One file can describe many. |
-| Circuit route | The exact route mined for one circuit, its source file, its canonical (trimmed) file, and how far to trust it: as-built, proposed, derived, or none |
+| Circuit route | The exact route mined for one circuit, its source file, its canonical (trimmed) file, and how far to trust it: as-built, planned, derived, or none |
 
 Files are kept after their circuit is retired, for reference and history. We delete one only if its carrier asks.
 
@@ -379,7 +379,7 @@ Group by stretch, not by chaining pairs: if A runs beside B, and B beside C some
 ### Reconciliation
 
 Distance alone cannot settle it. Two routes 40 m apart may be two sides of one street or rail line, and one event can
-still cut both. Files differ in accuracy, and a proposed route may not be what was built. So the decision is made on a
+still cut both. Files differ in accuracy, and a planned route may not be what was built. So the decision is made on a
 map:
 
 - **Proposals waiting**, oldest first, with shared length in each band, closest distance, and each route's trust level.

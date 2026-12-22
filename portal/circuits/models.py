@@ -40,8 +40,8 @@ class RouteFile(models.Model):
     retire; deleted only if its carrier asks."""
 
     AS_BUILT = "as-built"
-    PROPOSED = "proposed"
-    KINDS = [(AS_BUILT, "As-built"), (PROPOSED, "Proposed")]
+    PLANNED = "planned"  # a route drawn before construction, e.g. a change order
+    KINDS = [(AS_BUILT, "As-built"), (PLANNED, "Planned")]
 
     sha256 = models.CharField(max_length=64, unique=True)
     name = models.CharField(max_length=255, help_text="File name as uploaded")
@@ -93,16 +93,16 @@ class RouteProposal(models.Model):
 class CircuitRoute(models.Model):
     """A circuit's accepted route, and how far to trust it.
 
-    as-built: the carrier's as-built file; proposed: a planned route the
-    carrier sent; derived: routed over a carrier's network map rather than
+    as-built: the carrier's as-built file; planned: a route the carrier drew
+    before building it, which may differ from what was built; derived: routed over a carrier's network map rather than
     drawn for this circuit; none: no route file exists (``path`` is None).
 
     ``file`` is the carrier file the route was mined from. ``canonical`` is the
     file trimmed from it on accept, holding only this circuit: the reference for
     automation and shared-risk analysis, alongside ``path``."""
 
-    AS_BUILT, PROPOSED, DERIVED, NONE = "as-built", "proposed", "derived", "none"
-    TRUST = [(AS_BUILT, "As-built"), (PROPOSED, "Proposed"), (DERIVED, "Derived"), (NONE, "None")]
+    AS_BUILT, PLANNED, DERIVED, NONE = "as-built", "planned", "derived", "none"
+    TRUST = [(AS_BUILT, "As-built"), (PLANNED, "Planned"), (DERIVED, "Derived"), (NONE, "None")]
 
     circuit_id = models.IntegerField(unique=True, help_text="NetBox circuit id")
     trust = models.CharField(max_length=16, choices=TRUST)

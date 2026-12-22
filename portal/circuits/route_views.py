@@ -126,7 +126,7 @@ def route_upload(request):
         upload = request.FILES.get("file")
         ctx.update(chosen=chosen, kind=kind, note=request.POST.get("note", "")[:2000])
         if kind not in dict(RouteFile.KINDS):
-            ctx["error"] = "Choose whether the file is as-built or proposed."
+            ctx["error"] = "Choose whether the file is as-built or planned."
         elif not chosen:
             ctx["error"] = "Choose the circuits the file describes."
         elif upload is None:

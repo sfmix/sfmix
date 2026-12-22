@@ -235,7 +235,7 @@ def _localname(t):
 def _folder_medium_status(folders):
     """(medium, built) from a placemark's folder names. Boldyn files the built
     network under CONSTRUCTION COMPLETE with Underground / Aerial / Elevated Bart
-    layers, and proposed routes under IN PROGRESS."""
+    layers, and planned routes under IN PROGRESS."""
     joined = " / ".join(folders).lower()
     built = "construction complete" in joined
     medium = "aerial" if ("elevated bart" in joined or "aerial" in joined) else "underground"

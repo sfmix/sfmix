@@ -129,7 +129,7 @@ def _sort_key(c):
 # Column sorts: (key, header, numeric, first-click direction, value). A value of None
 # (no p95, no links) sorts last either way. Ties keep the default order (_sort_key),
 # and the page's script sorts the same values in place (data-v), so both agree.
-_ROUTE_RANK = {"as-built": 3, "proposed": 4, "derived": 5, "none": 6}
+_ROUTE_RANK = {"as-built": 3, "planned": 4, "derived": 5, "none": 6}
 
 
 def _route_rank(c):

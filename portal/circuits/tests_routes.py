@@ -197,7 +197,7 @@ class UploadTests(RouteTestCase):
         r, _t = self.post(good_kmz(), circuits=())
         self.assertContains(r, "Choose the circuits", status_code=400)
         r, _t = self.post(good_kmz(), kind="rumour")
-        self.assertContains(r, "as-built or proposed", status_code=400)
+        self.assertContains(r, "as-built or planned", status_code=400)
         r, _t = self.post(good_kmz(), circuits=(999999,))  # not a circuit
         self.assertContains(r, "Choose the circuits", status_code=400)
 

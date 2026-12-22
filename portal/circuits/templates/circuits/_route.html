@@ -1,6 +1,6 @@
 {% load i18n %}{% spaceless %}
 {% if r.trust == "none" %}<span class="text-gray-500">{% translate "none exists" %}</span>
-{% elif r.trust %}<span class="font-medium">{% if r.trust == "as-built" %}{% translate "As-built" %}{% elif r.trust == "proposed" %}{% translate "Proposed" %}{% else %}{% translate "Derived" %}{% endif %}</span>
+{% elif r.trust %}<span class="font-medium" title="{% translate "Route accepted" %}">{% if r.trust == "as-built" %}{% translate "As-built" %}{% elif r.trust == "planned" %}{% translate "Planned path" %}{% else %}{% translate "Derived" %}{% endif %}</span>
 {% else %}<span class="text-amber-700">{% if long %}{% translate "No route accepted yet" %}{% else %}{% translate "missing" %}{% endif %}</span>{% endif %}
 {% if r.waiting %} <span class="inline-block whitespace-nowrap bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{% blocktranslate count n=r.waiting %}{{ n }} to review{% plural %}{{ n }} to review{% endblocktranslate %}</span>{% endif %}
 {% endspaceless %}
