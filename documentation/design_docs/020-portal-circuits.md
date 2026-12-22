@@ -1,0 +1,428 @@
+# 020 — Circuits in the portal
+
+Status: Draft 2026-12-21. Nothing is built. Doc 021 (backbone capacity planning) depends on it.
+
+## Problem
+
+NetBox records each circuit: provider, ID, type, status, terminations, cables. It does not record the things that
+matter most to how SFMIX runs one:
+
+- **What it carries.** Which backbone links ride it, at what speed, and how busy they are. Most circuits carry one
+  link today. Wavelength multiplexing (DWDM) on dark fiber will put several links on one circuit.
+- **Where it runs.** Carriers send route files (KMZ) under NDA. Today these sit in Google Drive and on laptops, with
+  nothing tying a file to its circuit.
+- **What it shares.** Which circuits one dig could cut together. Doc 021 needs this to plan for failures, and nothing
+  records it yet.
+- **Whether it is set up our way.** SFMIX conventions exist, but scripts and people check them only when someone
+  remembers. Examples:
+  - cross-connect cable labels
+  - the `Map: Exclude` tag
+  - a complete cable trace from switch to switch (`scripts/netbox_backbone_lint.py`)
+  - sFlow on backbone ports
+  - a route for the network map
+
+Adding, changing or retiring a circuit means editing several NetBox objects by hand, remembering those conventions,
+and doing the planning somewhere else.
+
+## Proposal
+
+**The portal becomes where operators go to work on circuits.** It wraps NetBox's primitives with SFMIX's conventions,
+data and checks:
+
+1. one Circuits page: every circuit, how it is used and how busy it is, and the detail of any one of them
+2. guided actions for each step in a circuit's life, which write to NetBox and record who did what
+3. checks, run on a schedule and after every action
+4. carrier route files, and the exact routes mined from them
+5. shared-risk reconciliation on a map
+
+NetBox stays the source of truth, and its UI keeps working for anything the portal does not wrap.
+
+Out of scope: changing who can reach NetBox.
+
+## What lives where
+
+| Data | Lives in | Why |
+|---|---|---|
+| Circuits, providers, IDs, types, status, terminations | NetBox | Already there, and Ansible, the looking glass and the map read it |
+| Cables, patch panels, DWDM line systems and channels, switch interfaces | NetBox | Already there; NetBox traces paths through them |
+| Route files, and the exact routes mined from them | Portal | Under NDA, and NetBox cannot protect plugin files (see "Alternatives considered") |
+| Shared-risk proposals, decisions and groups | Portal | Evidence and history that NetBox has no place for |
+| Check results, and the history of every action | Portal | Ours alone; each action also leaves a note in NetBox |
+
+**The portal keeps no second copy of NetBox.** Its own records hold NetBox ids, never copied NetBox fields. It reads
+NetBox when a page or job needs it. A short-lived cache for page speed is allowed. It is never edited, and it is
+refreshed after every portal write and on each scheduled run. If a NetBox object is deleted, the portal records that
+point at it become orphans, and a check reports them.
+
+**The portal writes NetBox directly**, through its own NetBox service user. That user can change circuits, circuit
+terminations, cables and journal entries, and nothing else. The portal's existing token stays read-only. NetBox's
+change log will show the service user, so every portal write also adds a NetBox journal entry on the circuit: what
+changed, who did it, and why. Only IX Administrators can take these actions.
+
+Edits made directly in NetBox stay possible. The next scheduled check run catches anything they break.
+
+The portal never configures switches. Changes on devices stay manual and approved (AGENTS.md). Where an action needs
+one, the portal shows the intended configuration for the operator to apply. The checks then confirm it through the
+looking glass.
+
+## Access policy
+
+| | Anonymous | Participant | IX Volunteer | IX Administrator |
+|---|---|---|---|---|
+| Circuits page, utilization, checks, history | No | No | View | View |
+| Route files, exact routes, review map | No | No | View and download | View and download |
+| Actions: create, change status, upload, decide | No | No | No | Yes |
+
+Route files and exact routes are under carrier NDA: **SFMIX operators only, never participants or the public.** For
+now that means IX Administrators and IX Volunteers. We may later narrow it to administrators.
+
+The policy lives in one module, and every view in the app uses it:
+
+```python
+# portal/circuits/policy.py
+#
+# Carrier route files (KMZ) and the exact routes mined from them are under NDA.
+# Only SFMIX operators may see them: never participants, never the public.
+# Membership comes from the authentik groups claim, read at sign-in.
+# To narrow route access to administrators, remove IX Volunteers below.
+
+ROUTE_VIEWERS = frozenset({"IX Administrators", "IX Volunteers"})
+CIRCUIT_VIEWERS = frozenset({"IX Administrators", "IX Volunteers"})
+CIRCUIT_EDITORS = frozenset({"IX Administrators"})
+```
+
+- Views are wrapped by decorators from this module (`require_route_viewer`, and so on). None checks groups itself.
+- **A test walks every URL pattern in the app and fails if a view has no policy decorator.** Other tests sign in as
+  each role and check the table above, row by row.
+- The groups claim already carries `IX Volunteers` (`terraform/authentik/property_mappings.tf`). The portal keeps it
+  in the session, and the check reads from there. Being in a participant's ASN group grants nothing here.
+- The portal reads groups at sign-in, and sessions last 9 hours. To revoke access, remove the person from the group
+  and end their portal sessions.
+
+Rules for route data:
+
+- Store files and exact routes on the portal's private `db` volume, never under a path nginx serves, and never in
+  `map.json` or `map-links.json`. A test checks that the public map build never reads them.
+- Responses carry `Cache-Control: no-store`. These views accept no API tokens and load no third-party scripts.
+- The basemap is served by the portal itself, so no tile provider sees which places a reviewer looks at.
+- Exact routes never go in this repo, the public map, metrics, logs or Slack. Synthetic routes only in tests and
+  fixtures.
+- Add the `db` volume to the fleet backups (doc 013). Access to the backup host counts as access to the routes.
+
+## Circuits page
+
+One page. A table lists the circuits, and choosing one opens its detail beside the table. A filter picks types and
+statuses. By default it shows backbone circuits (dark fiber and transport) that are not decommissioned.
+
+| Column | Detail when opened |
+|---|---|
+| Circuit ID, provider, type, status | NetBox facts, with a link to NetBox |
+| Sites, A and Z | Terminations, patch panels, DWDM line systems |
+| Carries: the links on it, or another use | Each link with its switch and interface at both ends; for DWDM, every channel, used or free |
+| Speed and utilization: 30-day p95 and peak in each direction, as a share of speed | A 30-day traffic chart per link. After doc 021, the worst case after any single failure, and which failure. |
+| Route: as-built, proposed, derived or none | Route files, and a map of the exact route with its sites |
+| Shared risk: groups, proposals waiting | The groups it is in, and its open proposals |
+| Checks failing | Each failing check, with what to fix |
+| Status age | History: every action and status change, with who and when |
+| | Actions available in its current status |
+
+Every circuit's detail opens with where it is in its life, and what comes next:
+
+```
+Planned ─► Ordered ─► Active ─► Retiring ─► Decommissioned
+                       ▲   │
+                       └ Offline
+```
+
+These are NetBox's statuses (Ordered is NetBox's "provisioning", Retiring its "deprovisioning"). The current stage is
+highlighted. Beside it are the next action, and the warnings that would show if it were taken now.
+
+The map builder already traces circuits to switch interfaces (`portal/mapbuild`), and the portal already queries
+Prometheus (`dashboard/prom_client.py`). The page reuses both.
+
+## Many links on one circuit
+
+Today most circuits carry one backbone link. With DWDM on dark fiber, one circuit carries several.
+
+We use Arista's 400ZR DCI solution
+([datasheet](https://www.arista.com/assets/data/pdf/Datasheets/400ZR_DCI_Solution_Datasheet.pdf)). At each end of a
+dark fiber pair:
+
+- **400ZR optics** (`OSFP-400G-ZR`, `QDD-400G-ZR`) in switch ports, one per 400G link. Each is tuned to its own
+  wavelength.
+- **A pluggable amplifier** (`OSFP-AMP-ZR` or `QSFP-AMP-ZR`) in a switch port. It holds the booster and pre-amplifier,
+  and is powered and managed by that switch.
+- **A passive coupler-splitter cable** (`CAB-LC8-CS`) joining up to eight optics to the amplifier. It is colorless: any
+  leg takes any wavelength, and each optic picks its own by tuning.
+
+The system is point to point: up to eight 400G waves at 200 GHz spacing on one fiber pair, up to 120 km and 25 dB of
+span loss, with no amplifier sites in between. Every link on the fiber runs between the same two sites. The switches at
+each end may differ.
+
+**In NetBox**, so that its cable trace still runs from switch to switch:
+
+- Each end's coupler and amplifier together form one passive device, the *line system*. It has eight front ports, one
+  per channel, mapped to one rear port with eight positions: the line side.
+- The dark fiber circuit terminates on the two line systems' rear ports, through patch panels as today.
+- Each 400ZR interface is cabled to a channel's front port. NetBox traces switch interface, channel, fiber, the same
+  channel at the far end, and the far switch interface.
+- **Convention: channel number is wavelength.** The coupler does not care which leg an optic uses, but NetBox's trace
+  matches channel *n* at one end with channel *n* at the other. So channel *n* means the *n*-th wavelength of the
+  200 GHz grid, and both optics of a link are cabled to the same channel and tuned to it.
+- The amplifier occupies a port on a switch. The portal records which switch interface hosts each line system's
+  amplifier.
+
+What follows from this:
+
+- The Circuits page lists each dark fiber's channels as used (by which link) or free, out of eight.
+- Losing the switch that hosts an amplifier drops every link on that fiber, including links from other switches at
+  that site. Doc 021 counts the line system in that switch's failure, and also fails each line system on its own.
+- Failing the circuit fails every link on it.
+- The switches report the optics and amplifiers through EOS, and the looking glass can read them. That gives checks:
+  - both optics of a link tuned to their channel's frequency
+  - span loss under the 25 dB limit, from the amplifier's input and output powers
+  - margin on received OSNR and pre-FEC bit error rate
+- The map builder currently assumes one cable per circuit and keeps only the first circuit it meets on a path. It must
+  group links by circuit instead.
+
+**Wavelengths bought from a carrier**, on the carrier's own optical system: each wave is its own circuit, of type
+Transport, as today. We cannot see which of a carrier's waves share equipment, so those groups are added by hand
+during review.
+
+NetBox's virtual circuits are meant for logical services across a provider's network, such as a carrier Ethernet
+service. They are not needed for either case above.
+
+## User stories
+
+These describe the actions the portal offers. An operator starts each one on the Circuits page. NetBox's UI remains for
+anything the portal does not wrap.
+
+**1. Plan a new circuit.** An administrator chooses "New circuit" and enters:
+- the provider, picked from NetBox's providers as they type. If it is missing, a link opens NetBox's form for a new
+  provider, and the list refreshes on return.
+- the type
+- the two buildings it joins, picked from NetBox's sites
+- the links it should carry, and their expected speed
+
+The portal creates the circuit in NetBox as planned. The carrier has not assigned an ID yet, so the portal gives it a
+placeholder that cannot be mistaken for a real one: `zayo-placeholder-01`, `-02`, and so on per provider.
+
+A route is not needed yet; carriers often send one only later. We ask every carrier for one, and until it arrives the
+page warns that the route is missing. When it arrives, story 7 applies. The portal then:
+- compares that route with every existing circuit and shows the overlaps
+- after doc 021, models the network with the new links added
+
+Most of the work of deciding where a circuit should land happens here, before signing.
+
+**2. Order it.** The administrator marks it ordered. The portal:
+- replaces the placeholder with the carrier's circuit ID
+- moves it to provisioning
+- records the order note
+
+Anything keyed by NetBox id, such as the map atlas, is unaffected by the new ID.
+
+**3. Turn it up.** The carrier hands over. The administrator records terminations and cross-connects, and the portal
+writes the cables with SFMIX's labels. They upload the as-built route. For each link, they choose the switch
+interfaces, and for DWDM the channel, which sets the wavelength both optics are tuned to. The portal then shows:
+- the switch configuration to apply by hand: description, sFlow sampling, OSPF cost
+- the checks still failing
+
+When the trace is complete and LLDP agrees, the administrator marks it active.
+
+**4. Add a link to an existing circuit.** For DWDM, the administrator picks a free channel and the switch interfaces.
+The portal writes the cables and shows the configuration to apply, including the frequency to tune both optics to. Its
+checks confirm the new link like any other.
+
+**5. A circuit goes down, or the carrier schedules work on it.** Short outages need no action: the page shows the link
+down, from Prometheus and LLDP. For a long outage, or for planned work, the administrator marks it offline with the
+carrier's ticket. Before planned work, the page shows how much traffic would move, from doc 021's model. It also gives
+the drain steps for the operator to run by hand. Marking it active again runs the turn-up checks.
+
+**6. Retire a circuit.** The administrator starts the retirement, and the circuit moves to deprovisioning. The page
+lists:
+- the links on it
+- their current traffic
+- what doc 021 predicts once they are gone
+
+The operator drains and shuts the links by hand. The portal confirms zero traffic. When the carrier confirms the
+disconnect, the administrator marks it decommissioned. The portal then:
+- removes its cables in NetBox
+- takes it out of its shared-risk groups, closing any group left with one circuit
+- drops it from the map
+
+Its route files are kept for reference and history.
+
+**7. A new or corrected route file arrives.** An administrator uploads it and picks the circuits it describes. The
+portal proposes each circuit's path from the file (see "Route files") and shows it on the map. The administrator
+accepts it, or picks the right lines by hand. The comparisons then run again, and decisions on stretches that moved
+reopen.
+
+**8. Review shared risk.** An administrator or volunteer opens the proposals waiting for review, and looks at each on
+the map. An administrator decides. See "Shared risk".
+
+## Status changes and checks
+
+| From | To | Action | Must pass first |
+|---|---|---|---|
+| (none) | Planned | New circuit | Provider, type, both sites |
+| Planned | Provisioning | Order | A carrier circuit ID |
+| Provisioning | Active | Activate | Terminations and cables at both ends; every link traced from switch to switch; LLDP agrees |
+| Active | Offline | Mark offline | A note or carrier ticket |
+| Offline | Active | Restore | The same as Activate |
+| Active or Offline | Deprovisioning | Start retirement | (none) |
+| Deprovisioning | Decommissioned | Decommission | No traffic on its links |
+| Planned | Decommissioned | Cancel | (none) |
+
+**For now nothing blocks.** A failed condition shows as a warning, and the action asks for a note, which goes in the
+history and the NetBox journal. Each check carries a `blocking` flag in `checks.py`, off for all of them. Turning one on
+later is a one-line change.
+
+Candidates to block once the checks have proven themselves, because each is either physically impossible or would cut
+live traffic:
+
+| Action | Block when | Why |
+|---|---|---|
+| Decommission | Its links still carry traffic | The one action here that can cut participants off |
+| Add a DWDM link | The channel is taken, or all eight are | Two optics on one wavelength break both links |
+| Order or Activate | The circuit ID is still a placeholder | A placeholder must never reach the carrier or the map |
+| Activate | A link does not trace from switch to switch | The map, checks and doc 021's model cannot see the link |
+
+Everything else stays a warning.
+
+Every check is a function in `portal/circuits/checks.py`. It takes the circuit, its NetBox objects and the portal's
+records, and returns pass, warn or fail with a message. Which checks apply depends on the status. An active circuit,
+for example, needs:
+- a route on file or marked none
+- shared risk reviewed
+- sFlow sampling on its backbone ports
+- labelled cross-connects
+- a place on the map unless tagged `Map: Exclude`
+
+**Checks run as a scheduled portal job**, like the map build, and again after every action. LLDP neighbours come from
+the looking glass's API (`/api/v1/lldp/neighbors`), which owns device access. The portal never logs in to switches. The
+job:
+- keeps the latest result per check
+- records changes in the circuit's history
+- reports the number of failing checks to Prometheus, so a regression alerts in Slack like other alerts
+
+The scheduled run also catches what was changed in NetBox directly. `netbox_backbone_lint.py` moves into this job, and
+the script is retired in the same change, so there is one implementation.
+
+## Route files
+
+| Record | Holds |
+|---|---|
+| Route file | The KMZ, who uploaded it and when, a checksum, and its kind: as-built or proposed |
+| File to circuit | Which circuits a file describes. One file can describe many. |
+| Circuit route | The exact route mined for one circuit, its source file, and how far to trust it: as-built, proposed, derived, or none |
+
+Files are kept after their circuit is retired, for reference and history. We delete one only if its carrier asks.
+
+Carrier files are untidy. One file often holds a whole regional network for context, and a circuit's path may be
+split into fragments or spread across folders. Finding the right path takes the heuristics the map tooling already
+has in `scripts/map_kmz_mine.py`:
+- anchor on the circuit's buildings, and any passive sites, from NetBox
+- keep the lines that run between them
+- match placemark and folder names against the circuit ID
+- stitch fragments into one path from A to Z
+- use per-carrier profiles where a carrier's files need them
+
+The portal shows the proposed path, how far its ends fall from each site, and the other candidates, so the
+administrator can accept it or pick lines by hand.
+
+The mining code moves from `scripts/map_kmz*.py` into the portal. The scripts that build the public atlas then call it
+from there, so there is one copy.
+
+Checks on upload: the file parses, holds lines, and lies inside the Bay Area. Warn if neither end of the route comes
+within 500 m of its circuit's sites.
+
+Later, the portal could produce the coarsened public routes itself, which would end the committed-atlas step.
+
+## Shared risk
+
+The standard name is a shared risk link group (SRLG): a set of links that one event can take down.
+
+### Proposals
+
+A background job compares every pair of circuit routes:
+
+1. Measure the length of each route that runs within 25, 50 and 100 m of the other.
+2. Leave out the last 500 m at each site. Everything meets there, so doc 021 handles it as a site failure.
+3. Propose a group for each shared stretch longer than 200 m at 50 m, listing every circuit in that stretch.
+
+Group by stretch, not by chaining pairs: if A runs beside B, and B beside C somewhere else, A and C share nothing.
+
+### Reconciliation
+
+Distance alone cannot settle it. Two routes 40 m apart may be two sides of one street or rail line, and one event can
+still cut both. Files differ in accuracy, and a proposed route may not be what was built. So the decision is made on a
+map:
+
+- **Proposals waiting**, oldest first, with shared length in each band, closest distance, and each route's trust level.
+- **Map:** the exact routes of the circuits involved. The shared stretch is colored by distance band, and sites are
+  marked with their 500 m circles. Other routes show faintly for context. The basemap shows roads, rail lines, bridges,
+  water and their names. `network-map/basemap/fetch_basemap.py` needs rail lines, bridges and more street detail for
+  this.
+- **Decide** (administrators): group, clear (the routes are separate), or ask the carrier. Each needs a note.
+- Some groups do not come from routes, and are added by hand:
+  - cores of one leased fiber
+  - circuits through one building entrance or splice site
+  - carrier wavelengths on one optical system
+
+**When in doubt, group them, then ask the carrier.** A changed file or circuit reopens its decisions.
+
+### Groups
+
+The portal stores the groups:
+
+- each group's neutral name (`srlg-012`, with no locations, because names become metric labels)
+- its kind and member circuits
+- its evidence: shared length and closest distance
+- the decision, who made it, when, and the note
+
+Doc 021's failure model runs as a portal job too, so it reads the groups directly. No other service needs them.
+
+A circuit with no route is unknown, not separate, and the model reports it that way.
+
+## Rollout
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Policy module and its tests; the Circuits page, read-only, with utilization | The role tests pass; the page matches NetBox |
+| 2 | Checks as a scheduled job; retire `netbox_backbone_lint.py` | Every active circuit passes, or its failures are known and listed |
+| 3 | Route store, upload, route map | Refusal tests pass before any real upload; then every backbone circuit has a file or is marked as having none |
+| 4 | Shared-risk proposals and reconciliation | Every pair of circuits is grouped, cleared, or listed as unknown |
+| 5 | NetBox service user and the actions in the user stories, starting with retire and turn-up | Each story done once end to end on a real circuit |
+| 6 | Line systems and channels, for the first DWDM circuit | Its links trace from switch to switch through the channels; the optical checks pass |
+
+Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
+access narrowed to administrators.
+
+## Risks
+
+| Risk | Handling |
+|---|---|
+| A portal bug exposes route data | One policy module, the URL-pattern test and the role tests, run in every portal build |
+| Someone keeps access after leaving | Remove them from the group and end their portal sessions |
+| A portal action leaves NetBox half-changed | Each action writes in a fixed order and stops at the first error. Rerunning it continues from where it stopped. The journal entry says what was done. |
+| An edit made directly in NetBox breaks a convention | The scheduled check run reports it |
+| The portal's NetBox user is misused | It can change only circuits, terminations, cables and journal entries; its token lives only in the portal's vaulted settings |
+| A route file is wrong or out of date | Record its trust level; confirm with the carrier before relying on two paths being separate |
+| The portal's `db` volume is lost | Fleet backups. Until then, the files stay in Google Drive too. |
+
+## Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Operators keep editing circuits in NetBox, and the portal only checks | Every convention stays something to remember, and the checks only find mistakes afterwards |
+| The portal keeps its own copy of circuits | Two sources that drift apart. The portal holds NetBox ids instead. |
+| KMZ files as NetBox attachments ([netbox-attachments](https://github.com/Kani999/netbox-attachments)) | Plugin files bypass NetBox permissions, so it needs an nginx block and a patch. The plugin must match each NetBox minor version. The review map would still need the files. |
+| Shared-risk groups as NetBox circuit groups | Evidence and decision history would be split across two systems. They can be mirrored to NetBox later if wanted. |
+| NetBox virtual circuits for DWDM channels | Meant for a provider's logical services; front and rear port positions model our own line systems and keep the trace |
+| Django's built-in admin | Gated on Django staff flags, not the SSO groups, and no good place for the review map |
+| A separate operator app | Another login, deploy and backup, for what the portal already has |
+| Keep files in Google Drive and link to them | The portal would need Drive access, and nothing ties a file to its circuit |
+
+## Open questions
+
+1. Which of the candidate blocks under "Status changes and checks" to turn on, and when.
