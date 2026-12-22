@@ -1,0 +1,12 @@
+{% load circuits_fmt %}{% spaceless %}
+{% if u and u.p95_pct is not None %}
+<span class="inline-flex items-center gap-1.5" title="{{ u.p95_bps|bps }}">
+  <span class="inline-block w-14 h-1.5 rounded-full bg-gray-200 overflow-hidden" aria-hidden="true">
+    <span class="block h-full {% if level == 'high' %}bg-red-500{% elif level == 'warm' %}bg-amber-500{% else %}bg-teal-600{% endif %}"
+          style="width: {% if u.p95_pct > 100 %}100{% else %}{{ u.p95_pct }}{% endif %}%"></span>
+  </span>
+  <span class="tabular-nums {% if level == 'high' %}text-red-700 font-semibold{% endif %}">{{ u.p95_pct }}%</span>
+</span>
+{% elif u %}<span class="tabular-nums">{{ u.p95_bps|bps }}</span>
+{% else %}<span class="text-gray-400">—</span>{% endif %}
+{% endspaceless %}

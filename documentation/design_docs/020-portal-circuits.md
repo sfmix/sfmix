@@ -1,6 +1,6 @@
 # 020 — Circuits in the portal
 
-Status: Draft 2026-12-21. Nothing is built. Doc 021 (backbone capacity planning) depends on it.
+Status: Rollout step 1 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`). Steps 2–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
 
 ## Problem
 
@@ -394,6 +394,11 @@ A circuit with no route is unknown, not separate, and the model reports it that 
 | 4 | Shared-risk proposals and reconciliation | Every pair of circuits is grouped, cleared, or listed as unknown |
 | 5 | NetBox service user and the actions in the user stories, starting with retire and turn-up | Each story done once end to end on a real circuit |
 | 6 | Line systems and channels, for the first DWDM circuit | Its links trace from switch to switch through the channels; the optical checks pass |
+
+Step 1 as built: a scheduled job (every 30 minutes, and on demand) traces every core port in NetBox, as the map builder
+does, and queries Prometheus for each link's 30-day p95 and peak of 5-minute means. It writes one snapshot file to the
+`db` volume, and the page reads only that. A path that runs through two circuits via a passive site appears on both.
+The route, shared-risk, checks and history columns arrive with their steps.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

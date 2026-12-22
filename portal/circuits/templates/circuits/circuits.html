@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% load i18n static circuits_fmt %}
+{% block title %}{% translate "Circuits" %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-full{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-start justify-between gap-4 mb-2">
+  <h1 class="page-title text-2xl font-bold">{% translate "Circuits" %}</h1>
+  <div class="flex items-center gap-3 text-xs text-gray-500">
+    {% if snapshot %}<span>{% translate "From NetBox at" %} {{ generated_at }}</span>{% endif %}
+    {% if can_edit %}
+    <form action="{% url 'circuits:refresh' %}" method="post">
+      {% csrf_token %}
+      <button type="submit" class="border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-md transition">
+        {% translate "Refresh now" %}
+      </button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<p class="text-sm text-gray-500 mb-5 max-w-3xl">
+  {% blocktranslate %}Every circuit in NetBox, what it carries and how busy it is. Utilization is the 30-day p95 of 5-minute means, as a share of link speed. Read-only for now: make changes in NetBox.{% endblocktranslate %}
+</p>
+
+{% if request.GET.refreshing %}
+<div class="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800 mb-4">
+  {% translate "Refresh queued. It takes a minute or two; reload to see it." %}
+</div>
+{% endif %}
+
+{% if not snapshot %}
+<div class="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-sm text-yellow-800">
+  {% translate "No snapshot yet. A background job builds one from NetBox every 30 minutes." %}
+</div>
+{% else %}
+
+{% if snapshot.utilization.error %}
+<div class="bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-sm text-yellow-800 mb-4">
+  {% translate "Utilization unavailable in this snapshot:" %} {{ snapshot.utilization.error }}
+</div>
+{% endif %}
+
+<form method="get" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm mb-4">
+  <input type="hidden" name="f" value="1">
+  <fieldset class="flex flex-wrap items-center gap-3">
+    <legend class="sr-only">{% translate "Type" %}</legend>
+    <span class="text-xs uppercase tracking-wide text-gray-500">{% translate "Type" %}</span>
+    {% for t in types %}
+    <label class="inline-flex items-center gap-1"><input type="checkbox" name="type" value="{{ t.slug }}" {% if t.on %}checked{% endif %}> {{ t.name }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="flex flex-wrap items-center gap-3">
+    <legend class="sr-only">{% translate "Status" %}</legend>
+    <span class="text-xs uppercase tracking-wide text-gray-500">{% translate "Status" %}</span>
+    {% for s in statuses %}
+    <label class="inline-flex items-center gap-1"><input type="checkbox" name="status" value="{{ s.slug }}" {% if s.on %}checked{% endif %}> {{ s.name }}</label>
+    {% endfor %}
+  </fieldset>
+  <button type="submit" class="border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs font-medium px-3 py-1 rounded-md">{% translate "Apply" %}</button>
+  <span class="text-xs text-gray-500">{{ rows|length }} {% translate "of" %} {{ total }}</span>
+</form>
+
+<div class="grid gap-6 {% if selected %}xl:grid-cols-[minmax(0,1fr)_minmax(0,46rem)]{% endif %}">
+
+<div class="bg-white border border-gray-200 rounded-lg overflow-x-auto self-start">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 text-left text-gray-500 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="px-3 py-2 font-medium">{% translate "Circuit" %}</th>
+        <th class="px-3 py-2 font-medium">{% translate "Type" %}</th>
+        <th class="px-3 py-2 font-medium">{% translate "Status" %}</th>
+        <th class="px-3 py-2 font-medium">{% translate "Sites" %}</th>
+        <th class="px-3 py-2 font-medium">{% translate "Carries" %}</th>
+        <th class="px-3 py-2 font-medium">{% translate "p95" %}</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-gray-100">
+      {% for c in rows %}
+      <tr class="{% if selected and selected.id == c.id %}bg-blue-50{% else %}hover:bg-gray-50{% endif %}">
+        <td class="px-3 py-2">
+          <a href="{{ c.href }}" class="font-mono text-xs text-blue-700 hover:underline">{{ c.cid }}</a>
+          <div class="text-xs text-gray-500">{{ c.provider }}</div>
+        </td>
+        <td class="px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{{ c.type }}</td>
+        <td class="px-3 py-2 whitespace-nowrap">{% include "circuits/_status.html" with status=c.status stage=c.stage %}
+          {% if c.placeholder %}<span class="text-xs text-amber-700">{% translate "placeholder ID" %}</span>{% endif %}</td>
+        <td class="px-3 py-2 text-xs whitespace-nowrap">{{ c.a_site|default:"?" }} — {{ c.z_site|default:"?" }}</td>
+        <td class="px-3 py-2 text-xs">
+          {% if c.carries %}{{ c.carries }}{% elif c.other_use %}<span class="text-gray-500">{{ c.other_use }}</span>{% else %}<span class="text-gray-400">—</span>{% endif %}
+        </td>
+        <td class="px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
+      </tr>
+      {% empty %}
+      <tr><td colspan="6" class="px-3 py-6 text-center text-gray-400">{% translate "No circuits match." %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if selected %}
+{% with c=selected %}
+<aside class="bg-white border border-gray-200 rounded-lg p-5 self-start xl:sticky xl:top-4">
+  <div class="flex items-start justify-between gap-3">
+    <div>
+      <div class="font-mono text-base font-semibold">{{ c.cid }}</div>
+      <div class="text-sm text-gray-500">{{ c.provider }} · {{ c.type }}</div>
+    </div>
+    <div class="flex items-center gap-3 text-xs">
+      <a href="{{ c.netbox_url }}" class="text-blue-700 hover:underline" rel="noopener">{% translate "NetBox" %} &rarr;</a>
+      <a href="{{ close_href }}" class="text-gray-500 hover:text-gray-800" aria-label="{% translate 'Close' %}">✕</a>
+    </div>
+  </div>
+  {% if c.description %}<p class="text-sm text-gray-600 mt-2">{{ c.description }}</p>{% endif %}
+  {% if c.placeholder %}
+  <div class="mt-3 bg-amber-50 border border-amber-200 rounded-md p-2 text-xs text-amber-800">
+    {% translate "This circuit ID is a placeholder. Replace it with the carrier's ID when the circuit is ordered." %}
+  </div>
+  {% endif %}
+
+  {# ── Lifecycle ─────────────────────────────────────────── #}
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mt-5 mb-2">{% translate "Lifecycle" %}</h2>
+  <ol class="flex flex-wrap items-center gap-1 text-xs">
+    {% for s in c.lifecycle %}
+    <li class="px-2 py-1 rounded-md border
+      {% if s.current %}{% if c.offline %}border-red-300 bg-red-50 text-red-800 font-semibold{% else %}border-blue-300 bg-blue-50 text-blue-800 font-semibold{% endif %}
+      {% elif s.done %}border-gray-200 text-gray-500{% else %}border-dashed border-gray-300 text-gray-400{% endif %}">
+      {{ s.name }}{% if s.current and c.offline %} · {% translate "Offline" %}{% endif %}
+    </li>
+    {% if not forloop.last %}<li aria-hidden="true" class="text-gray-300">›</li>{% endif %}
+    {% endfor %}
+  </ol>
+  {% if c.next_steps %}
+  <div class="mt-2 text-xs text-gray-600">
+    <span class="text-gray-500">{% translate "Next:" %}</span>
+    <ul class="mt-1 space-y-0.5">
+      {% for name, what in c.next_steps %}<li><strong class="font-medium">{{ name }}</strong> — {{ what }}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  {# ── Terminations ──────────────────────────────────────── #}
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mt-5 mb-2">{% translate "Terminations" %}</h2>
+  <div class="grid sm:grid-cols-2 gap-3">
+    {% for side, t in c.terminations.items %}
+    <div class="border border-gray-200 rounded-md p-3 text-xs space-y-1">
+      <div class="font-semibold text-sm">{{ side }} · {{ t.site|default:t.other|default:"?" }}
+        {% if t.site_name %}<span class="font-normal text-gray-500">{{ t.site_name }}</span>{% endif %}</div>
+      {% if t.xconnect_id %}<div><span class="text-gray-500">{% translate "Cross-connect" %}</span> <span class="font-mono">{{ t.xconnect_id }}</span></div>{% endif %}
+      {% if t.pp_info %}<div><span class="text-gray-500">{% translate "Patch panel" %}</span> {{ t.pp_info }}</div>{% endif %}
+      {% if t.peer %}<div><span class="text-gray-500">{% translate "Cabled to" %}</span> <span class="font-mono">{{ t.peer.label }}</span></div>
+      {% elif t.mark_connected %}<div class="text-gray-500">{% translate "Marked connected, no cable" %}</div>
+      {% else %}<div class="text-amber-700">{% translate "No cable" %}</div>{% endif %}
+      {% if t.cable %}<div><span class="text-gray-500">{% translate "Cable" %}</span> {{ t.cable }}</div>{% endif %}
+    </div>
+    {% empty %}
+    <div class="text-xs text-amber-700">{% translate "No terminations in NetBox." %}</div>
+    {% endfor %}
+  </div>
+
+  {# ── Links ─────────────────────────────────────────────── #}
+  <div class="flex items-center justify-between mt-5 mb-2">
+    <h2 class="text-xs uppercase tracking-wide text-gray-500">{% translate "Carries" %}</h2>
+    {% if c.links %}
+    <div class="nd-tf-range" role="tablist" aria-label="{% translate 'Time range' %}">
+      <button data-range="24h">24h</button>
+      <button data-range="7d">7d</button>
+      <button data-range="30d" class="on">30d</button>
+    </div>
+    {% endif %}
+  </div>
+  {% for l in c.links %}
+  <div class="border border-gray-200 rounded-md p-3 mb-3 text-xs min-w-0 overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="font-mono">
+        {{ l.a.device }} {{ l.a.ifname }}
+        <span class="text-gray-400">⇄</span>
+        {% if l.z %}{{ l.z.device }} {{ l.z.ifname }}{% else %}<span class="text-amber-700 font-sans">{% translate "no far switch yet" %}</span>{% endif %}
+      </div>
+      <div class="font-semibold">{{ l.speed_bps|speed }}</div>
+    </div>
+    {% if l.others %}<div class="text-gray-500 mt-1">{% translate "Also rides" %} <span class="font-mono">{{ l.others|join:", " }}</span></div>{% endif %}
+    <table class="mt-2 w-full">
+      <thead class="text-gray-500"><tr><th class="text-left font-normal">{% translate "Direction" %}</th><th class="text-right font-normal">p95</th><th class="text-right font-normal">{% translate "Peak" %}</th></tr></thead>
+      <tbody>
+        <tr><td>A → Z</td><td class="text-right">{% include "circuits/_util.html" with u=l.util.a_to_z level=l.util.a_to_z.level %}</td><td class="text-right">{{ l.util.a_to_z.peak_bps|bps }}{% if l.util.a_to_z.peak_pct is not None %} · {{ l.util.a_to_z.peak_pct }}%{% endif %}</td></tr>
+        <tr><td>Z → A</td><td class="text-right">{% include "circuits/_util.html" with u=l.util.z_to_a level=l.util.z_to_a.level %}</td><td class="text-right">{{ l.util.z_to_a.peak_bps|bps }}{% if l.util.z_to_a.peak_pct is not None %} · {{ l.util.z_to_a.peak_pct }}%{% endif %}</td></tr>
+      </tbody>
+    </table>
+    <div class="mt-2">
+      <sfmix-chart class="block w-full min-w-0" panel="link" kind="mirror" endpoint="{% url 'circuits:link_metrics' c.id %}" port="{{ forloop.counter0 }}" range="30d"></sfmix-chart>
+    </div>
+  </div>
+  {% empty %}
+  <p class="text-xs text-gray-500">
+    {% if c.other_use %}{% translate "No backbone link. Its termination is cabled to" %} <span class="font-mono">{{ c.other_use }}</span>.
+    {% else %}{% translate "No backbone link traces through this circuit." %}{% endif %}
+  </p>
+  {% endfor %}
+
+  {# ── Facts ─────────────────────────────────────────────── #}
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mt-5 mb-2">{% translate "Details" %}</h2>
+  <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+    {% if c.commit_rate_kbps %}<dt class="text-gray-500">{% translate "Commit rate" %}</dt><dd>{{ c.commit_rate_kbps }} kbps</dd>{% endif %}
+    {% if c.install_date %}<dt class="text-gray-500">{% translate "Installed" %}</dt><dd>{{ c.install_date }}</dd>{% endif %}
+    {% if c.termination_date %}<dt class="text-gray-500">{% translate "Term ends" %}</dt><dd>{{ c.termination_date }}</dd>{% endif %}
+    {% if c.tags %}<dt class="text-gray-500">{% translate "Tags" %}</dt><dd>{{ c.tags|join:", " }}</dd>{% endif %}
+    <dt class="text-gray-500">{% translate "Changed in NetBox" %}</dt><dd>{{ c.last_updated_utc|default:"?" }}</dd>
+  </dl>
+</aside>
+{% endwith %}
+{% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/vendor/uPlot.min.css' %}">
+<link rel="stylesheet" href="{% static 'css/traffic.css' %}">
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{% static 'js/vendor/uPlot.iife.min.js' %}"></script>
+<script src="{% static 'js/traffic-charts.js' %}"></script>
+{% endblock %}

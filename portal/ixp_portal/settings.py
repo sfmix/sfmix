@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "dashboard.apps.DashboardConfig",
     "mapbuild.apps.MapbuildConfig",
     "gear.apps.GearConfig",
+    "circuits.apps.CircuitsConfig",
 ]
 
 MIDDLEWARE = [
@@ -109,6 +110,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.template.context_processors.i18n",
+                "circuits.policy.nav_context",
             ],
         },
     },
@@ -288,6 +290,7 @@ LOGGING = {
         "dashboard": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "mapbuild": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "gear": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "circuits": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
 
@@ -301,6 +304,12 @@ MAP_OUTPUT = os.environ.get("MAP_OUTPUT", str(BASE_DIR / "db" / "map" / "map.jso
 MAP_LINKS_OUTPUT = os.environ.get("MAP_LINKS_OUTPUT", str(BASE_DIR / "db" / "map" / "map-links.json"))
 # Daily rebuild time (UTC, HH:MM); the schedule is created idempotently on startup.
 MAP_BUILD_CRON_UTC = os.environ.get("MAP_BUILD_CRON_UTC", "09:17")
+
+# --- Circuits page (circuits app, design doc 020) ---
+# Read-only NetBox + utilization snapshot, rebuilt by a scheduled job. On the
+# private `db` volume, shared by the web and qcluster containers.
+CIRCUITS_SNAPSHOT_PATH = os.environ.get(
+    "CIRCUITS_SNAPSHOT_PATH", str(BASE_DIR / "db" / "circuits" / "snapshot.json"))
 
 # --- Django-Q2 background jobs ---
 # DB-backed ORM broker (no Redis): tasks + schedules ride the existing SQLite DB

@@ -66,6 +66,19 @@ class PrometheusClient:
         return payload["data"]["result"]
 
 
+    def query(self, query: str) -> list[dict[str, Any]]:
+        """Run an instant query and return the raw ``data.result`` list.
+
+        POSTed, so a long selector list never hits a URL length limit."""
+        client = pooled_client("prom", _TIMEOUT)
+        resp = client.post(f"{self.base_url}/api/v1/query", data={"query": query})
+        resp.raise_for_status()
+        payload = resp.json()
+        if payload.get("status") != "success":
+            raise RuntimeError(payload.get("error", "prometheus query failed"))
+        return payload["data"]["result"]
+
+
 # ── PromQL builders (the only place query strings are constructed) ──────────
 
 def _escape(value: str) -> str:
@@ -113,6 +126,20 @@ def ifcounters_query(members: list[tuple[str, str]], direction: str, step: int) 
         for dev, ifn in members
     ]
     return f"sum({' or '.join(terms)}) * 8"
+
+
+def port_stat_query(ports: list[tuple[str, str]], direction: str, stat: str,
+                    window: str = "30d", avg: str = "5m") -> str:
+    """Per-port ``stat`` ("p95" or "max") of ``avg``-mean throughput (bps) over
+    ``window``, one series per (host, ifname) in ``ports``. The capacity rule in
+    design doc 021 is the 30-day p95 of 5-minute means."""
+    metric = "sflow_ifoutoctets" if direction == "out" else "sflow_ifinoctets"
+    terms = " or ".join(
+        f'avg_over_time({metric}{{host="{_escape(h)}",ifname="{_escape(i)}"}}[{avg}])'
+        for h, i in ports
+    )
+    fn = "quantile_over_time(0.95, " if stat == "p95" else "max_over_time("
+    return f"{fn}({terms})[{window}:{avg}]) * 8"
 
 
 # SNMP interface counters are scraped every 60s; a rate() window must span at

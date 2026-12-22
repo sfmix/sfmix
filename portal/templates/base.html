@@ -128,6 +128,7 @@
                  :class="collapsed
                    ? 'nav-submenu-inline mt-1 w-full'
                    : 'nav-dropdown absolute right-0 mt-1 w-44 bg-white border border-gray-200 rounded-b-md shadow-lg'">
+              <a href="{% url 'circuits:circuits' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Circuits" %}</a>
               <a href="{% url 'lldp_neighbors' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "LLDP" %}</a>
               <a href="{% url 'optics' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Optics" %}</a>
               <a href="{% url 'optics_problems' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Optic problems" %}</a>
@@ -137,6 +138,9 @@
               <a href="{% url 'mapbuild:status' %}" class="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">{% translate "Map build" %}</a>
             </div>
           </div>
+        {% elif can_view_circuits %}
+          {# IX Volunteers: the operator pages they may see (circuits/policy.py). #}
+          <a href="{% url 'circuits:circuits' %}" class="site-nav-link">{% translate "Circuits" %}</a>
         {% endif %}
         <a href="{% url 'logout' %}?next={{ request.get_full_path|urlencode }}" class="site-nav-link">{% translate "Sign out" %}</a>
       {% else %}

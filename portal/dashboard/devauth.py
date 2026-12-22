@@ -36,6 +36,10 @@ _PERSONAS = {
         "label": f"IX admin + network admin for AS{DEV_OWN_ASN} & AS{DEV_SECOND_ASN}",
         "groups": ["IX Administrators", f"as{DEV_OWN_ASN}", f"as{DEV_SECOND_ASN}"],
     },
+    "volunteer": {
+        "label": "IX volunteer (no networks)",
+        "groups": ["IX Volunteers"],
+    },
     "member": {
         "label": f"AS{DEV_OWN_ASN} member (no admin)",
         "groups": [f"as{DEV_OWN_ASN}"],

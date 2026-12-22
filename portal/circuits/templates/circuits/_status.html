@@ -1,0 +1,8 @@
+{% spaceless %}
+<span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full
+  {% if status == 'active' %}bg-green-100 text-green-800
+  {% elif status == 'offline' %}bg-red-100 text-red-700
+  {% elif status == 'provisioning' or status == 'planned' %}bg-blue-100 text-blue-800
+  {% elif status == 'deprovisioning' %}bg-amber-100 text-amber-800
+  {% else %}bg-gray-100 text-gray-600{% endif %}">{{ stage }}</span>
+{% endspaceless %}

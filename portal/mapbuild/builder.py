@@ -210,6 +210,19 @@ def _peeringdb_cache_path():
 # ---------------------------------------------------------------------------
 # Topology + cables from NetBox
 # ---------------------------------------------------------------------------
+def nb_get_all(S, api, path, **params):
+    """Every result of a paginated NetBox list endpoint, as raw JSON dicts."""
+    params["limit"] = 500
+    url, out = api + path, []
+    while url:
+        r = S.get(url, params=params, timeout=60)
+        r.raise_for_status()
+        j = r.json()
+        out += j.get("results", [])
+        url, params = j.get("next"), {}
+    return out
+
+
 def netbox_topology(nb, S, api):
     """Reconstruct a {nodes, links} topology purely from NetBox, plus a
     {(device, ifname): speed_bps} map. Scope: interfaces tagged `core_port` on
@@ -219,24 +232,20 @@ def netbox_topology(nb, S, api):
     FULL NetBox device names so interface lookups and site_of() work directly for
     3-part transit names (ar1.scl02.transit). A core port whose trace lands on a
     patch panel with no onward path is skipped — the same gap the backbone lint
-    reports."""
+    reports.
+
+    Returns (topology, speeds, circuits): ``circuits`` maps each traced
+    (device, ifname) to every circuit on its path, in trace order, as
+    {"id", "cid"} dicts — more than one when the path chains circuits through a
+    passive site. The map uses the first; the portal's Circuits page uses all."""
     devs = {}  # NetBox device name -> site slug
     for d in nb.dcim.devices.filter(role="peering_switch", status="active"):
         if d.name.lower().startswith("old-"):
             continue  # decommissioned kit kept in NetBox for history
         devs[d.name] = d.site.slug if d.site else ""
 
-    def nbget(path, **params):
-        params["limit"] = 500
-        url, out = api + path, []
-        while url:
-            j = S.get(url, params=params, timeout=60).json()
-            out += j.get("results", [])
-            url, params = j.get("next"), {}
-        return out
-
     speeds, ports = {}, []
-    for i in nbget("/dcim/interfaces/", tag="core_port"):
+    for i in nb_get_all(S, api, "/dcim/interfaces/", tag="core_port"):
         dev = i["device"]["name"]
         if dev not in devs or not i.get("cable"):
             continue
@@ -245,24 +254,25 @@ def netbox_topology(nb, S, api):
             speeds[(dev, i["name"])] = i["speed"] * 1000  # NetBox kbps -> bps
 
     id_iface = {}  # interface id -> (device, ifname), cached across traces
-    cids = {}      # (dev, ifn) -> traced transport-circuit cid (netbox_cables reuses this)
+    circuits = {}  # (dev, ifn) -> circuits on its traced path (netbox_cables reuses this)
 
-    def _far_and_cid(iid):
-        """One trace call → (far (dev, ifn) | None, first circuit cid on the path).
+    def _far_and_circuits(iid):
+        """One trace call → (far (dev, ifn) | None, circuits on the path).
         Doing both here means netbox_cables never has to re-trace the same port."""
         tr = S.get("%s/dcim/interfaces/%d/trace/" % (api, iid), timeout=40).json()
         if not tr:
-            return None, None
-        cid = None
+            return None, []
+        path = []
         for hop in tr:
             for side in (hop[0], hop[2]):
                 for nd in side or []:
-                    if cid is None and isinstance(nd.get("circuit"), dict):
-                        cid = nd["circuit"]["cid"]
+                    c = nd.get("circuit")
+                    if isinstance(c, dict) and all(c["id"] != p["id"] for p in path):
+                        path.append({"id": c["id"], "cid": c["cid"]})
         far = tr[-1][2]
         node = far[0] if far else None
         if not node or "/dcim/interfaces/" not in (node.get("url") or ""):
-            return None, cid
+            return None, path
         fid = node.get("id")
         if fid not in id_iface:
             r = S.get("%s/dcim/interfaces/%d/" % (api, fid), timeout=40).json()
@@ -272,13 +282,13 @@ def netbox_topology(nb, S, api):
             # bundle carries core_port — so they'd miss the tagged-query speed pass.
             if r.get("speed"):
                 speeds[(r["device"]["name"], r["name"])] = r["speed"] * 1000
-        return id_iface[fid], cid
+        return id_iface[fid], path
 
     links, seen = {}, set()
     for dev, ifn, iid in ports:
-        far, cid = _far_and_cid(iid)
-        if cid:
-            cids[(dev, ifn)] = cid
+        far, path = _far_and_circuits(iid)
+        if path:
+            circuits[(dev, ifn)] = path
         if not far:
             continue
         fdev, fifn = far
@@ -290,20 +300,22 @@ def netbox_topology(nb, S, api):
         seen.add(key)
         links["%s:%s|%s:%s" % (dev, ifn, fdev, fifn)] = {
             "node1": dev, "port1": ifn, "node2": fdev, "port2": fifn}
-    return {"nodes": {n: {"ports": {}} for n in devs}, "links": links}, speeds, cids
+    return {"nodes": {n: {"ports": {}} for n in devs}, "links": links}, speeds, circuits
 
 
-def netbox_cables(topology, facts, cids, nb):
+def netbox_cables(topology, facts, port_circuits, nb):
     """Inter-site transport cables from NetBox (source of truth): one cable per
     LEASED circuit (BiDi cores grouped by geom stem). Scoped to the inter-site
     links; each transport port's circuit cid was already captured during the
-    topology trace (``cids``), so we group by leased stem here without re-tracing —
+    topology trace (``port_circuits``), so we group by leased stem here without re-tracing —
     each interface attributes to its OWN circuit (a passive-site chain like
     scl02->scl03 + sfo02->scl03 stays two segments). Geometry matches the atlas by
     NetBox circuit id; map_exclude circuits are dropped; status from the circuit lifecycle
     (active->up, planned->planned, else down). A circuit whose traced port
     dead-ends at a passive site's termination (delivered span, onward span not
     yet patched) is still drawn, single-ended, as a planned segment."""
+    # each port attributes to the first circuit on its path
+    cids = {port: path[0]["cid"] for port, path in port_circuits.items()}
     hints = circ.circuit_hints(nb)
     bycid = {h["cid"]: h for h in hints}
     gc_hint = {h["geom_cid"]: h for h in hints}
@@ -422,8 +434,8 @@ def build(generation_seed=None, now=None):
     """Assemble the public map + private links structures. Returns
     (map_dict, links_dict, drift_dict)."""
     nb, S, api = _netbox_session()
-    topology, facts, cids = netbox_topology(nb, S, api)  # capacity + circuit cids from NetBox
-    cables = netbox_cables(topology, facts, cids, nb)
+    topology, facts, port_circuits = netbox_topology(nb, S, api)  # capacity + circuits from NetBox
+    cables = netbox_cables(topology, facts, port_circuits, nb)
     sites_meta = load_sites(nb)
     enrich_peeringdb(sites_meta)
     atlas = load_atlas()

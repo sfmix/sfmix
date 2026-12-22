@@ -7,5 +7,6 @@ urlpatterns = [
     # in-nav language picker.
     path("i18n/", include("django.conf.urls.i18n")),
     path("", include("mapbuild.urls")),
+    path("", include("circuits.urls")),
     path("", include("dashboard.urls")),
 ]

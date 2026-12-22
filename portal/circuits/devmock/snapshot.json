@@ -1,0 +1,714 @@
+{
+ "generated_at": "2026-12-21T12:00:00+00:00",
+ "netbox_url": "https://netbox.example.net",
+ "utilization": {
+  "window": "30d",
+  "stat": "p95 of 5-minute means",
+  "error": null
+ },
+ "circuits": [
+  {
+   "id": 101,
+   "cid": "EXF-1001",
+   "provider": "Example Fiber Co",
+   "provider_id": 3,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "active",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": "2025-03-01",
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/101/",
+   "terminations": {
+    "A": {
+     "site": "pop1",
+     "site_name": "Example Exchange Building 1",
+     "other": null,
+     "xconnect_id": "XC-0001",
+     "pp_info": "Panel 3 ports 1-2",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop1",
+      "name": "Ethernet1/1",
+      "description": "",
+      "label": "switch01.pop1 Ethernet1/1"
+     },
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop2",
+     "site_name": "Sample Carrier Hotel",
+     "other": null,
+     "xconnect_id": "XC-0002",
+     "pp_info": "MMR row 4",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop2",
+      "name": "Ethernet1/1",
+      "description": "",
+      "label": "switch01.pop2 Ethernet1/1"
+     },
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch01.pop1",
+      "ifname": "Ethernet1/1"
+     },
+     "z": {
+      "device": "switch01.pop2",
+      "ifname": "Ethernet1/1"
+     },
+     "speed_bps": 400000000000.0,
+     "path": [
+      "EXF-1001"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 310000000000.0,
+       "peak_bps": 352000000000.0,
+       "p95_pct": 77.5,
+       "peak_pct": 88.0
+      },
+      "z_to_a": {
+       "p95_bps": 120000000000.0,
+       "peak_bps": 180000000000.0,
+       "p95_pct": 30.0,
+       "peak_pct": 45.0
+      }
+     }
+    }
+   ],
+   "util": {
+    "p95_bps": 310000000000.0,
+    "peak_bps": 352000000000.0,
+    "p95_pct": 77.5,
+    "peak_pct": 88.0,
+    "direction": "a_to_z"
+   }
+  },
+  {
+   "id": 102,
+   "cid": "EXF-1002",
+   "provider": "Example Fiber Co",
+   "provider_id": 1,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "active",
+   "description": "DWDM: two 400ZR waves",
+   "commit_rate_kbps": null,
+   "install_date": "2025-03-01",
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/102/",
+   "terminations": {
+    "A": {
+     "site": "pop1",
+     "site_name": "Example Exchange Building 1",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop3",
+     "site_name": "Demo Data Center",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch02.pop1",
+      "ifname": "Ethernet5/1"
+     },
+     "z": {
+      "device": "switch01.pop3",
+      "ifname": "Ethernet5/1"
+     },
+     "speed_bps": 400000000000.0,
+     "path": [
+      "EXF-1002"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 90000000000.0,
+       "peak_bps": 140000000000.0,
+       "p95_pct": 22.5,
+       "peak_pct": 35.0
+      },
+      "z_to_a": {
+       "p95_bps": 60000000000.0,
+       "peak_bps": 95000000000.0,
+       "p95_pct": 15.0,
+       "peak_pct": 23.8
+      }
+     }
+    },
+    {
+     "a": {
+      "device": "switch01.pop1",
+      "ifname": "Ethernet6/1"
+     },
+     "z": {
+      "device": "switch01.pop3",
+      "ifname": "Ethernet6/1"
+     },
+     "speed_bps": 400000000000.0,
+     "path": [
+      "EXF-1002"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 88000000000.0,
+       "peak_bps": 151000000000.0,
+       "p95_pct": 22.0,
+       "peak_pct": 37.8
+      },
+      "z_to_a": {
+       "p95_bps": 64000000000.0,
+       "peak_bps": 99000000000.0,
+       "p95_pct": 16.0,
+       "peak_pct": 24.8
+      }
+     }
+    }
+   ],
+   "util": {
+    "p95_bps": 90000000000.0,
+    "peak_bps": 140000000000.0,
+    "p95_pct": 22.5,
+    "peak_pct": 35.0,
+    "direction": "a_to_z"
+   }
+  },
+  {
+   "id": 103,
+   "cid": "SMP-2001",
+   "provider": "Sample Transport Inc",
+   "provider_id": 2,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "active",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": "2025-03-01",
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/103/",
+   "terminations": {
+    "A": {
+     "site": "pop2",
+     "site_name": "Sample Carrier Hotel",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop2",
+      "name": "Ethernet9/1",
+      "description": "",
+      "label": "switch01.pop2 Ethernet9/1"
+     },
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop5",
+     "site_name": "Passive Splice Vault",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch01.pop2",
+      "ifname": "Ethernet9/1"
+     },
+     "z": {
+      "device": "switch01.pop4",
+      "ifname": "Ethernet9/1"
+     },
+     "speed_bps": 100000000000.0,
+     "path": [
+      "SMP-2001",
+      "SMP-2002"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 41000000000.0,
+       "peak_bps": 77000000000.0,
+       "p95_pct": 41.0,
+       "peak_pct": 77.0
+      },
+      "z_to_a": {
+       "p95_bps": 22000000000.0,
+       "peak_bps": 40000000000.0,
+       "p95_pct": 22.0,
+       "peak_pct": 40.0
+      }
+     }
+    }
+   ],
+   "util": {
+    "p95_bps": 41000000000.0,
+    "peak_bps": 77000000000.0,
+    "p95_pct": 41.0,
+    "peak_pct": 77.0,
+    "direction": "a_to_z"
+   }
+  },
+  {
+   "id": 104,
+   "cid": "SMP-2002",
+   "provider": "Sample Transport Inc",
+   "provider_id": 3,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "active",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": "2025-03-01",
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/104/",
+   "terminations": {
+    "A": {
+     "site": "pop5",
+     "site_name": "Passive Splice Vault",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop4",
+     "site_name": "Placeholder Colo",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop4",
+      "name": "Ethernet9/1",
+      "description": "",
+      "label": "switch01.pop4 Ethernet9/1"
+     },
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch01.pop2",
+      "ifname": "Ethernet9/1"
+     },
+     "z": {
+      "device": "switch01.pop4",
+      "ifname": "Ethernet9/1"
+     },
+     "speed_bps": 100000000000.0,
+     "path": [
+      "SMP-2001",
+      "SMP-2002"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 41000000000.0,
+       "peak_bps": 77000000000.0,
+       "p95_pct": 41.0,
+       "peak_pct": 77.0
+      },
+      "z_to_a": {
+       "p95_bps": 22000000000.0,
+       "peak_bps": 40000000000.0,
+       "p95_pct": 22.0,
+       "peak_pct": 40.0
+      }
+     }
+    }
+   ],
+   "util": {
+    "p95_bps": 41000000000.0,
+    "peak_bps": 77000000000.0,
+    "p95_pct": 41.0,
+    "peak_pct": 77.0,
+    "direction": "a_to_z"
+   }
+  },
+  {
+   "id": 105,
+   "cid": "DMO-3001",
+   "provider": "Demo Waves LLC",
+   "provider_id": 1,
+   "type": "Transport",
+   "type_slug": "transport",
+   "status": "offline",
+   "description": "Carrier maintenance",
+   "commit_rate_kbps": null,
+   "install_date": null,
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/105/",
+   "terminations": {
+    "A": {
+     "site": "pop3",
+     "site_name": "Demo Data Center",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop3",
+      "name": "Ethernet10/1",
+      "description": "",
+      "label": "switch01.pop3 Ethernet10/1"
+     },
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop4",
+     "site_name": "Placeholder Colo",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop4",
+      "name": "Ethernet10/1",
+      "description": "",
+      "label": "switch01.pop4 Ethernet10/1"
+     },
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch01.pop3",
+      "ifname": "Ethernet10/1"
+     },
+     "z": {
+      "device": "switch01.pop4",
+      "ifname": "Ethernet10/1"
+     },
+     "speed_bps": 100000000000.0,
+     "path": [
+      "DMO-3001"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 0,
+       "peak_bps": 2000000000.0,
+       "p95_pct": 0.0,
+       "peak_pct": 2.0
+      },
+      "z_to_a": {
+       "p95_bps": 0,
+       "peak_bps": 1000000000.0,
+       "p95_pct": 0.0,
+       "peak_pct": 1.0
+      }
+     }
+    }
+   ],
+   "util": {
+    "p95_bps": 0,
+    "peak_bps": 2000000000.0,
+    "p95_pct": 0.0,
+    "peak_pct": 2.0,
+    "direction": "a_to_z"
+   }
+  },
+  {
+   "id": 106,
+   "cid": "examplefiber-placeholder-01",
+   "provider": "Example Fiber Co",
+   "provider_id": 2,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "planned",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": null,
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/106/",
+   "terminations": {
+    "A": {
+     "site": "pop2",
+     "site_name": "Sample Carrier Hotel",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop3",
+     "site_name": "Demo Data Center",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    }
+   },
+   "links": [],
+   "util": null
+  },
+  {
+   "id": 107,
+   "cid": "SMP-2003",
+   "provider": "Sample Transport Inc",
+   "provider_id": 3,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "provisioning",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": null,
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/107/",
+   "terminations": {
+    "A": {
+     "site": "pop4",
+     "site_name": "Placeholder Colo",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch01.pop4",
+      "name": "Ethernet12/1",
+      "description": "",
+      "label": "switch01.pop4 Ethernet12/1"
+     },
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop5",
+     "site_name": "Passive Splice Vault",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch01.pop4",
+      "ifname": "Ethernet12/1"
+     },
+     "z": null,
+     "speed_bps": 100000000000.0,
+     "path": [
+      "SMP-2003"
+     ],
+     "util": {}
+    }
+   ],
+   "util": null
+  },
+  {
+   "id": 108,
+   "cid": "DMO-3002",
+   "provider": "Demo Waves LLC",
+   "provider_id": 1,
+   "type": "Transport",
+   "type_slug": "transport",
+   "status": "deprovisioning",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": null,
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/108/",
+   "terminations": {
+    "A": {
+     "site": "pop2",
+     "site_name": "Sample Carrier Hotel",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch02.pop2",
+      "name": "Ethernet3/1",
+      "description": "",
+      "label": "switch02.pop2 Ethernet3/1"
+     },
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop3",
+     "site_name": "Demo Data Center",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "switch02.pop3",
+      "name": "Ethernet3/1",
+      "description": "",
+      "label": "switch02.pop3 Ethernet3/1"
+     },
+     "mark_connected": false
+    }
+   },
+   "links": [
+    {
+     "a": {
+      "device": "switch02.pop2",
+      "ifname": "Ethernet3/1"
+     },
+     "z": {
+      "device": "switch02.pop3",
+      "ifname": "Ethernet3/1"
+     },
+     "speed_bps": 10000000000.0,
+     "path": [
+      "DMO-3002"
+     ],
+     "util": {
+      "a_to_z": {
+       "p95_bps": 0,
+       "peak_bps": 0,
+       "p95_pct": 0.0,
+       "peak_pct": 0.0
+      },
+      "z_to_a": {
+       "p95_bps": 0,
+       "peak_bps": 0,
+       "p95_pct": 0.0,
+       "peak_pct": 0.0
+      }
+     }
+    }
+   ],
+   "util": {
+    "p95_bps": 0,
+    "peak_bps": 0,
+    "p95_pct": 0.0,
+    "peak_pct": 0.0,
+    "direction": "a_to_z"
+   }
+  },
+  {
+   "id": 109,
+   "cid": "TRN-4001",
+   "provider": "Example Transit Co",
+   "provider_id": 2,
+   "type": "IP Transit",
+   "type_slug": "ip-transit",
+   "status": "active",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": "2025-03-01",
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/109/",
+   "terminations": {
+    "A": {
+     "site": "pop1",
+     "site_name": "Example Exchange Building 1",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": "Cross-Connect: ...",
+     "peer": {
+      "kind": "interface",
+      "device": "router01.pop1",
+      "name": "et-0/0/1",
+      "description": "",
+      "label": "router01.pop1 et-0/0/1"
+     },
+     "mark_connected": false
+    }
+   },
+   "links": [],
+   "util": null
+  },
+  {
+   "id": 110,
+   "cid": "EXF-0999",
+   "provider": "Example Fiber Co",
+   "provider_id": 3,
+   "type": "Dark fiber",
+   "type_slug": "dark-fiber",
+   "status": "decommissioned",
+   "description": "",
+   "commit_rate_kbps": null,
+   "install_date": null,
+   "termination_date": null,
+   "tags": [],
+   "last_updated": "2026-12-01T12:00:00Z",
+   "netbox_url": "https://netbox.example.net/circuits/circuits/110/",
+   "terminations": {
+    "A": {
+     "site": "pop1",
+     "site_name": "Example Exchange Building 1",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    },
+    "Z": {
+     "site": "pop2",
+     "site_name": "Sample Carrier Hotel",
+     "other": null,
+     "xconnect_id": "",
+     "pp_info": "",
+     "cable": null,
+     "peer": null,
+     "mark_connected": false
+    }
+   },
+   "links": [],
+   "util": null
+  }
+ ]
+}

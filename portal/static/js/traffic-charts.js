@@ -366,6 +366,7 @@
     var out = (data.series.find(function (s) { return s.name === "out"; }) || {}).values || [];
     var inb = (data.series.find(function (s) { return s.name === "in"; }) || {}).values || [];
     var inNeg = inb.map(function (v) { return v == null ? null : -v; });
+    var labels = data.labels || {};
 
     var opts = {
       width: host.clientWidth || 720,
@@ -380,8 +381,8 @@
       ],
       series: [
         { value: function (u, v) { return fmtTime(v); } },
-        { label: "IX → Participant", stroke: TEAL, width: 2, fill: TEAL + "26", value: function (u, v) { return fmtBps(v); } },
-        { label: "Participant → IX", stroke: AMBER, width: 2, fill: AMBER + "26", value: function (u, v) { return fmtBps(v == null ? null : -v); } },
+        { label: labels.out || "IX → Participant", stroke: TEAL, width: 2, fill: TEAL + "26", value: function (u, v) { return fmtBps(v); } },
+        { label: labels.in || "Participant → IX", stroke: AMBER, width: 2, fill: AMBER + "26", value: function (u, v) { return fmtBps(v == null ? null : -v); } },
       ],
       hooks: { setCursor: [function () { host._refresh(); }] },
     };

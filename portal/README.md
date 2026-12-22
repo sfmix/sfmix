@@ -12,6 +12,7 @@ See it in action at [portal.sfmix.org](https://portal.sfmix.org/)
 - **Data:** NetBox API with proactive in-process cache (background thread per Gunicorn worker, 4-hour refresh cycle with exponential backoff on failure)
 - **Monitoring:** Prometheus metrics at `/metrics/` (restricted to trusted networks), admin health dashboard at `/admin/netbox-status/`
 - **ASN gating:** Authentik groups like `as64500` (sourced from PeeringDB federation) are extracted from the OIDC `groups` claim and stored in the Django session. Each user sees only their own networks.
+- **Operator pages:** `/admin/circuits/` (design doc 020) is open to IX Administrators and IX Volunteers; its access policy lives in `circuits/policy.py`. Other `/admin/` pages are IX Administrators only.
 - **Install dir:** `/opt/ixp_portal/`
 
 ## Authentik Setup
@@ -226,6 +227,8 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `portal/dashboard/services.py`                            | NetBox data fetching, proactive cache, health tracking, Prometheus metrics |
 | `portal/dashboard/middleware.py`                          | Starts background refresh thread per Gunicorn worker                       |
 | `portal/ixp_portal/settings.py`                           | Django settings (OIDC, logging, middleware)                                |
+| `portal/circuits/policy.py`                               | Who may see circuits and carrier routes (doc 020); every circuits view uses it |
+| `portal/circuits/snapshot.py`                             | Circuits page snapshot: NetBox circuits, traced links, 30-day utilization  |
 | `portal/Dockerfile`                                       | Container image (Python 3.12 + Gunicorn); rebuilds Tailwind CSS at build time |
 | `portal/docker-compose.yml`                               | Docker Compose config                                                         |
 | `portal/static/css/tailwind.input.css`                    | Tailwind entry point (`@import "tailwindcss"`)                                |
@@ -245,6 +248,7 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `IXP_NETBOX_URL`              | `https://netbox.sfmix.org`                     | NetBox API base URL                                 |
 | `IXP_NETBOX_TOKEN`            | (empty)                                        | NetBox API read-only token                          |
 | `PROMETHEUS_TRUSTED_NETWORKS` | `127.0.0.0/8,::1/128`                          | Comma-separated CIDRs allowed to scrape `/metrics/` |
+| `CIRCUITS_SNAPSHOT_PATH`      | `db/circuits/snapshot.json`                    | Circuits page snapshot, on the private `db` volume  |
 
 ## NetBox Cache
 
