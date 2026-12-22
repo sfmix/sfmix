@@ -1,6 +1,6 @@
 # 020 — Circuits in the portal
 
-Status: Rollout steps 1–3 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload and route map). Step 3's real uploads are next; steps 4–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
+Status: Rollout steps 1–3 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload and route map). Carrier files trimmed to one per circuit; step 3's real uploads are next; steps 4–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
 
 ## Problem
 
@@ -339,6 +339,20 @@ within 500 m of its circuit's sites.
 
 Later, the portal could produce the coarsened public routes itself, which would end the committed-atlas step.
 
+**Trim before upload.** The portal stores one file per circuit, holding only that circuit: the carrier's lines along
+its route and the carrier's points at its two sites. A carrier's full delivery (a regional network map, other
+customers' proposals, cancelled paths, legends) stays in the carrier folder on the SFMIX drive, and never reaches the
+portal. Less NDA data on the portal, and a download opens on the one route. `scripts/kmz_trim.py` makes these files on
+a laptop, with `portal/circuits/trim.py`:
+- mine the route as the portal would, then keep each carrier line's stretches within 25 m of it
+- prefer the line the route was mined from, then built fiber, then the longest stretch; drop a stretch that adds less
+  than 50 m of route not already covered (a copy in another file, or a neighbouring cable in the same street)
+- keep the carrier's point nearest each end of the route, within 300 m of the site
+- keep names, descriptions, styles and folders (folder names carry Boldyn's built status); drop overlays and images
+- re-mine the result, and write it only if it gives back the same route (within 30 m)
+
+Every kept vertex is the carrier's own, as written. A trimmed file is still the carrier's data, under the same NDA.
+
 ## Shared risk
 
 The standard name is a shared risk link group (SRLG): a set of links that one event can take down.
@@ -429,6 +443,13 @@ that nothing nginx serves holds the files, that `mapbuild` never reads them, and
 own assets. The portal's third-party scripts are all vendored now (`portal/static/VENDOR.md`); Alpine.js was the last
 CDN hotlink. The `db` volume is in the fleet backups (doc 013) since 2026-12-22, and nginx accepts 64 MB bodies on the
 upload URL only.
+
+Trimming built 2026-12-22 (`circuits/trim.py`, `scripts/kmz_trim.py`, `circuits/tests_trim.py`). From the 14 carrier
+KMZs on the drive it made 18 files, one per leased-fibre group, each mining back to its route: 3 to 6 KB each, where
+the Boldyn network map alone is 116 KB. DLR-Metro, DLRMXC770107 and HE #4757047 have no carrier file (waves or
+cross-connects); FBDK/532999//ZFS has no A site in NetBox yet. The Boldyn backhaul circuits (SO-00000231-0001 to -0003,
+DF-00000231-0004) are routed over Boldyn's customer network map of 2025-11-13, so they are derived until Boldyn sends
+as-built files.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

@@ -6,6 +6,8 @@ atlas scripts both use it, so there is one copy:
 
   portal        upload -> circuits/mining.py proposes each circuit's exact path
   scripts/map_kmz_mine.py   the same mining over a laptop folder of KMZs
+  scripts/kmz_trim.py       a laptop folder of carrier KMZs -> one trimmed KMZ per
+                            circuit to upload (circuits/trim.py; still NDA data)
                             -> network-map/atlas_precise/ (GITIGNORED)
   scripts/map_coarsen.py    exact path -> COARSENED atlas
                             (portal/mapbuild/data/atlas/<NetBox id>.geojson, committed)

@@ -90,6 +90,7 @@ still used by the **traffic** endpoint for utilisation, not by the structure bui
 2. On a laptop, mine + coarsen the provider KMZ into the committed atlas:
    ```
    scripts/map_kmz_mine.py            # Tier 1: NetBox-hinted mine -> atlas_precise/ (gitignored)
+   scripts/kmz_trim.py                # one trimmed KMZ per circuit for the portal upload (outside the repo)
    scripts/map_coarsen.py             # Tier 2: smooth + grid -> portal/mapbuild/data/atlas/<NetBox id>.geojson
    ```
    For a single hand-traced KMZ, `scripts/map_trace_path.py <file.kmz> --list` then
