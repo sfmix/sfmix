@@ -21,7 +21,8 @@ from django.views.decorators.http import require_POST
 from dashboard import prom_client
 from mapbuild import builder
 
-from . import policy
+from . import checks, policy
+from .models import CircuitEvent
 from .snapshot import load_snapshot
 from .tasks import TASK_FUNC
 
@@ -106,6 +107,10 @@ def _decorate(c):
     c["other_use"] = "" if c["links"] else _other_use(c)
     c["stage"] = STAGE_NAMES.get(c["status"], c["status"])
     c["placeholder"] = bool(PLACEHOLDER_RE.search(c["cid"] or ""))
+    order = {checks.FAIL: 0, checks.WARN: 1, checks.PASS: 2}
+    c["checks"] = sorted(c.get("checks", []), key=lambda r: (order.get(r["status"], 3), r["title"]))
+    c["checks_fail"] = sum(1 for r in c["checks"] if r["status"] == checks.FAIL)
+    c["checks_warn"] = sum(1 for r in c["checks"] if r["status"] == checks.WARN)
     u = c.get("util")
     c["util_level"] = _util_level(u["p95_pct"] if u else None)
     for l in c["links"]:
@@ -171,6 +176,12 @@ def circuits(request):
         selected["lifecycle"] = _lifecycle(selected["status"])
         selected["next_steps"] = NEXT_STEPS.get(selected["status"], [])
         selected["offline"] = selected["status"] == "offline"
+        titles = {c.name: c.title for c in checks.CHECKS}
+        selected["history"] = [
+            {"at": e.at.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "kind": e.kind, "what": titles.get(e.name, e.name) if e.name else "Status",
+             "old": STAGE_NAMES.get(e.old, e.old), "new": STAGE_NAMES.get(e.new, e.new),
+             "message": e.message, "actor": e.actor}
+            for e in CircuitEvent.objects.filter(circuit_id=selected["id"])[:30]]
 
     ctx.update({
         "rows": rows,
@@ -180,6 +191,8 @@ def circuits(request):
                      for s in statuses],
         "selected": selected,
         "generated_at": _when(snap.get("generated_at")),
+        "fabric": snap.get("fabric") or [],
+        "lldp_error": snap.get("lldp_error"),
         "close_href": "?" + urlencode(base_q),
         "netbox_url": snap.get("netbox_url") or settings.IXP_NETBOX_URL,
     })

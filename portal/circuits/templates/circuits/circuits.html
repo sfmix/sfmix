@@ -40,6 +40,25 @@
 </div>
 {% endif %}
 
+{% if lldp_error %}
+<div class="bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-sm text-yellow-800 mb-4">
+  {% translate "LLDP from the looking glass unavailable in this snapshot:" %} {{ lldp_error }}
+</div>
+{% endif %}
+
+{% if fabric %}
+<details class="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-900 mb-4">
+  <summary class="cursor-pointer font-medium">
+    {% blocktranslate count n=fabric|length %}{{ n }} link the switches see over LLDP is not traced in NetBox{% plural %}{{ n }} links the switches see over LLDP are not traced in NetBox{% endblocktranslate %}
+  </summary>
+  <ul class="mt-2 space-y-1 text-xs">
+    {% for f in fabric %}
+    <li><span class="font-mono">{{ f.a }} ⇄ {{ f.z }}</span> — {{ f.message }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+
 <form method="get" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm mb-4">
   <input type="hidden" name="f" value="1">
   <fieldset class="flex flex-wrap items-center gap-3">
@@ -72,6 +91,7 @@
         <th class="px-3 py-2 font-medium">{% translate "Sites" %}</th>
         <th class="px-3 py-2 font-medium">{% translate "Carries" %}</th>
         <th class="px-3 py-2 font-medium">{% translate "p95" %}</th>
+        <th class="px-3 py-2 font-medium">{% translate "Checks" %}</th>
       </tr>
     </thead>
     <tbody class="divide-y divide-gray-100">
@@ -89,9 +109,14 @@
           {% if c.carries %}{{ c.carries }}{% elif c.other_use %}<span class="text-gray-500">{{ c.other_use }}</span>{% else %}<span class="text-gray-400">—</span>{% endif %}
         </td>
         <td class="px-3 py-2 text-xs whitespace-nowrap">{% include "circuits/_util.html" with u=c.util level=c.util_level %}</td>
+        <td class="px-3 py-2 text-xs whitespace-nowrap">
+          {% if c.checks_fail %}<span class="inline-block bg-red-100 text-red-700 font-semibold px-2 py-0.5 rounded-full">{{ c.checks_fail }} {% translate "failing" %}</span>{% endif %}
+          {% if c.checks_warn %}<span class="inline-block bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">{{ c.checks_warn }} {% translate "warn" %}</span>{% endif %}
+          {% if c.checks and not c.checks_fail and not c.checks_warn %}<span class="text-green-700">✓</span>{% endif %}
+        </td>
       </tr>
       {% empty %}
-      <tr><td colspan="6" class="px-3 py-6 text-center text-gray-400">{% translate "No circuits match." %}</td></tr>
+      <tr><td colspan="7" class="px-3 py-6 text-center text-gray-400">{% translate "No circuits match." %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -136,6 +161,19 @@
       {% for name, what in c.next_steps %}<li><strong class="font-medium">{{ name }}</strong> — {{ what }}</li>{% endfor %}
     </ul>
   </div>
+  {% endif %}
+
+  {# ── Checks ────────────────────────────────────────────── #}
+  {% if c.checks %}
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mt-5 mb-2">{% translate "Checks" %}</h2>
+  <ul class="text-xs space-y-1">
+    {% for r in c.checks %}
+    <li class="flex gap-2">
+      <span class="shrink-0 w-10 font-semibold {% if r.status == 'fail' %}text-red-700{% elif r.status == 'warn' %}text-amber-700{% else %}text-green-700{% endif %}">{{ r.status }}</span>
+      <span><span class="font-medium">{{ r.title }}</span>{% if r.message %} — <span class="text-gray-600">{{ r.message }}</span>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
   {% endif %}
 
   {# ── Terminations ──────────────────────────────────────── #}
@@ -206,6 +244,19 @@
     {% if c.tags %}<dt class="text-gray-500">{% translate "Tags" %}</dt><dd>{{ c.tags|join:", " }}</dd>{% endif %}
     <dt class="text-gray-500">{% translate "Changed in NetBox" %}</dt><dd>{{ c.last_updated_utc|default:"?" }}</dd>
   </dl>
+
+  {# ── History ───────────────────────────────────────────── #}
+  <h2 class="text-xs uppercase tracking-wide text-gray-500 mt-5 mb-2">{% translate "History" %}</h2>
+  {% if c.history %}
+  <ul class="text-xs space-y-1">
+    {% for e in c.history %}
+    <li><span class="text-gray-500 tabular-nums">{{ e.at }}</span>
+      <span class="font-medium">{{ e.what }}</span>: {{ e.old|default:"new" }} → {{ e.new }}{% if e.actor %} ({{ e.actor }}){% endif %}{% if e.message %} — <span class="text-gray-600">{{ e.message }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-xs text-gray-500">{% translate "Nothing recorded yet. Check results and status changes are recorded from now on." %}</p>
+  {% endif %}
 </aside>
 {% endwith %}
 {% endif %}

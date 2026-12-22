@@ -68,7 +68,7 @@ a far interface at the same site); parallel physical links between the same swit
 pair collapse into one **LAG** (`members` = physical link count, rendered as
 tightly-spaced parallel strands). Geometry is just the straight line between the two
 switches' in-building positions, so intra links appear only at the device zoom tier.
-Keep NetBox cabling honest with `scripts/netbox_backbone_lint.py` +
+Keep NetBox cabling honest with the portal's circuit checks (`/admin/circuits/`) +
 `scripts/map_intra_cabling.py` (see ARCHITECTURE.md §3).
 
 ### Link speed
@@ -84,8 +84,8 @@ still used by the **traffic** endpoint for utilisation, not by the structure bui
 ## Adding a circuit
 
 1. Model the circuit in NetBox (transport/dark-fiber, provider, A/Z terminations)
-   and cable the switch `core_port` interfaces to it. `netbox_backbone_lint.py`
-   confirms the port traces end-to-end. Until an atlas file exists the link still
+   and cable the switch `core_port` interfaces to it. The portal's circuit
+   checks (`/admin/circuits/`) confirm the port traces end-to-end. Until an atlas file exists the link still
    appears, drawn as an *approximate* rights-of-way-routed / auto-arc line.
 2. On a laptop, mine + coarsen the provider KMZ into the committed atlas:
    ```
@@ -192,6 +192,6 @@ portal/mapbuild/data/
 
 Related code: `portal/mapbuild/` (builder/geometry/routing/circuits/tasks/views),
 `scripts/map_kmz*.py` + `scripts/map_coarsen.py` (offline KMZ pipeline),
-`scripts/netbox_backbone_lint.py` + `scripts/map_intra_cabling.py` (NetBox lint/reconcile),
+`portal/circuits/checks.py` + `scripts/map_intra_cabling.py` (NetBox lint/reconcile),
 `website/layouts/_default/network-map.html`, `website/static/js/network-map.js`,
 `portal/dashboard/` (traffic view), `ansible/roles/ixp_portal`.

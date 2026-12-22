@@ -125,6 +125,24 @@ class RoleTests(TestCase):
         self.assertNotContains(r, "EXF-1001")
         self.assertContains(r, "router01.pop1 et-0/0/1")  # what it is cabled to
 
+    def test_detail_checks_history_and_fabric(self):
+        from .models import CircuitEvent
+        CircuitEvent.objects.create(circuit_id=103, kind="check", name="sflow", old="pass", new="fail",
+                                    message="No sFlow counters for switch01.pop4 Ethernet9/1.")
+        self.login(VOLUNTEER)
+        r = self.client.get("/admin/circuits/?circuit=103")
+        self.assertContains(r, "sFlow counters on its ports")
+        self.assertContains(r, "No sFlow counters for switch01.pop4 Ethernet9/1.", count=2)  # check + history
+        self.assertContains(r, "not traced in NetBox")  # the fabric findings box
+        self.assertContains(r, "2 failing")
+
+    def test_detail_of_every_fixture_circuit_renders(self):
+        # e.g. 107: a link with no far end and no utilization
+        self.login(VOLUNTEER)
+        for c in json.load(open(FIXTURE))["circuits"]:
+            r = self.client.get("/admin/circuits/?circuit=%d" % c["id"])
+            self.assertContains(r, c["cid"])
+
     def test_detail_lifecycle_and_placeholder(self):
         self.login(VOLUNTEER)
         r = self.client.get("/admin/circuits/?circuit=106")
@@ -220,3 +238,124 @@ class SnapshotTests(SimpleTestCase):
         for c in d["circuits"]:
             for t in c["terminations"].values():
                 self.assertTrue(t["site"].startswith("pop"))
+
+
+def _circuit(**kw):
+    c = {"id": 1, "cid": "C1", "status": "active", "type_slug": "dark-fiber", "tags": [],
+         "terminations": {
+             "A": {"site": "pop1", "peer": {"label": "sw1 Et1"}, "cable": "Cross-Connect: C1"},
+             "Z": {"site": "pop2", "peer": {"label": "sw2 Et1"}, "cable": "Cross-Connect: C1"}},
+         "links": [{"a": {"device": "sw1", "ifname": "Et1"}, "z": {"device": "sw2", "ifname": "Et1"},
+                    "speed_bps": 1e11, "path": ["C1"], "util": {}}]}
+    c.update(kw)
+    return c
+
+
+def _ctx(**kw):
+    from .checks import Context
+    base = dict(lldp={("sw1", "Et1"): ("sw2", "Et1")}, lldp_devices={"sw1", "sw2"},
+                sflow_ports={("sw1", "Et1"), ("sw2", "Et1")}, map_tokens={"C1"})
+    base.update(kw)
+    return Context(**base)
+
+
+class CheckTests(SimpleTestCase):
+    def results(self, c, ctx=None):
+        from . import checks
+        return {r["check"]: (r["status"], r["message"]) for r in checks.run(c, ctx or _ctx())}
+
+    def test_healthy_active_circuit_passes_everything(self):
+        r = self.results(_circuit())
+        self.assertEqual({k: v[0] for k, v in r.items()},
+                         {k: "pass" for k in ("placeholder_id", "terminations", "xconnect_label",
+                                              "traced", "lldp", "sflow", "on_map")})
+
+    def test_nothing_blocks_yet(self):
+        from . import checks
+        self.assertFalse([c.name for c in checks.CHECKS if c.blocking])
+
+    def test_checks_depend_on_status_and_type(self):
+        self.assertEqual(self.results(_circuit(status="planned")), {})
+        self.assertEqual(set(self.results(_circuit(type_slug="ip-transit"))), {"placeholder_id"})
+        self.assertNotIn("lldp", self.results(_circuit(status="provisioning")))
+
+    def test_placeholder(self):
+        self.assertEqual(self.results(_circuit(cid="acme-placeholder-02"))["placeholder_id"][0], "fail")
+
+    def test_terminations_and_labels(self):
+        c = _circuit()
+        c["terminations"]["Z"] = {"site": "pop2", "peer": None, "cable": None}
+        self.assertIn("Z termination is not cabled", self.results(c)["terminations"][1])
+        c = _circuit()
+        c["terminations"]["A"]["cable"] = "patch 12"
+        self.assertEqual(self.results(c)["xconnect_label"][0], "warn")
+        c["terminations"]["A"]["cable"] = "Cross-Connect: C1 <-> C2 (pop5 passive handoff)"
+        self.assertEqual(self.results(c)["xconnect_label"][0], "pass")
+
+    def test_traced(self):
+        self.assertEqual(self.results(_circuit(links=[]))["traced"][0], "fail")
+        self.assertEqual(self.results(_circuit(links=[], status="provisioning"))["traced"][0], "warn")
+        stub = _circuit()
+        stub["links"][0]["z"] = None
+        self.assertIn("does not reach a far switch", self.results(stub)["traced"][1])
+
+    def test_lldp(self):
+        self.assertEqual(self.results(_circuit(), _ctx(lldp={("sw2", "Et1"): ("sw1", "Et1")}))["lldp"][0], "pass")
+        wrong = self.results(_circuit(), _ctx(lldp={("sw1", "Et1"): ("sw3", "Et9")}))["lldp"]
+        self.assertEqual(wrong, ("fail", "sw1 Et1 sees sw3 Et9, NetBox says sw2 Et1."))
+        self.assertEqual(self.results(_circuit(), _ctx(lldp={}))["lldp"][0], "fail")
+        silent = self.results(_circuit(), _ctx(lldp={}, lldp_devices=set()))["lldp"]
+        self.assertEqual(silent[0], "warn")
+        self.assertEqual(self.results(_circuit(), _ctx(lldp_devices=None))["lldp"][0], "warn")
+
+    def test_sflow_and_map(self):
+        r = self.results(_circuit(), _ctx(sflow_ports={("sw1", "Et1")}, map_tokens=set()))
+        self.assertEqual(r["sflow"], ("fail", "No sFlow counters for sw2 Et1."))
+        self.assertEqual(r["on_map"][0], "warn")
+        self.assertEqual(self.results(_circuit(tags=["Map: Exclude"]), _ctx(map_tokens=set()))["on_map"][0], "pass")
+
+    def test_fabric_findings(self):
+        from . import checks
+        lldp = {("sw1", "Et1"): ("sw2", "Et1"), ("sw2", "Et1"): ("sw1", "Et1"),
+                ("sw1", "Et5"): ("sw3", "Et5"), ("sw3", "Et5"): ("sw1", "Et5"),
+                ("sw1", "Et7"): ("sw4", "Et7"), ("sw1", "Et8"): ("router", "ge-0")}
+        devices = {"sw1": "pop1", "sw2": "pop2", "sw3": "pop1", "sw4": "pop4"}
+        traced = {("sw1", "Et7"): (None, ["C9"])}
+        out = checks.fabric_findings(lldp, devices, {frozenset([("sw1", "Et1"), ("sw2", "Et1")])}, set(),
+                                     lambda d, i: traced.get((d, i), (None, [])))
+        self.assertEqual([(f["a"], f["kind"]) for f in out], [("sw1 Et5", "intra"), ("sw1 Et7", "backbone")])
+        self.assertIn("C9", out[1]["message"])
+        # a link riding a Map: Exclude circuit is out of scope
+        out = checks.fabric_findings(lldp, devices, set(), {"C9"},
+                                     lambda d, i: traced.get((d, i), (("sw2", "Et1"), []) if i == "Et1" else (None, [])))
+        self.assertEqual([f["a"] for f in out], ["sw1 Et5"])
+
+
+class HistoryAndMetricsTests(TestCase):
+    def test_record_changes(self):
+        from .models import CircuitEvent
+        from .tasks import record_changes
+        def snap(status, results):
+            return {"circuits": [{"id": 7, "status": status,
+                                  "checks": [{"check": k, "status": v, "message": "m"} for k, v in results.items()]}]}
+        # first run: only what is not passing
+        self.assertEqual(record_changes(None, snap("active", {"lldp": "pass", "sflow": "fail"})), 1)
+        # unchanged: nothing; changed check and status: one each
+        self.assertEqual(record_changes(snap("active", {"lldp": "pass", "sflow": "fail"}),
+                                        snap("active", {"lldp": "pass", "sflow": "fail"})), 0)
+        self.assertEqual(record_changes(snap("active", {"lldp": "pass", "sflow": "fail"}),
+                                        snap("offline", {"lldp": "fail", "sflow": "fail"})), 2)
+        kinds = list(CircuitEvent.objects.filter(circuit_id=7).values_list("kind", "name", "old", "new"))
+        self.assertIn(("status", "", "active", "offline"), kinds)
+        self.assertIn(("check", "lldp", "pass", "fail"), kinds)
+
+    def test_metrics(self):
+        from .metrics import CircuitsCollector
+        with override_settings(CIRCUITS_SNAPSHOT_PATH=FIXTURE, LG_USE_FIXTURES=False):
+            fams = {f.name: f for f in CircuitsCollector().collect()}
+        failing = {s.labels["check"]: s.value for s in fams["sfmix_circuit_checks_failing"].samples}
+        self.assertEqual(failing["terminations"], 4)
+        self.assertEqual(failing["on_map"], 0)  # warnings are not failures
+        fabric = {s.labels["kind"]: s.value for s in fams["sfmix_circuit_fabric_findings"].samples}
+        self.assertEqual(fabric, {"backbone": 1, "intra": 0})
+        self.assertIn("sfmix_circuit_snapshot_timestamp_seconds", fams)

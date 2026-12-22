@@ -122,10 +122,11 @@ so the builder can trust NetBox instead of live LLDP.
 Because the builder trusts NetBox, NetBox must match the wire. Two tools, run by
 operators (and lintable in CI), enforce that:
 
-- **`scripts/netbox_backbone_lint.py`** — cross-checks live LLDP against NetBox.
+- **Portal circuit checks** (`portal/circuits/checks.py`, design doc 020) — cross-check live LLDP
+  (from the looking glass) against NetBox on a 30-minute schedule; results on `/admin/circuits/`.
   Every inter-site `peering_switch`↔`peering_switch` link must trace end-to-end
-  in NetBox; every intra-site inter-switch link must be cabled. Exits non-zero on
-  any gap (CI/pre-deploy gate).
+  in NetBox; every intra-site inter-switch link must be cabled. Gaps are listed on
+  the page and counted in `sfmix_circuit_fabric_findings`.
 - **`scripts/map_intra_cabling.py`** — reconciles intra-site inter-switch cabling
   from LLDP ground truth: CREATE missing direct cables, REPLACE stale cables
   (LLDP wins; `--plan` prompts, `--apply --yes` writes), SKIP interfaces not yet
@@ -169,7 +170,6 @@ scripts/
   map_kmz.py, map_kmz_mine.py, map_coarsen.py      offline KMZ pipeline (laptop)
   map_trace_path.py, map_boldyn_route.py           mining route helpers (laptop)
   map_circuits.py, map_intra_cabling.py            NetBox reconcilers (laptop/CI)
-  netbox_backbone_lint.py                          NetBox↔LLDP lint (laptop/CI)
 network-map/
   atlas_precise/          GITIGNORED  precise mined geometry
   basemap/                fetch_basemap.py, fetch_rights_of_way.py (laptop)

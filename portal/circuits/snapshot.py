@@ -20,7 +20,10 @@ import tempfile
 from django.conf import settings
 
 from dashboard import prom_client
+from dashboard.lg_client import LookingGlassClient
 from mapbuild import builder
+
+from . import checks
 
 log = logging.getLogger("circuits")
 
@@ -154,6 +157,62 @@ def apply_utilization(circuits, stats):
         c["util"] = worst
 
 
+def _bare(name):
+    """switch01.scl02.sfmix.org -> switch01.scl02 (NetBox device names)."""
+    suffix = "." + builder.DEVICE_DOMAIN
+    return name[:-len(suffix)] if name and name.endswith(suffix) else name
+
+
+def fetch_lldp(lg=None):
+    """({(device, ifname): (far device, far ifname)}, devices with neighbours).
+
+    Anonymous: the looking glass shows core ports to everyone, so the job needs
+    no user's token. A device with no neighbours at all counts as silent."""
+    lg = lg or LookingGlassClient()
+    lldp, devices = {}, set()
+    for d in lg.get_lldp_neighbors():
+        entries = (d.get("data") or []) if d.get("success", True) else []
+        dev = _bare(d.get("device"))
+        for e in entries:
+            if e.get("local_interface") and e.get("neighbor_device") and e.get("neighbor_port"):
+                lldp[(dev, e["local_interface"])] = (_bare(e["neighbor_device"]), e["neighbor_port"])
+                devices.add(dev)
+    return lldp, devices
+
+
+def load_map_tokens(path=None):
+    """Normalized circuit ids on the network map, or None if it is not built."""
+    try:
+        with open(path or settings.MAP_LINKS_OUTPUT) as f:
+            links = json.load(f).get("links", {})
+    except (OSError, ValueError):
+        return None
+    return {t for meta in links.values() for t in meta.get("circuit") or []}
+
+
+def _tracer(S, api):
+    """trace_far(device, ifname) -> (far (device, ifname) | None, [circuit cids])."""
+    def trace_far(dev, ifn):
+        r = S.get(api + "/dcim/interfaces/", params={"device": dev, "name": ifn}, timeout=40).json()
+        found = r.get("results") or []
+        if not found:
+            return None, []
+        tr = S.get("%s/dcim/interfaces/%d/trace/" % (api, found[0]["id"]), timeout=40).json() or []
+        cids = []
+        for hop in tr:
+            for side in (hop[0], hop[2]):
+                for nd in side or []:
+                    c = nd.get("circuit")
+                    if isinstance(c, dict) and c["cid"] not in cids:
+                        cids.append(c["cid"])
+        far = tr[-1][2] if tr else None
+        node = far[0] if far else None
+        if not node or "/dcim/interfaces/" not in (node.get("url") or ""):
+            return None, cids
+        return ((node.get("device") or {}).get("name"), node.get("name")), cids
+    return trace_far
+
+
 def build_snapshot(now=None):
     nb, S, api = builder._netbox_session()
     topology, speeds, port_circuits = builder.netbox_topology(nb, S, api)
@@ -191,19 +250,44 @@ def build_snapshot(now=None):
             "util": None,
         })
 
-    util_error = None
+    util_error, sflow_ports = None, None
     ports = [_prom_port(p) for c in circuits for l in c["links"] for p in (l["a"], l["z"]) if p]
     try:
-        apply_utilization(circuits, fetch_port_stats(ports))
+        stats = fetch_port_stats(ports)
+        apply_utilization(circuits, stats)
+        sflow_ports = {(_bare(h), i) for h, i in stats}
     except Exception as e:  # the page still works without utilization
         log.warning("circuit utilization unavailable", exc_info=True)
         util_error = str(e)
+
+    lldp, lldp_devices, lldp_error = {}, None, None
+    try:
+        lldp, lldp_devices = fetch_lldp()
+    except Exception as e:
+        log.warning("LLDP from the looking glass unavailable", exc_info=True)
+        lldp_error = str(e)
+
+    ctx = checks.Context(lldp=lldp, lldp_devices=lldp_devices, sflow_ports=sflow_ports,
+                         map_tokens=load_map_tokens())
+    for c in circuits:
+        c["checks"] = checks.run(c, ctx)
+
+    fabric = []
+    if lldp_devices is not None:
+        netbox_links = {frozenset([(l["node1"], l["port1"]), (l["node2"], l["port2"])])
+                        for l in topology.get("links", {}).values()}
+        excluded = {c["cid"] for c in circuits if "Map: Exclude" in c["tags"]}
+        fabric = checks.fabric_findings(
+            lldp, {n: builder.site_of(n) for n in topology.get("nodes", {})},
+            netbox_links, excluded, _tracer(S, api))
 
     now = now or datetime.datetime.now(datetime.timezone.utc)
     return {
         "generated_at": now.isoformat(timespec="seconds"),
         "netbox_url": ui,
         "utilization": {"window": "30d", "stat": "p95 of 5-minute means", "error": util_error},
+        "lldp_error": lldp_error,
+        "fabric": fabric,
         "circuits": circuits,
     }
 
@@ -217,11 +301,11 @@ def write_snapshot(snap, path=None):
     os.replace(tmp, path)
 
 
-def load_snapshot():
+def load_snapshot(fixtures=None):
     """The latest snapshot, or None if none has been built. In offline dev
     (DEBUG + LG_USE_FIXTURES) the synthetic fixture instead."""
     path = settings.CIRCUITS_SNAPSHOT_PATH
-    if getattr(settings, "LG_USE_FIXTURES", False):
+    if getattr(settings, "LG_USE_FIXTURES", False) if fixtures is None else fixtures:
         path = os.path.join(os.path.dirname(__file__), "devmock", "snapshot.json")
     try:
         with open(path) as f:

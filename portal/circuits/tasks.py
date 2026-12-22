@@ -1,12 +1,13 @@
-"""Django-Q2 task: refresh the Circuits page snapshot (design doc 020).
+"""Django-Q2 task: refresh the Circuits snapshot and run the checks
+(design doc 020). Runs on a schedule and on demand from the Circuits page.
 
-Runs on a schedule and on demand from the Circuits page. Returns a small
-summary (stored by Q2 as the task result) and raises on failure so Q2 records
-the traceback.
+Returns a small summary (stored by Q2 as the task result) and raises on
+failure so Q2 records the traceback.
 """
 import logging
 
 from . import snapshot
+from .models import CircuitEvent
 
 log = logging.getLogger("circuits")
 
@@ -15,14 +16,44 @@ TASK_FUNC = "circuits.tasks.refresh_snapshot"
 SCHEDULE_MINUTES = 30
 
 
+def record_changes(prev, snap):
+    """History entries for what changed since the previous snapshot: each
+    check whose result changed, and each NetBox status change. With no previous
+    snapshot (or a circuit new to it), only results that are not passing."""
+    before = {c["id"]: c for c in (prev or {}).get("circuits", [])}
+    events = []
+    for c in snap["circuits"]:
+        old = before.get(c["id"])
+        if old and old["status"] != c["status"]:
+            events.append(CircuitEvent(circuit_id=c["id"], kind=CircuitEvent.KIND_STATUS,
+                                       old=old["status"], new=c["status"]))
+        was = {r["check"]: r for r in (old or {}).get("checks", [])}
+        for r in c.get("checks", []):
+            prior = was.get(r["check"], {}).get("status", "")
+            if r["status"] == prior or (not prior and r["status"] == "pass"):
+                continue
+            events.append(CircuitEvent(circuit_id=c["id"], kind=CircuitEvent.KIND_CHECK,
+                                       name=r["check"], old=prior, new=r["status"],
+                                       message=r["message"]))
+    CircuitEvent.objects.bulk_create(events)
+    return len(events)
+
+
 def refresh_snapshot():
+    prev = snapshot.load_snapshot(fixtures=False)
     snap = snapshot.build_snapshot()
     snapshot.write_snapshot(snap)
+    changes = record_changes(prev, snap)
+    failing = sum(1 for c in snap["circuits"] for r in c.get("checks", []) if r["status"] == "fail")
     result = {
         "generated_at": snap["generated_at"],
         "circuits": len(snap["circuits"]),
         "links": sum(len(c["links"]) for c in snap["circuits"]),
+        "checks_failing": failing,
+        "fabric_findings": len(snap["fabric"]),
+        "history_entries": changes,
         "utilization_error": snap["utilization"]["error"],
+        "lldp_error": snap["lldp_error"],
     }
     log.info("circuits snapshot ok: %s", result)
     return result

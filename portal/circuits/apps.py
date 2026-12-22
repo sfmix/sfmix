@@ -9,6 +9,8 @@ class CircuitsConfig(AppConfig):
     verbose_name = "Circuits"
 
     def ready(self):
+        from . import metrics
+        metrics.register()
         # As mapbuild: skip schema-management commands, where the django_q
         # tables may not exist yet.
         if any(c in sys.argv for c in ("migrate", "makemigrations", "collectstatic",

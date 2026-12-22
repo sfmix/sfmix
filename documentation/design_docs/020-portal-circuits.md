@@ -1,6 +1,6 @@
 # 020 — Circuits in the portal
 
-Status: Rollout step 1 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`). Steps 2–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
+Status: Rollout steps 1–2 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks). Steps 3–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
 
 ## Problem
 
@@ -398,7 +398,15 @@ A circuit with no route is unknown, not separate, and the model reports it that 
 Step 1 as built: a scheduled job (every 30 minutes, and on demand) traces every core port in NetBox, as the map builder
 does, and queries Prometheus for each link's 30-day p95 and peak of 5-minute means. It writes one snapshot file to the
 `db` volume, and the page reads only that. A path that runs through two circuits via a passive site appears on both.
-The route, shared-risk, checks and history columns arrive with their steps.
+The route and shared-risk columns arrive with their steps.
+
+Step 2 as built: the same job runs the checks in `portal/circuits/checks.py` on every circuit: placeholder ID,
+terminations at both ends, cross-connect labels, traced from switch to switch, LLDP agrees, sFlow counters on its ports,
+and on the network map. LLDP comes from the looking glass anonymously, since core ports are public there. The
+backbone lint runs in the same pass and lists LLDP links that NetBox cannot trace; `netbox_backbone_lint.py` is gone. A
+changed result, or a NetBox status change, is written to the circuit's history (`CircuitEvent`). `/metrics/` exports
+`sfmix_circuit_checks_failing{check}`, `sfmix_circuit_fabric_findings{kind}` and
+`sfmix_circuit_snapshot_timestamp_seconds`. No alert rule yet.
 
 Later: NetBox webhooks, so checks run as soon as NetBox changes; the portal builds the public coarse routes; route
 access narrowed to administrators.

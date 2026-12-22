@@ -29,7 +29,7 @@
      "other": null,
      "xconnect_id": "XC-0001",
      "pp_info": "Panel 3 ports 1-2",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: EXF-1001",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop1",
@@ -45,7 +45,7 @@
      "other": null,
      "xconnect_id": "XC-0002",
      "pp_info": "MMR row 4",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: EXF-1001",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop2",
@@ -92,7 +92,58 @@
     "p95_pct": 77.5,
     "peak_pct": 88.0,
     "direction": "a_to_z"
-   }
+   },
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "terminations",
+     "title": "Terminations at both ends",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "xconnect_label",
+     "title": "Cross-connect cable labels",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "traced",
+     "title": "Traced from switch to switch",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "lldp",
+     "title": "LLDP agrees with NetBox",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "sflow",
+     "title": "sFlow counters on its ports",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "on_map",
+     "title": "On the network map",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 102,
@@ -195,7 +246,58 @@
     "p95_pct": 22.5,
     "peak_pct": 35.0,
     "direction": "a_to_z"
-   }
+   },
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "terminations",
+     "title": "Terminations at both ends",
+     "status": "fail",
+     "message": "A termination is not cabled; Z termination is not cabled.",
+     "blocking": false
+    },
+    {
+     "check": "xconnect_label",
+     "title": "Cross-connect cable labels",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "traced",
+     "title": "Traced from switch to switch",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "lldp",
+     "title": "LLDP agrees with NetBox",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "sflow",
+     "title": "sFlow counters on its ports",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "on_map",
+     "title": "On the network map",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 103,
@@ -219,7 +321,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: SMP-2001",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop2",
@@ -277,7 +379,58 @@
     "p95_pct": 41.0,
     "peak_pct": 77.0,
     "direction": "a_to_z"
-   }
+   },
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "terminations",
+     "title": "Terminations at both ends",
+     "status": "fail",
+     "message": "Z termination is not cabled.",
+     "blocking": false
+    },
+    {
+     "check": "xconnect_label",
+     "title": "Cross-connect cable labels",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "traced",
+     "title": "Traced from switch to switch",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "lldp",
+     "title": "LLDP agrees with NetBox",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "sflow",
+     "title": "sFlow counters on its ports",
+     "status": "fail",
+     "message": "No sFlow counters for switch01.pop4 Ethernet9/1.",
+     "blocking": false
+    },
+    {
+     "check": "on_map",
+     "title": "On the network map",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 104,
@@ -311,7 +464,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: SMP-2002",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop4",
@@ -359,7 +512,58 @@
     "p95_pct": 41.0,
     "peak_pct": 77.0,
     "direction": "a_to_z"
-   }
+   },
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "terminations",
+     "title": "Terminations at both ends",
+     "status": "fail",
+     "message": "A termination is not cabled.",
+     "blocking": false
+    },
+    {
+     "check": "xconnect_label",
+     "title": "Cross-connect cable labels",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "traced",
+     "title": "Traced from switch to switch",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "lldp",
+     "title": "LLDP agrees with NetBox",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "sflow",
+     "title": "sFlow counters on its ports",
+     "status": "fail",
+     "message": "No sFlow counters for switch01.pop4 Ethernet9/1.",
+     "blocking": false
+    },
+    {
+     "check": "on_map",
+     "title": "On the network map",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 105,
@@ -383,7 +587,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: DMO-3001",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop3",
@@ -399,7 +603,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: DMO-3001",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop4",
@@ -446,7 +650,58 @@
     "p95_pct": 0.0,
     "peak_pct": 2.0,
     "direction": "a_to_z"
-   }
+   },
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "terminations",
+     "title": "Terminations at both ends",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "xconnect_label",
+     "title": "Cross-connect cable labels",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "traced",
+     "title": "Traced from switch to switch",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "lldp",
+     "title": "LLDP agrees with NetBox",
+     "status": "fail",
+     "message": "no LLDP neighbour on switch01.pop3 Ethernet10/1 or switch01.pop4 Ethernet10/1.",
+     "blocking": false
+    },
+    {
+     "check": "sflow",
+     "title": "sFlow counters on its ports",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "on_map",
+     "title": "On the network map",
+     "status": "warn",
+     "message": "Not drawn on the network map. Tag it Map: Exclude if that is intended.",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 106,
@@ -486,7 +741,8 @@
     }
    },
    "links": [],
-   "util": null
+   "util": null,
+   "checks": []
   },
   {
    "id": 107,
@@ -510,7 +766,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: SMP-2003",
      "peer": {
       "kind": "interface",
       "device": "switch01.pop4",
@@ -545,7 +801,37 @@
      "util": {}
     }
    ],
-   "util": null
+   "util": null,
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "terminations",
+     "title": "Terminations at both ends",
+     "status": "fail",
+     "message": "Z termination is not cabled.",
+     "blocking": false
+    },
+    {
+     "check": "xconnect_label",
+     "title": "Cross-connect cable labels",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    },
+    {
+     "check": "traced",
+     "title": "Traced from switch to switch",
+     "status": "fail",
+     "message": "The trace from switch01.pop4 Ethernet12/1 does not reach a far switch.",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 108,
@@ -569,7 +855,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: DMO-3002",
      "peer": {
       "kind": "interface",
       "device": "switch02.pop2",
@@ -585,7 +871,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: DMO-3002",
      "peer": {
       "kind": "interface",
       "device": "switch02.pop3",
@@ -632,7 +918,16 @@
     "p95_pct": 0.0,
     "peak_pct": 0.0,
     "direction": "a_to_z"
-   }
+   },
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 109,
@@ -656,7 +951,7 @@
      "other": null,
      "xconnect_id": "",
      "pp_info": "",
-     "cable": "Cross-Connect: ...",
+     "cable": "Cross-Connect: TRN-4001",
      "peer": {
       "kind": "interface",
       "device": "router01.pop1",
@@ -668,7 +963,16 @@
     }
    },
    "links": [],
-   "util": null
+   "util": null,
+   "checks": [
+    {
+     "check": "placeholder_id",
+     "title": "Carrier circuit ID",
+     "status": "pass",
+     "message": "",
+     "blocking": false
+    }
+   ]
   },
   {
    "id": 110,
@@ -708,7 +1012,17 @@
     }
    },
    "links": [],
-   "util": null
+   "util": null,
+   "checks": []
+  }
+ ],
+ "lldp_error": null,
+ "fabric": [
+  {
+   "a": "switch02.pop1 Ethernet7/1",
+   "z": "switch01.pop2 Ethernet7/1",
+   "kind": "backbone",
+   "message": "no NetBox circuit on the path"
   }
  ]
 }

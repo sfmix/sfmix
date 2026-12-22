@@ -26,7 +26,7 @@ Inputs, all NetBox + committed geometry (no internal network needed):
   `basemap-water.json`, `basemap-roads.json`, `rights-of-way.json`.
 - KMZ-less links are routed over the committed transport corridors (`routing.infra_route`).
 
-NetBox honesty is enforced by `scripts/netbox_backbone_lint.py` (gate this in CI) and reconciled by
+NetBox honesty is checked by the portal's circuit checks (`/admin/circuits/`, every 30 minutes) and reconciled by
 `scripts/map_intra_cabling.py` + `scripts/map_circuits.py`.
 
 ---
@@ -86,7 +86,7 @@ and the traffic endpoint refreshes; the static shell is rebuilt only when page/J
    website via the Pages workflow.
 4. **Verify**: `curl <portal>/statistics/map/map.json` is the NetBox build; `/admin/map-build/`
    shows a green success; the public `/network-map/` renders with live util;
-   `netbox_backbone_lint.py` is green.
+   `/admin/circuits/` lists no untraced LLDP links.
 
 ---
 
