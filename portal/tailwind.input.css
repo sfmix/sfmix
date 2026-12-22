@@ -886,8 +886,11 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
   color: var(--color-primary-text); font-weight: 600; }
 .cx-sheet-bar { display: none; }
 @media (max-width: 1279px) {
+  /* align/justify stretch: browsers now honour self-start on fixed boxes, which shrank the
+     sheet to its content height so it overflowed the screen instead of scrolling */
   .cx-sheet { position: fixed; inset: 0; z-index: 60; overflow-y: auto; border-radius: 0;
-    border: 0; padding-top: 0; overscroll-behavior: contain; }
+    border: 0; padding-top: 0; overscroll-behavior: contain; align-self: stretch; justify-self: stretch;
+    height: auto; max-height: 100dvh; }
   .cx-sheet-bar { display: flex; position: sticky; top: 0; z-index: 1; align-items: center;
     justify-content: space-between; gap: .75rem; margin: 0 -1.25rem 1rem; padding: .75rem 1.25rem;
     background: var(--color-surface); border-bottom: 1px solid var(--color-border); }

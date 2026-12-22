@@ -300,6 +300,13 @@ class CheckTests(SimpleTestCase):
         self.assertTrue(r["sflow"][1].startswith("Before Activate: No sFlow counters"))
         self.assertEqual(self.results(_circuit(), _ctx(sflow_ports=set()))["sflow"][0], "fail")
 
+    def test_failures_at_a_site_not_live_yet_are_warnings(self):
+        c = _circuit()
+        c["terminations"]["Z"].update({"site_status": "planned", "peer": None, "cable": None})
+        r = self.results(c)
+        self.assertEqual(r["terminations"][0], "warn")
+        self.assertTrue(r["terminations"][1].startswith("Before pop2 is live: Z termination is not cabled"))
+
     def test_placeholder(self):
         self.assertEqual(self.results(_circuit(cid="acme-placeholder-02"))["placeholder_id"][0], "fail")
 
@@ -380,3 +387,16 @@ class HistoryAndMetricsTests(TestCase):
         fabric = {s.labels["kind"]: s.value for s in fams["sfmix_circuit_fabric_findings"].samples}
         self.assertEqual(fabric, {"backbone": 1, "intra": 0})
         self.assertIn("sfmix_circuit_snapshot_timestamp_seconds", fams)
+
+
+class SheetCssTests(SimpleTestCase):
+    def test_narrow_sheet_fills_the_screen_so_it_scrolls(self):
+        # The aside carries Tailwind's self-start for the desktop grid; browsers apply it to fixed
+        # boxes too, shrinking the sheet to its content height so the bottom was unreachable.
+        from django.conf import settings
+        import re
+        css = open(os.path.join(settings.BASE_DIR, "static", "css", "tailwind.css")).read()
+        rule = re.search(r"\.cx-sheet\{([^}]*)\}", css).group(1)
+        self.assertIn("position:fixed", rule)
+        self.assertRegex(rule, r"place-self:stretch|align-self:stretch")
+        self.assertIn("max-height:100dvh", rule)

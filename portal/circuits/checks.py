@@ -6,7 +6,9 @@ apply depends on the circuit's status and type.
 
 A circuit in provisioning (delivered or ordered, not yet in service) runs the
 in-service checks too, as its turn-up list: there a failure is only a warning,
-because nothing is broken until the circuit is marked active.
+because nothing is broken until the circuit is marked active. The same goes
+for a circuit that ends at a site NetBox has as planned or staging: the far end
+is not built yet, whatever the circuit's own status says.
 
 For now nothing blocks: each check's ``blocking`` flag is off, so a failure
 shows as a warning on the page. Turning one on is a one-line change here, once
@@ -26,6 +28,8 @@ PASS, WARN, FAIL = "pass", "warn", "fail"
 BACKBONE_TYPES = frozenset({"dark-fiber", "transport"})
 IN_SERVICE = frozenset({"active", "offline"})
 BUILT = IN_SERVICE | {"provisioning"}
+
+SITE_NOT_LIVE = frozenset({"planned", "staging"})
 
 PLACEHOLDER_RE = re.compile(r"-placeholder-\d+$")
 XCONNECT_PREFIX = "Cross-Connect: "
@@ -75,9 +79,13 @@ def applicable(circuit):
 def run(circuit, ctx):
     """[{check, title, status, message, blocking}] for one circuit."""
     out = []
+    not_live = sorted(t["site"] for t in circuit["terminations"].values()
+                      if t.get("site") and t.get("site_status") in SITE_NOT_LIVE)
     for c in applicable(circuit):
         status, message = c.func(circuit, ctx)
-        if status == FAIL and circuit["status"] == "provisioning":
+        if status == FAIL and not_live:
+            status, message = WARN, "Before %s is live: %s" % (" and ".join(not_live), message)
+        elif status == FAIL and circuit["status"] == "provisioning":
             status, message = WARN, "Before Activate: " + message
         out.append({"check": c.name, "title": c.title, "status": status,
                     "message": message, "blocking": c.blocking})

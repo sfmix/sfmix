@@ -58,6 +58,7 @@ def _termination(t, sites):
     return {
         "site": slug,
         "site_name": sites.get(slug, {}).get("name") if slug else None,
+        "site_status": sites.get(slug, {}).get("status") if slug else None,
         "other": None if site else (t.get("termination") or {}).get("display"),
         "xconnect_id": t.get("xconnect_id") or "",
         "pp_info": t.get("pp_info") or "",
@@ -217,7 +218,8 @@ def build_snapshot(now=None):
     nb, S, api = builder._netbox_session()
     topology, speeds, port_circuits = builder.netbox_topology(nb, S, api)
     sites = {s["slug"]: {"name": s.get("description") or s.get("facility") or s["name"],
-                         "lon": s.get("longitude"), "lat": s.get("latitude")}
+                         "lon": s.get("longitude"), "lat": s.get("latitude"),
+                         "status": _choice(s.get("status"))}
              for s in builder.nb_get_all(S, api, "/dcim/sites/")}
     terms = {}
     for t in builder.nb_get_all(S, api, "/circuits/circuit-terminations/"):
