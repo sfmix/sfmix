@@ -21,6 +21,7 @@ changes.
 | `portal/` | Participant portal, portal.sfmix.org | Django |
 | `website/` | sfmix.org, GitHub Pages | Hugo |
 | `network-map/` | MapLibre network/subway map | JS + Python build |
+| `sflow-demand/` | Backbone demand by switch pair from sFlow (doc 021), behind the sFlow tee | Rust (cargo) |
 | `scripts/` | NetBox / discovery / ops utilities | Python 3.12 (pipenv) |
 | `terraform/authentik/` | login.sfmix.org (authentik) config | Terraform |
 | `documentation/` | Public docs + numbered design docs | Markdown |

@@ -1,0 +1,8 @@
+---
+# sFlow on the metrics host (design doc 021): sFlow-RT, the pmacct tee in front
+# of it, and sflow-demand. Build sflow-demand first:
+#   cd sflow-demand && cargo build --release --target x86_64-unknown-linux-musl
+- name: sFlow collectors
+  hosts: metrics
+  roles:
+    - sflow_rt

@@ -5,3 +5,25 @@
     name: sflow-rt
     restart: true
     state: started
+
+- name: Restart sflow-demand
+  become: true
+  ansible.builtin.systemd_service:
+    name: sflow-demand
+    state: restarted
+    daemon_reload: true
+
+# After sFlow-RT is recreated: it may not keep the topology or the member map
+# over a restart, and their cron jobs run only every 12 hours (doc 021, step 2).
+- name: Push topology and members to sflow-rt
+  become: true
+  become_user: sfmix
+  ansible.builtin.shell: |
+    set -e
+    for i in $(seq 60); do curl -fsS -o /dev/null http://localhost:8008/version && break; sleep 2; done
+    /home/sfmix/topology.py
+    curl -fsS -o "$HOME/participants.json" https://lg.sfmix.org/api/v1/participants.json
+    curl -fsS -d @"$HOME/participants.json" -X PUT -H "Content-Type: application/json" \
+      http://localhost:8008/app/ixp-metrics/scripts/metrics.js/members/json
+  args:
+    executable: /bin/bash

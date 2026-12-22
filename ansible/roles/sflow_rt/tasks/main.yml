@@ -38,6 +38,102 @@
     group: root
     mode: "0664"
 
+# ── sflow-demand (doc 021): before the cutover, so it is listening first ────
+- name: "sflow-demand: check the binary was built"
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ sflow_demand_binary_src }}"
+  register: sflow_demand_local
+
+- name: "sflow-demand: assert the binary was built"
+  ansible.builtin.assert:
+    that: sflow_demand_local.stat.exists
+    fail_msg: "Build it first: cd sflow-demand && cargo build --release --target x86_64-unknown-linux-musl"
+
+- name: "sflow-demand: directory for the switch map (topology.py writes it)"
+  become: true
+  ansible.builtin.file:
+    path: "{{ sflow_demand_dir }}"
+    state: directory
+    owner: sfmix
+    group: sfmix
+    mode: u=rwx,go=rx
+
+- name: "sflow-demand: install the binary"
+  become: true
+  ansible.builtin.copy:
+    src: "{{ sflow_demand_binary_src }}"
+    dest: /usr/local/bin/sflow-demand
+    owner: root
+    group: root
+    mode: u=rwx,go=rx
+  notify: Restart sflow-demand
+
+- name: "sflow-demand: systemd unit"
+  become: true
+  ansible.builtin.template:
+    src: sflow-demand.service.j2
+    dest: /etc/systemd/system/sflow-demand.service
+    owner: root
+    group: root
+    mode: u=rw,go=r
+  notify: Restart sflow-demand
+
+- name: "sflow-demand: enable and start"
+  become: true
+  ansible.builtin.systemd_service:
+    name: sflow-demand
+    enabled: true
+    state: started
+    daemon_reload: true
+  ignore_errors: "{{ ansible_check_mode }}"  # the unit does not exist yet in a dry run
+
+# ── The tee (doc 021): staged before sFlow-RT moves, started right after ─────
+- name: "sflow-tee: directory"
+  become: true
+  ansible.builtin.file:
+    path: /opt/sflow-tee
+    state: directory
+    owner: root
+    group: root
+    mode: u=rwx,go=rx
+
+- name: "sflow-tee: config"
+  become: true
+  ansible.builtin.copy:
+    dest: /opt/sflow-tee/sfacctd.conf
+    owner: root
+    group: root
+    mode: u=rw,go=r
+    content: |
+      ! Managed by Ansible (sflow_rt role). Design doc 021: copy every sFlow
+      ! datagram, whole and unfiltered, to each receiver in receivers.lst.
+      daemonize: false
+      sfacctd_port: 6343
+      sfacctd_pipe_size: 16777216
+      plugins: tee[all]
+      tee_receivers[all]: /etc/pmacct/receivers.lst
+  register: sflow_tee_conf
+
+- name: "sflow-tee: receivers"
+  become: true
+  ansible.builtin.copy:
+    dest: /opt/sflow-tee/receivers.lst
+    owner: root
+    group: root
+    mode: u=rw,go=r
+    content: |
+      {% for r in sflow_tee_receivers %}
+      id={{ loop.index }}  ip={{ r }}
+      {% endfor %}
+  register: sflow_tee_receivers_file
+
+- name: "sflow-tee: pull {{ sflow_tee_image }}"
+  community.docker.docker_image:
+    name: "{{ sflow_tee_image }}"
+    source: pull
+
 - name: "Sflow-rt: run container: {{ sflow_rt_docker_container }}"
   community.docker.docker_container:
     name: sflow-rt
@@ -45,7 +141,10 @@
     restart_policy: unless-stopped
     network_mode: host
     user: nobody
+    # sFlow arrives from the tee on loopback (doc 021); sFlow-RT still names
+    # each switch by the agent address inside the datagram.
     command: >-
+      -Dsflow.port={{ sflow_rt_sflow_port }}
       -Dixp.syslog.host=127.0.0.1
       -Dixp.bogons=yes
 # -Dixp.bgp.router=100.64.0.18
@@ -56,6 +155,25 @@
     volumes:
       - "{{ sflow_rt_store_dir }}:/sflow-rt/store"
       - /opt/sflow-rt/swkey.json:/sflow-rt/swkey.json
+  notify: Push topology and members to sflow-rt
+
+
+- name: "sflow-tee: run container (right after sFlow-RT, which now listens on {{ sflow_rt_sflow_port }})"
+  community.docker.docker_container:
+    name: sflow-tee
+    image: "{{ sflow_tee_image }}"
+    restart_policy: unless-stopped
+    network_mode: host
+    volumes:
+      - /opt/sflow-tee:/etc/pmacct:ro
+    restart: "{{ sflow_tee_conf.changed }}"
+
+# A changed receivers.lst reloads in place: SIGUSR2, sent with docker exec
+# (docker kill --signal would mark the container manually stopped).
+- name: "sflow-tee: reload receivers"
+  when: sflow_tee_receivers_file.changed and not sflow_tee_conf.changed
+  ansible.builtin.command: docker exec sflow-tee sh -c 'kill -USR2 1'
+  changed_when: true
 
 - name: "Install ~/sfmix/topology.py requirements"
   become: true

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import netrc
 import os
 import pyeapi
@@ -17,6 +18,10 @@ NETBOX_TOKEN_FILE = os.path.expanduser("~/.netbox_api_token")
 
 # sFlow-RT REST API
 RT = "http://metrics.sfo02.sfmix.org:8008/topology/json"
+
+# Switch map for sflow-demand (design doc 021): each switch's sFlow agent
+# address and VXLAN source (VTEP) address. sflow-demand rereads it on change.
+SWITCH_MAP = "{{ sflow_demand_switch_map }}"
 
 netrc_file = netrc.netrc()
 auth_info = netrc_file.authenticators(NETRC_HOST)
@@ -55,6 +60,7 @@ topology = {"nodes": nodes, "links": links}
 
 linknames = {}
 portGroups = {}
+demand_map = {}
 
 
 def getInfo(ip):
@@ -85,6 +91,9 @@ def getInfo(ip):
     dev = {}
     nodes[hostname] = dev
     dev["agent"] = agentAddr
+    vxlan = ifaces.get("Vxlan1") or {}
+    demand_map[hostname.split(".sfmix.org")[0]] = {
+        "agents": [agentAddr], "vteps": [vxlan["srcIpAddr"]] if vxlan.get("srcIpAddr") else []}
     ports = {}
     dev["ports"] = ports
 
@@ -162,6 +171,27 @@ def getInternalLinks():
                         lagno = lagno + 1
 
 
+
+def write_switch_map(reached, wanted):
+    """Write sflow-demand's switch map: the switches reached this run, plus the
+    previous entry of any NetBox switch that was skipped, so one unreachable
+    switch does not drop out of the demand matrix."""
+    try:
+        with open(SWITCH_MAP) as fh:
+            old = {s["name"]: s for s in json.load(fh)["switches"]}
+    except (OSError, ValueError, KeyError):
+        old = {}
+    wanted_short = {w.split(".sfmix.org")[0] for w in wanted}
+    switches = [dict(name=n, **v) for n, v in sorted(reached.items())]
+    switches += [s for n, s in sorted(old.items()) if n not in reached and n in wanted_short]
+    tmp = SWITCH_MAP + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump({"switches": switches}, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, SWITCH_MAP)
+
+
 try:
     SWITCHES = get_peering_switches()
 except Exception as e:
@@ -196,6 +226,13 @@ if skipped:
 
 getInternalLinks()
 
+# Before the sFlow-RT push, so a failed push never holds back the demand map.
+try:
+    write_switch_map(demand_map, SWITCHES)
+except Exception as e:
+    print("Exception writing %s: %r" % (SWITCH_MAP, e))
+    sys.exit(7)
+
 try:
     r = requests.put(RT, json=topology)
     if r.status_code != 204:
@@ -204,3 +241,4 @@ try:
 except Exception as e:
     print("Exception connecting to %s: %r" % (RT, e))
     sys.exit(4)
+

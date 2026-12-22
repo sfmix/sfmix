@@ -1,0 +1,22 @@
+# Managed by Ansible (sflow_rt role). Design doc 021, "Demand collector".
+[Unit]
+Description=sflow-demand: backbone demand by switch pair and VNI, from sFlow
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/sflow-demand --switch-map {{ sflow_demand_switch_map }} --listen 127.0.0.1:{{ sflow_demand_sflow_port }} --metrics {{ sflow_demand_metrics_listen }} --max-entries 4096 --max-switches 256
+DynamicUser=yes
+Restart=always
+RestartSec=5
+MemoryMax=64M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadOnlyPaths={{ sflow_demand_dir }}
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

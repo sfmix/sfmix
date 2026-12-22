@@ -2,6 +2,22 @@
 sflow_rt_store_dir: /opt/sflow-rt/store
 sflow_rt_docker_container: sflow/ixp-metrics
 
+# Design doc 021: the switches send to 6343, where a pmacct tee copies every
+# datagram to sFlow-RT (6344) and sflow-demand (6345), both on loopback.
+sflow_rt_sflow_port: 6344
+sflow_tee_image: pmacct/sfacctd:v1.7.9
+sflow_tee_receivers:
+  - "127.0.0.1:{{ sflow_rt_sflow_port }}"
+  - "127.0.0.1:{{ sflow_demand_sflow_port }}"
+
+# sflow-demand: a static musl binary built locally (cargo build --release
+# --target x86_64-unknown-linux-musl in sflow-demand/), copied here.
+sflow_demand_binary_src: "{{ playbook_dir }}/../sflow-demand/target/x86_64-unknown-linux-musl/release/sflow-demand"
+sflow_demand_sflow_port: 6345
+sflow_demand_metrics_listen: "127.0.0.1:9466"
+sflow_demand_dir: /opt/sflow-demand
+sflow_demand_switch_map: "{{ sflow_demand_dir }}/switch-map.json"
+
 # Weathermap auto-refresh (metro-ring layout regenerated from LLDP topology).
 weathermap_dashboard_uid: ea655e4f-1813-45cc-ae3f-5407ae5510c6
 weathermap_dashboard_title: "Weathermap"

@@ -138,6 +138,15 @@ scrape_configs:
           - source_labels: ['agent', 'datasource']
             separator: ':'
             target_label: instance
+    # Backbone demand by switch pair and VNI (design doc 021), from sflow-demand
+    # behind the sFlow tee on this host.
+    - job_name: sflow-demand
+      scrape_interval: 15s
+      static_configs:
+      - targets:
+          - 127.0.0.1:9466
+        labels:
+          instance: metrics.sfo02.sfmix.org
     - job_name: sflow-rt-ixp-metrics
       metrics_path: /app/ixp-metrics/scripts/metrics.js/prometheus/txt
       scheme: http
