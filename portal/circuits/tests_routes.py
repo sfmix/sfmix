@@ -16,6 +16,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from . import checks, routes, tasks
+from . import kmz as K
 from .models import CircuitEvent, CircuitRoute, RouteFile, RouteFileCircuit, RouteProposal
 from .tests_kmz import _line, kml_doc, kmz_bytes
 
@@ -243,8 +244,74 @@ class ReviewTests(RouteTestCase):
         p = self.proposal()
         p.method = "graph"
         p.save()
-        routes.accept(p, "op@example.org")
+        routes.accept(p, "op@example.org", SNAP)
         self.assertEqual(CircuitRoute.objects.get().trust, "derived")
+
+    def _upload_with_context(self, name="exf-1001 network.kmz", route_name="EXF-1001 route", seed=1):
+        far = [(POP1[0] + 0.08, POP1[1] + 0.05), (POP2[0] + 0.09, POP2[1] + 0.06)]
+        data = kmz_bytes(kml_doc([(route_name, _line(POP1, POP2, n=40, seed=seed)),
+                                  ("Someone else's ring", far)]))
+        rf, _c, _w = routes.store(data, name, RouteFile.AS_BUILT, "op@example.org", [CIRCUIT])
+        routes.propose([CIRCUIT], SNAP)
+        return rf, RouteProposal.objects.get(circuit_id=CIRCUIT, file=rf)
+
+    def test_accept_keeps_the_original_and_a_canonical_trimmed_file(self):
+        original, p = self._upload_with_context()
+        self.login(ADMIN)
+        r = self.client.post("/admin/circuits/%d/route/accept/%d/" % (CIRCUIT, p.id), follow=True)
+        self.assertContains(r, "Canonical file")
+        route = CircuitRoute.objects.get(circuit_id=CIRCUIT)
+        canon = route.canonical
+        self.assertEqual((route.file, canon.trimmed_from, canon.kind), (original, original, original.kind))
+        self.assertTrue(canon.name.startswith("EXF-1001"))
+        for rf in (original, canon):  # both kept, both private
+            self.assertEqual(stat.S_IMODE(os.stat(routes.file_path(rf)).st_mode), 0o600)
+        kml = K.kml_from_bytes(routes.read(canon))
+        self.assertIn("EXF-1001 route", kml)
+        self.assertNotIn("Someone else", kml)
+        self.assertIn("Someone else", K.kml_from_bytes(routes.read(original)))
+        dl = self.client.get("/admin/circuits/routes/files/%d/" % canon.id)
+        self.assertEqual(b"".join(dl.streaming_content), routes.read(canon))
+        # The canonical file is not a second carrier file, and is never mined.
+        self.assertEqual(routes.summary()[CIRCUIT], {"trust": "as-built", "files": 1, "waiting": 0})
+        routes.propose([CIRCUIT], SNAP)
+        self.assertFalse(RouteProposal.objects.filter(file=canon).exists())
+        self.assertIn("Canonical file: %s" % canon.name, CircuitEvent.objects.filter(name="route").first().message)
+
+    def test_a_new_decision_replaces_the_trimmed_file_but_not_originals(self):
+        first, p1 = self._upload_with_context()
+        routes.accept(p1, "op@example.org", SNAP)
+        old = CircuitRoute.objects.get().canonical
+        second, p2 = self._upload_with_context("exf-1001 v2.kmz", "EXF-1001 reroute", seed=7)
+        with self.captureOnCommitCallbacks(execute=True):
+            routes.accept(p2, "op@example.org", SNAP)
+        new = CircuitRoute.objects.get().canonical
+        self.assertEqual(new.trimmed_from, second)
+        self.assertFalse(RouteFile.objects.filter(id=old.id).exists())
+        self.assertFalse(os.path.exists(os.path.join(self.routes_dir, old.sha256)))
+        for rf in (first, second):
+            self.assertTrue(os.path.exists(routes.file_path(rf)))
+
+    def test_mark_none_drops_the_trimmed_file(self):
+        original, p = self._upload_with_context()
+        routes.accept(p, "op@example.org", SNAP)
+        canon = CircuitRoute.objects.get().canonical
+        with self.captureOnCommitCallbacks(execute=True):
+            routes.mark_none(CIRCUIT, "op@example.org", "carrier wave")
+        self.assertFalse(RouteFile.objects.filter(id=canon.id).exists())
+        self.assertFalse(os.path.exists(os.path.join(self.routes_dir, canon.sha256)))
+        self.assertTrue(RouteFile.objects.filter(id=original.id).exists())
+
+    def test_a_trim_that_changes_the_route_is_not_kept(self):
+        _original, p = self._upload_with_context()
+        with mock.patch.object(routes.trim, "trim_checked", return_value=(None, {}, 400.0)):
+            self.login(ADMIN)
+            r = self.client.post("/admin/circuits/%d/route/accept/%d/" % (CIRCUIT, p.id), follow=True)
+        self.assertContains(r, "no canonical file: the trimmed file mines to a different route (400 m off)")
+        self.assertContains(r, "Accept again")
+        route = CircuitRoute.objects.get()
+        self.assertEqual((route.trust, route.canonical), ("as-built", None))
+        self.assertEqual(RouteFile.objects.count(), 1)
 
     def test_mark_none(self):
         self.login(ADMIN)
@@ -262,7 +329,7 @@ class ReviewTests(RouteTestCase):
         self.assertIn("No route on file", status()["message"])
         p = self.proposal()
         self.assertEqual((status()["status"], status()["message"]), ("warn", "1 proposal(s) waiting for review."))
-        routes.accept(p, "op@example.org")
+        routes.accept(p, "op@example.org", SNAP)
         self.assertEqual(status()["status"], "pass")
 
     def test_circuits_page_shows_route_state(self):

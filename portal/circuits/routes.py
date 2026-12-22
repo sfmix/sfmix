@@ -11,6 +11,9 @@ operators only (policy.ROUTE_VIEWERS), never participants or the public.
   Slack: the public map build never imports this module (a test checks).
 - The volume is in the fleet backups (doc 013), so access to the backup host
   counts as access to the routes.
+- Accepting a route also stores a copy of its file trimmed to that circuit
+  (trim.py): the canonical reference for automation and shared-risk analysis.
+  The carrier's original stays.
 """
 import hashlib
 import logging
@@ -20,11 +23,12 @@ import tempfile
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from mapbuild import circuits as circ
 
 from . import kmz as K
-from . import mining
+from . import mining, trim
 from .models import CircuitEvent, CircuitRoute, RouteFile, RouteFileCircuit, RouteProposal
 
 log = logging.getLogger("circuits")
@@ -156,7 +160,8 @@ def propose(circuit_ids, snap):
     found = 0
     for cid in circuit_ids:
         hint = by_id.get(cid)
-        for link in RouteFileCircuit.objects.filter(circuit_id=cid).select_related("file"):
+        links = RouteFileCircuit.objects.filter(circuit_id=cid, file__trimmed_from=None).select_related("file")
+        for link in links:
             rf = link.file
             if hint is None:
                 result = {"path": None, "method": "", "a_gap_m": None, "z_gap_m": None,
@@ -178,21 +183,88 @@ def propose(circuit_ids, snap):
     return found
 
 
-def accept(proposal, actor):
-    """Make a proposal the circuit's route. A graph route is derived; otherwise
-    the file's kind says how far to trust it."""
+def _store_trimmed(source, circuit_id, cid, data, actor):
+    """Keep a trimmed file as its own RouteFile, linked to one circuit."""
+    digest = hashlib.sha256(data).hexdigest()
+    name = "%s route.kmz" % re.sub(r"[^A-Za-z0-9._-]+", "-", cid).strip("-")
+    rf, _created = RouteFile.objects.get_or_create(
+        sha256=digest,
+        defaults={"name": name, "size": len(data), "kind": source.kind, "uploaded_by": actor,
+                  "trimmed_from": source, "note": "Trimmed from %s when its route was accepted." % source.name})
+    path = file_path(rf)
+    if not os.path.exists(path):
+        _write_private(path, data)
+    RouteFileCircuit.objects.get_or_create(file=rf, circuit_id=circuit_id)
+    return rf
+
+
+def _drop_if_orphan(rf):
+    """Delete a trimmed file nothing points at any more. Originals are never
+    deleted here."""
+    if rf is None or rf.trimmed_from_id is None or rf.canonical_for.exists():
+        return
+    path = file_path(rf)
+    rf.delete()
+
+    def unlink():
+        if os.path.exists(path):
+            os.unlink(path)
+    transaction.on_commit(unlink)
+
+
+def make_canonical(proposal, hint, cid_name):
+    """(trimmed KMZ bytes, report, drift) for an accepted proposal; bytes None
+    when the trimmed file would not give back the route."""
+    src = proposal.file
+    kml, rep, drift = trim.trim_checked(
+        [(src.name, K.kml_from_bytes(read(src)))], proposal.path, hint,
+        "%s %s to %s" % (cid_name, hint["a_site"], hint["z_site"]),
+        "Route of %s, trimmed by the SFMIX portal on %s from the carrier's file. Kept: the carrier's lines "
+        "along this route and its points at the two sites; every vertex is the carrier's own. Carrier data "
+        "under NDA: SFMIX operators only." % (cid_name, timezone.now().date().isoformat()))
+    return (trim.kmz_bytes(kml) if kml else None), rep, drift
+
+
+def accept(proposal, actor, snap):
+    """Make a proposal the circuit's route, and store its file trimmed to this
+    circuit as the canonical one. A graph route is derived; otherwise the file's
+    kind says how far to trust it. Returns (canonical RouteFile or None, why not)."""
     trust = CircuitRoute.DERIVED if proposal.method == "graph" else proposal.file.kind
+    hint = hints(snap or {}).get(proposal.circuit_id)
+    data, why = None, ""
+    if hint is None or not (hint["a_coords"] and hint["z_coords"]):
+        why = "the circuit or its site locations are not in the snapshot"
+    else:
+        try:
+            data, rep, drift = make_canonical(proposal, hint, hint["cid"])
+            if data is None:
+                why = ("the trimmed file mines to a different route (%s m off)" % (
+                    "%.0f" % drift if drift is not None else "nothing found"))
+        except Exception as e:  # trimming must never block a decision
+            log.warning("trimming route file %s for circuit %s failed: %s", proposal.file_id,
+                        proposal.circuit_id, e)
+            why = "trimming failed: %s" % e
     with transaction.atomic():
         prev = CircuitRoute.objects.filter(circuit_id=proposal.circuit_id).first()
+        old_canonical = prev.canonical if prev else None
+        canonical = (_store_trimmed(proposal.file, proposal.circuit_id, hint["cid"], data, actor)
+                     if data else None)
         CircuitRoute.objects.update_or_create(
             circuit_id=proposal.circuit_id,
             defaults={"trust": trust, "file": proposal.file, "path": proposal.path,
-                      "decided_by": actor, "note": ""})
+                      "canonical": canonical, "decided_by": actor, "note": ""})
         CircuitEvent.objects.create(
             circuit_id=proposal.circuit_id, kind=CircuitEvent.KIND_ROUTE, name="route",
             old=prev.trust if prev else "", new=trust,
-            message="Accepted the path from %s (%s)" % (proposal.file.name, proposal.method),
+            message="Accepted the path from %s (%s). %s" % (
+                proposal.file.name, proposal.method,
+                "Canonical file: %s, %d line(s) and %d point(s) kept." % (
+                    canonical.name, len(rep["lines"]), len(rep["points"])) if canonical
+                else "No canonical file: %s." % why),
             actor=actor)
+        if old_canonical is not None and old_canonical != canonical:
+            _drop_if_orphan(old_canonical)
+    return canonical, why
 
 
 def mark_none(circuit_id, actor, note=""):
@@ -201,21 +273,23 @@ def mark_none(circuit_id, actor, note=""):
         prev = CircuitRoute.objects.filter(circuit_id=circuit_id).first()
         CircuitRoute.objects.update_or_create(
             circuit_id=circuit_id,
-            defaults={"trust": CircuitRoute.NONE, "file": None, "path": None,
+            defaults={"trust": CircuitRoute.NONE, "file": None, "path": None, "canonical": None,
                       "decided_by": actor, "note": note})
         CircuitEvent.objects.create(
             circuit_id=circuit_id, kind=CircuitEvent.KIND_ROUTE, name="route",
             old=prev.trust if prev else "", new=CircuitRoute.NONE, message=note, actor=actor)
+        if prev and prev.canonical:
+            _drop_if_orphan(prev.canonical)
 
 
 def summary():
     """{circuit id: {trust, files, waiting}}: what the page and the route check
-    need, without any geometry. ``waiting``: proposals with a path that are not
+    need, without any geometry. ``files`` counts carrier files, not trimmed ones. ``waiting``: proposals with a path that are not
     the accepted one."""
     out = {}
     for r in CircuitRoute.objects.all():
         out.setdefault(r.circuit_id, {})["trust"] = r.trust
-    for l in RouteFileCircuit.objects.all():
+    for l in RouteFileCircuit.objects.filter(file__trimmed_from=None):
         d = out.setdefault(l.circuit_id, {})
         d["files"] = d.get("files", 0) + 1
     accepted = {(r.circuit_id, r.file_id) for r in CircuitRoute.objects.exclude(file=None)}

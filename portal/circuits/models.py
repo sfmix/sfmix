@@ -50,6 +50,10 @@ class RouteFile(models.Model):
     uploaded_by = models.CharField(max_length=254)
     uploaded_at = models.DateTimeField(auto_now_add=True)
     note = models.TextField(blank=True)
+    trimmed_from = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.CASCADE, related_name="trimmed",
+        help_text="Set on a file the portal trimmed to one circuit when its route was accepted "
+                  "(trim.py); the carrier's original is kept. Deleting an original deletes these.")
 
     class Meta:
         ordering = ["-uploaded_at", "-id"]
@@ -91,7 +95,11 @@ class CircuitRoute(models.Model):
 
     as-built: the carrier's as-built file; proposed: a planned route the
     carrier sent; derived: routed over a carrier's network map rather than
-    drawn for this circuit; none: no route file exists (``path`` is None)."""
+    drawn for this circuit; none: no route file exists (``path`` is None).
+
+    ``file`` is the carrier file the route was mined from. ``canonical`` is the
+    file trimmed from it on accept, holding only this circuit: the reference for
+    automation and shared-risk analysis, alongside ``path``."""
 
     AS_BUILT, PROPOSED, DERIVED, NONE = "as-built", "proposed", "derived", "none"
     TRUST = [(AS_BUILT, "As-built"), (PROPOSED, "Proposed"), (DERIVED, "Derived"), (NONE, "None")]
@@ -101,6 +109,8 @@ class CircuitRoute(models.Model):
     file = models.ForeignKey(RouteFile, null=True, blank=True, on_delete=models.PROTECT,
                              related_name="routes")
     path = models.JSONField(null=True)
+    canonical = models.ForeignKey(RouteFile, null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name="canonical_for")
     decided_by = models.CharField(max_length=254)
     decided_at = models.DateTimeField(auto_now=True)
     note = models.TextField(blank=True)

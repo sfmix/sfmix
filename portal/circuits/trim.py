@@ -23,6 +23,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from . import kmz as K
+from . import mining
 
 KML_NS = "http://www.opengis.net/kml/2.2"
 # Prefixes carrier files use without always declaring them.
@@ -41,6 +42,7 @@ EXACT_M = 1          # ... and this close, it is one the route was mined from
 MIN_RUN_M = 30       # shorter stretches are crossings, not the route
 NEW_COVER_M = 50     # a stretch is kept if it adds this much route not yet covered
 SITE_POINT_M = 300   # the point kept for a site must be this close to it
+SAME_ROUTE_M = 30    # a trimmed file must mine back to within this of the route
 
 _GEOM = {"LineString", "Point", "Polygon", "MultiGeometry", "LinearRing", "Track", "MultiTrack", "Model"}
 
@@ -363,6 +365,16 @@ def trim(docs, path, a_ll, z_ll, title, description=""):
     ET.indent(out_root, space=" ")
     kml = ET.tostring(out_root, encoding="unicode", xml_declaration=False)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + kml + "\n", report
+
+
+def trim_checked(docs, path, hint, title, description=""):
+    """``trim`` for a circuit's mining hint, then mine the result as the portal
+    would. Returns (kml, report, drift in m); kml is None when the trimmed file
+    does not give back the route (drift None: nothing mined from it)."""
+    kml, rep = trim(docs, path, hint["a_coords"], hint["z_coords"], title, description)
+    again = mining.mine(hint, [mining.Doc("trimmed", kml)])
+    drift = hausdorff_m([tuple(p) for p in path], again["path"]) if again["path"] else None
+    return (kml if drift is not None and drift <= SAME_ROUTE_M else None), rep, drift
 
 
 def kmz_bytes(kml):

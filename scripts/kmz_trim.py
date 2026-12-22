@@ -29,9 +29,6 @@ from circuits import kmz as K  # noqa: E402
 from circuits import mining, trim  # noqa: E402
 from mapbuild.circuits import circuit_hints, get_netbox  # noqa: E402
 
-SAME_ROUTE_M = 30  # a re-mined route must stay this close to the original
-
-
 def _length_km(path):
     return sum(K.meters_between(path[i], path[i + 1]) for i in range(len(path) - 1)) / 1000
 
@@ -79,15 +76,13 @@ def main():
             continue
         ids = sorted({i for m in members for i in m["netbox_ids"]})
         title = "%s %s to %s" % (geom_cid, h["a_site"], h["z_site"])
-        kml, rep = trim.trim(
-            docs, r["path"], h["a_coords"], h["z_coords"], title,
+        kml, rep, drift = trim.trim_checked(
+            docs, r["path"], h, title,
             "Route of %s, trimmed from the carrier's file(s) on %s. Kept: the carrier's lines along this "
             "route and its points at the two sites; every vertex is the carrier's own. Carrier data under "
             "NDA: SFMIX operators only." % (", ".join(sorted(m["cid"] for m in members)), today))
         used = [f for f in paths if label[f] in rep["files"]]
-        r2 = mining.mine(h, [mining.Doc("trimmed", kml)])
-        drift = trim.hausdorff_m(r["path"], r2["path"]) if r2["path"] else None
-        ok = drift is not None and drift <= SAME_ROUTE_M
+        ok = kml is not None
         size_in = sum(os.path.getsize(f) for f in used)
         print("\n%s  %s->%s  netbox ids %s  [%s, %.1f km]" % (
             geom_cid, h["a_site"], h["z_site"], ",".join(map(str, ids)), r["method"], _length_km(r["path"])))
@@ -97,9 +92,8 @@ def main():
             print("    line  %-55.55s %6.2f km" % (name or "(unnamed)", m / 1000))
         for fname, name in rep["points"]:
             print("    point %s" % (name or "(unnamed)"))
-        print("    dropped %d placemark(s); re-mined: %s, %s" % (
-            rep["dropped"], r2["method"] or "nothing",
-            "same route (within %.0f m)" % drift if ok else "DIFFERENT (%s m)" % (
+        print("    dropped %d placemark(s); re-mined: %s" % (
+            rep["dropped"], "same route (within %.0f m)" % drift if ok else "DIFFERENT (%s m)" % (
                 "%.0f" % drift if drift is not None else "-")))
         if not ok:
             print("    NOT WRITTEN: the trimmed file does not give back the route")

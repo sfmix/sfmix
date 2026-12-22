@@ -60,10 +60,11 @@ def _mine(circuit_ids):
 def route(request, circuit_id):
     snap = load_snapshot()
     c = _circuit(snap, circuit_id)
-    accepted = CircuitRoute.objects.filter(circuit_id=circuit_id).select_related("file").first()
+    accepted = CircuitRoute.objects.filter(circuit_id=circuit_id).select_related("file", "canonical").first()
     proposals = list(RouteProposal.objects.filter(circuit_id=circuit_id).select_related("file"))
-    files = [l.file for l in RouteFileCircuit.objects.filter(circuit_id=circuit_id).select_related("file")]
-    mined = {p.file_id for p in proposals}
+    links = RouteFileCircuit.objects.filter(circuit_id=circuit_id).select_related("file", "file__trimmed_from")
+    files = [l.file for l in links]
+    mined = {p.file_id for p in proposals} | {f.id for f in files if f.trimmed_from_id}
     for p in proposals:
         p.method_name = METHOD_NAMES.get(p.method, p.method)
         p.is_accepted = bool(accepted and accepted.file_id == p.file_id and accepted.path == p.path)
@@ -153,8 +154,11 @@ def route_accept(request, circuit_id, proposal_id):
     if not p.path:
         _flash(request, "error", "That proposal has no path.")
     else:
-        routes.accept(p, _actor(request))
-        _flash(request, "ok", "Route accepted.")
+        canonical, why = routes.accept(p, _actor(request), load_snapshot())
+        if canonical:
+            _flash(request, "ok", "Route accepted. Canonical file: %s, trimmed to this circuit." % canonical.name)
+        else:
+            _flash(request, "warn", "Route accepted, but no canonical file: %s. The original is kept." % why)
     return redirect("circuits:route", circuit_id=circuit_id)
 
 

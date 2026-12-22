@@ -1,6 +1,6 @@
 # 020 — Circuits in the portal
 
-Status: Rollout steps 1–3 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload and route map). Carrier files trimmed to one per circuit; step 3's real uploads are next; steps 4–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
+Status: Rollout steps 1–3 built 2026-12-22 (policy module, read-only Circuits page at `/admin/circuits/`, scheduled checks, route store with upload and route map). Accepted routes get a canonical file trimmed to their circuit; step 3's real uploads are next; steps 4–6 not started. Doc 021 (backbone capacity planning) depends on this doc.
 
 ## Problem
 
@@ -315,7 +315,7 @@ the script is retired in the same change, so there is one implementation.
 |---|---|
 | Route file | The KMZ, who uploaded it and when, a checksum, and its kind: as-built or proposed |
 | File to circuit | Which circuits a file describes. One file can describe many. |
-| Circuit route | The exact route mined for one circuit, its source file, and how far to trust it: as-built, proposed, derived, or none |
+| Circuit route | The exact route mined for one circuit, its source file, its canonical (trimmed) file, and how far to trust it: as-built, proposed, derived, or none |
 
 Files are kept after their circuit is retired, for reference and history. We delete one only if its carrier asks.
 
@@ -339,19 +339,24 @@ within 500 m of its circuit's sites.
 
 Later, the portal could produce the coarsened public routes itself, which would end the committed-atlas step.
 
-**Trim before upload.** The portal stores one file per circuit, holding only that circuit: the carrier's lines along
-its route and the carrier's points at its two sites. A carrier's full delivery (a regional network map, other
-customers' proposals, cancelled paths, legends) stays in the carrier folder on the SFMIX drive, and never reaches the
-portal. Less NDA data on the portal, and a download opens on the one route. `scripts/kmz_trim.py` makes these files on
-a laptop, with `portal/circuits/trim.py`:
-- mine the route as the portal would, then keep each carrier line's stretches within 25 m of it
+**Trim on accept, keep the original.** Accepting a route also stores the carrier's file trimmed to that one circuit:
+the carrier's lines along its route and the carrier's points at its two sites. That file is the circuit's canonical
+reference for automation and shared-risk analysis, next to the exact path in the circuit route record. The carrier's
+original stays as uploaded, as the trimmed file's source: carrier files are often a whole regional network, other
+customers' proposals, cancelled paths and legends, and are no use as a reference for one circuit. `circuits/trim.py`:
+- keep each carrier line's stretches within 25 m of the accepted route
 - prefer the line the route was mined from, then built fiber, then the longest stretch; drop a stretch that adds less
   than 50 m of route not already covered (a copy in another file, or a neighbouring cable in the same street)
 - keep the carrier's point nearest each end of the route, within 300 m of the site
 - keep names, descriptions, styles and folders (folder names carry Boldyn's built status); drop overlays and images
-- re-mine the result, and write it only if it gives back the same route (within 30 m)
+- mine the result again, and keep it only if it gives back the same route (within 30 m)
 
-Every kept vertex is the carrier's own, as written. A trimmed file is still the carrier's data, under the same NDA.
+Every kept vertex is the carrier's own, as written. A trimmed file is still the carrier's data, under the same NDA. It
+is never mined itself and does not count as a carrier file. A new decision for the circuit (another route, or none)
+deletes the trimmed file it replaces; originals are deleted only if their carrier asks, and deleting one deletes the
+files trimmed from it. If trimming fails, the route is still accepted, without a canonical file, and the route page
+offers to accept it again. `scripts/kmz_trim.py` runs the same trimming over a laptop folder of carrier files, to
+review the results before uploading.
 
 ## Shared risk
 
@@ -444,8 +449,9 @@ own assets. The portal's third-party scripts are all vendored now (`portal/stati
 CDN hotlink. The `db` volume is in the fleet backups (doc 013) since 2026-12-22, and nginx accepts 64 MB bodies on the
 upload URL only.
 
-Trimming built 2026-12-22 (`circuits/trim.py`, `scripts/kmz_trim.py`, `circuits/tests_trim.py`). From the 14 carrier
-KMZs on the drive it made 18 files, one per leased-fibre group, each mining back to its route: 3 to 6 KB each, where
+Trimming built 2026-12-22 (`circuits/trim.py`, `scripts/kmz_trim.py`, `circuits/tests_trim.py`), and run on accept
+since the same day (`CircuitRoute.canonical`, `RouteFile.trimmed_from`, migration `0003`). From the 14 carrier KMZs on
+the drive the laptop run made 18 files, one per leased-fibre group, each mining back to its route: 3 to 6 KB each, where
 the Boldyn network map alone is 116 KB. DLR-Metro, DLRMXC770107 and HE #4757047 have no carrier file (waves or
 cross-connects); FBDK/532999//ZFS has no A site in NetBox yet. The Boldyn backhaul circuits (SO-00000231-0001 to -0003,
 DF-00000231-0004) are routed over Boldyn's customer network map of 2025-11-13, so they are derived until Boldyn sends

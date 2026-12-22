@@ -45,6 +45,13 @@
         {% else %}
         <p><span class="font-semibold">{{ accepted.get_trust_display }}</span>
           {% translate "from" %} <span class="font-mono text-xs">{{ accepted.file.name }}</span></p>
+        {% if accepted.canonical %}
+        <p class="mt-1">{% translate "Canonical file:" %}
+          <a href="{% url 'circuits:route_file' accepted.canonical.id %}" class="font-mono text-xs text-blue-600 hover:underline break-all">{{ accepted.canonical.name }}</a>
+          <span class="block text-xs text-gray-500">{% translate "The carrier's file trimmed to this circuit: its lines along the route and its points at the two sites." %}</span></p>
+        {% else %}
+        <p class="mt-1 text-xs text-amber-700">{% translate "No canonical file. Accept the route again to retry trimming." %}</p>
+        {% endif %}
         {% endif %}
         <p class="text-xs text-gray-500 mt-1">{{ accepted.decided_by }}, {{ accepted.decided_at|date:"Y-m-d H:i e" }}</p>
       {% else %}
@@ -67,6 +74,11 @@
           </div>
           <div class="shrink-0 flex flex-col items-end gap-1 text-xs">
             {% if p.is_accepted %}<span class="text-green-700 font-semibold">{% translate "accepted" %}</span>
+              {% if can_edit and not accepted.canonical %}
+              <form method="post" action="{% url 'circuits:route_accept' c.id p.id %}">{% csrf_token %}
+                <button class="border border-gray-300 hover:bg-gray-50 rounded-md px-2 py-0.5">{% translate "Accept again" %}</button>
+              </form>
+              {% endif %}
             {% elif p.path %}
               <label class="inline-flex items-center gap-1"><input type="checkbox" data-proposal="{{ p.id }}" checked> {% translate "show" %}</label>
               {% if can_edit %}
@@ -89,7 +101,7 @@
       {% for f in files %}
       <div class="py-1">
         <a href="{% url 'circuits:route_file' f.id %}" class="font-mono text-xs text-blue-600 hover:underline break-all">{{ f.name }}</a>
-        <div class="text-xs text-gray-500">{{ f.get_kind_display }} · {{ f.size|filesizeformat }} · {{ f.uploaded_by }}, {{ f.uploaded_at|date:"Y-m-d" }}</div>
+        <div class="text-xs text-gray-500">{% if f.trimmed_from %}{% blocktranslate with src=f.trimmed_from.name %}Trimmed from {{ src }}{% endblocktranslate %} · {% endif %}{{ f.get_kind_display }} · {{ f.size|filesizeformat }} · {{ f.uploaded_by }}, {{ f.uploaded_at|date:"Y-m-d" }}</div>
       </div>
       {% empty %}
       <p class="text-xs text-gray-500">{% translate "None yet." %}</p>
