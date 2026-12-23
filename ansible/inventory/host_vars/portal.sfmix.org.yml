@@ -52,6 +52,10 @@ ixp_portal_authentik_directory_token: !vault |
           62613636303733313739356337363963666134643337623965633664356561383232376538353131
           36623738383331396364383235653661643134393436633834396230363666336433643539616631
           313035346332613562623035363961653735
+# Tours (doc 022): announcements go to the test channel, #test-tour, until step 2 is
+# accepted. Then this becomes #operations and the prefix "tour-".
+ixp_portal_work_slack_channel: C0CUZFDHD1U
+ixp_portal_work_slack_tour_prefix: test-tour-
 ixp_portal_slack_bot_token: !vault |
           $ANSIBLE_VAULT;1.1;AES256
           37313731386631346232323235386534323863363266653365626635323961343564313436663565

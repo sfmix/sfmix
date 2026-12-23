@@ -20,5 +20,9 @@ CIRCUITS_BASEMAP_BUILD={{ ixp_portal_basemap_build }}
 GEAR_PLEDGE_SLACK_WEBHOOK={{ ixp_portal_pledge_slack_webhook | default("") }}
 # Work tracker (doc 022): read-only authentik token for the operator directory; empty = no sync.
 AUTHENTIK_DIRECTORY_TOKEN={{ ixp_portal_authentik_directory_token | default("") }}
+# Tours in Slack: the channel for announcements, and how tour channels are named. Empty token = silent.
+SLACK_BOT_TOKEN={{ ixp_portal_slack_bot_token | default("") }}
+WORK_SLACK_CHANNEL={{ ixp_portal_work_slack_channel | default("") }}
+WORK_SLACK_TOUR_PREFIX={{ ixp_portal_work_slack_tour_prefix | default("test-tour-") }}
 # Work tracker: NetBox user `portal-stock`, which adds module types and changes spares only.
 NETBOX_STOCK_TOKEN={{ ixp_portal_netbox_stock_token | default("") }}

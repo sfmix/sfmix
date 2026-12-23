@@ -9,12 +9,12 @@
   <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
     <h2 class="text-lg font-semibold"><span class="font-mono">{{ r.site.code }}</span> {{ r.site.name }}</h2>
     <span class="text-xs text-gray-500">{{ r.site.street }}{% if r.site.city %}, {{ r.site.city }}{% endif %}</span>
-    <span class="ml-auto flex gap-3 text-xs">{% if r.visit %}<a class="back-link" href="{% url 'work:equipment' %}?site={{ r.site.code }}">Equipment list</a>{% endif %}{% if can_edit_tour and r.visit %}<a class="back-link" href="{% url 'work:tour_new' %}?site={{ r.site.code }}">Propose a tour</a>{% endif %}{% if can_edit %}<a class="back-link" href="{% url 'work:item_new' %}?site={{ r.site.code }}">Add an item</a>{% endif %}</span>
+    <span class="ml-auto flex gap-3 text-xs">{% if r.last %}<a class="back-link" href="{% url 'work:tour_log' r.last.pk %}">Last visit {{ r.last.starts_at|date:"Y-m-d" }}</a>{% endif %}{% if r.visit %}<a class="back-link" href="{% url 'work:equipment' %}?site={{ r.site.code }}">Equipment list</a>{% endif %}{% if can_edit_tour and r.visit %}<a class="back-link" href="{% url 'work:tour_new' %}?site={{ r.site.code }}">Propose a tour</a>{% endif %}{% if can_edit %}<a class="back-link" href="{% url 'work:item_new' %}?site={{ r.site.code }}">Add an item</a>{% endif %}</span>
   </div>
   {% if r.visit %}<h3 class="text-xs uppercase tracking-wide text-gray-500 mb-1">Needs a visit ({{ r.visit|length }})</h3>{% include "work/_table.html" with rows=r.visit %}{% endif %}
   {% if r.remote %}<h3 class="text-xs uppercase tracking-wide text-gray-500 mb-1">No visit needed ({{ r.remote|length }})</h3>{% include "work/_table.html" with rows=r.remote %}{% endif %}
 </section>
 {% endfor %}
 {% if elsewhere %}<section class="mb-6"><h2 class="text-lg font-semibold mb-2">No site ({{ elsewhere|length }})</h2>{% include "work/_table.html" with rows=elsewhere %}</section>{% endif %}
-{% if quiet %}<p class="text-sm text-gray-500">Nothing open at {% for s in quiet %}<span class="font-mono text-xs">{{ s.code }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+{% if quiet %}<p class="text-sm text-gray-500">Nothing open at {% for s in quiet %}<span class="font-mono text-xs">{{ s.site.code }}</span>{% if s.last %} (<a class="back-link" href="{% url 'work:tour_log' s.last.pk %}">last visit {{ s.last.starts_at|date:"Y-m-d" }}</a>){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
 {% endblock %}

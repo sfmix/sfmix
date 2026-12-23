@@ -9,12 +9,13 @@ import httpx
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from . import directory, files, sites, stock, tasks
+from . import directory, files, sites, slack, stock, tasks
 from .devmock.netbox import FakeNetBox
-from .models import Attachment, ItemLink, ItemSite, Operator, PartNeed, Tour, TourAnswer, TourStop, WorkItem
+from .models import Attachment, ItemLink, ItemSite, Operator, PartNeed, Tour, TourAnswer, TourFile, TourStop, WorkItem
 from .views import split_lines
 
 ADMIN, VOLUNTEER, PARTICIPANT = ["IX Administrators"], ["IX Volunteers"], ["as64496"]
@@ -31,7 +32,7 @@ def _views():
 
 
 TOUR_VIEWS = ("tour", "tour_edit", "tour_items", "stop_add", "tour_people", "poll", "tour_schedule", "tour_cancel",
-              "tour_close", "tour_day", "tour_pack", "tour_ics")
+              "tour_close", "tour_day", "tour_pack", "tour_ics", "tour_log", "tour_log_save", "tour_slack")
 
 
 class Base(TestCase):
@@ -48,7 +49,8 @@ class Base(TestCase):
         p.start()
         self.addCleanup(p.stop)
         cache.clear()
-        self.netbox, real = FakeNetBox(), httpx.Client
+        self.netbox = FakeNetBox()
+        self.real_client = real = httpx.Client
         p = mock.patch("work.stock.httpx.Client",
                        lambda **kw: real(**kw | {"transport": httpx.MockTransport(self.netbox)}))
         p.start()
@@ -93,6 +95,7 @@ class PolicyTests(Base):
         stop = TourStop.objects.create(tour=tour, site="scl02", position=0)
         link = ItemLink.objects.create(item=i, kind="url", ref="https://example.org/")
         pks = {"part": "module:1", "need_edit": n.pk, "link_delete": link.pk, "attachment": a.key, "stop_edit": stop.pk, **dict.fromkeys(TOUR_VIEWS, tour.pk),
+               "slack_id": tour.organizer_id, "tour_file": a.key,
                "attachment_delete": a.key}
         urls = [reverse("work:" + p.name, args=[pks.get(p.name, i.pk)] if "<" in str(p.pattern) else [])
                 for p in _views()]
@@ -522,6 +525,162 @@ class TourTests(Base):
         self.post("tour_cancel", t.pk)
         i.refresh_from_db()
         self.assertIsNone(i.tour)
+
+
+class FakeSlack:
+    """Just enough of Slack's API. Members: U0000BO and the bot."""
+
+    def __init__(self):
+        self.calls, self.members, self.history, self.taken = [], ["U00000BOT"], [], set()
+        self.fail, self.replies, self.file = {}, {}, (200, "image/png", PNG)
+
+    def of(self, method):
+        return [a for m, a in self.calls if m == method]
+
+    def __call__(self, request):
+        if request.url.host == "files.slack.com":
+            status, kind, body = self.file
+            return httpx.Response(status, content=body, headers={"Content-Type": kind})
+        assert request.headers["Authorization"] == "Bearer x"
+        method = request.url.path.rsplit("/", 1)[1]
+        a = dict(httpx.QueryParams(request.content.decode()))
+        self.calls.append((method, a))
+        err = self.fail.get(method)
+        if method == "users.lookupByEmail" and a["email"] != "bo@example.org":
+            err = "users_not_found"
+        if method == "conversations.create" and a["name"] in self.taken:
+            err = "name_taken"
+        if err:
+            return httpx.Response(200, json={"ok": False, "error": err})
+        if method == "conversations.invite":
+            self.members.append(a["users"])
+        return httpx.Response(200, json={"ok": True, "ts": "1.0", "channel": {"id": "C1"}, "members": self.members, "user": {
+            "id": "U0000BO", "real_name": "Cy Example"}, "messages": self.replies.get(a.get("ts"), self.history)})
+
+
+class SlackTests(Base):
+    def setUp(self):
+        super().setUp()
+        o = override_settings(SLACK_BOT_TOKEN="x", WORK_SLACK_CHANNEL="C0", WORK_SLACK_TOUR_PREFIX="test-tour-")
+        o.enable()
+        self.addCleanup(o.disable)
+        self.slack, real = FakeSlack(), self.real_client
+        p = mock.patch("work.slack._client", lambda: real(transport=httpx.MockTransport(self.slack),
+                                                          headers={"Authorization": "Bearer x"}))
+        p.start()
+        self.addCleanup(p.stop)
+        self.login()
+        self.bo = Operator.objects.create(email="bo@example.org", name="Bo Example")
+        self.t = Tour.objects.create(name="South Bay & <more>", organizer=self.bo, days=["2027-01-15"])
+        self.t.people.create(operator=self.bo)
+
+    def test_views_queue_a_job_only_with_a_token(self):
+        for token, n in (("x", 1), ("", 0)):
+            with override_settings(SLACK_BOT_TOKEN=token), mock.patch("django_q.tasks.async_task") as task, \
+                    self.captureOnCommitCallbacks(execute=True):
+                self.post("tour_new", name="A", day="2027-01-15", hours=4)
+            self.assertEqual(task.call_count, n)
+        self.assertEqual(self.slack.calls, [])
+
+    def test_propose_makes_one_private_channel(self):
+        self.slack.taken = {"test-tour-2027-01-south-bay-more"}
+        self.assertEqual(slack.update(self.t.pk, "proposed", "https://p.example/t/1/"), "ok")
+        slack.update(self.t.pk, "people", "https://p.example/t/1/")
+        made = self.slack.of("conversations.create")
+        self.assertEqual([(a["name"], a["is_private"]) for a in made],
+                         [("test-tour-2027-01-south-bay-more", "true"), ("test-tour-2027-01-south-bay-more-2", "true")])
+        self.assertEqual(self.slack.of("conversations.invite"), [{"channel": "C1", "users": "U0000BO"}])
+        posts = self.slack.of("chat.postMessage")
+        self.assertEqual([p["channel"] for p in posts], ["C0", "C1"])
+        self.assertIn("South Bay &amp; &lt;more&gt;", posts[0]["text"])
+        self.assertEqual(len(self.slack.of("pins.add")), 1)
+
+    def test_a_failure_is_shown_and_cleared(self):
+        self.slack.fail = {"conversations.create": "restricted_action"}
+        with self.assertLogs("work"):
+            slack.update(self.t.pk, "proposed", "https://p.example/")
+        self.assertContains(self.client.get("/admin/work/tours/%d/" % self.t.pk), "Making the channel: restricted_action")
+        self.slack.fail = {}
+        slack.update(self.t.pk, "retry", "https://p.example/")
+        self.t.refresh_from_db()
+        self.assertEqual((self.t.slack_error, self.t.slack_channel), ("", "C1"))
+
+    def test_someone_with_another_email(self):
+        ada = Operator.objects.create(email="ada@other.example", name="Ada")
+        self.t.people.create(operator=ada)
+        self.assertEqual(slack.update(self.t.pk, "proposed", "https://p.example/"), "ok")
+        self.assertContains(self.client.get("/admin/work/tours/%d/" % self.t.pk), "No Slack account found yet for Ada")
+        for bad, good in ((" nope ", ""), ("u0123abcd", "U0123ABCD")):
+            with mock.patch("work.slack.tell"):
+                self.post("slack_id", ada.pk, slack_id=bad, tour=self.t.pk)
+            ada.refresh_from_db()
+            self.assertEqual(ada.slack_id, good)
+
+    def test_copy_keeps_everything_once(self):
+        self.t.slack_channel = "C1"
+        self.t.save()
+        f = {"id": "F1", "name": "rack.png", "size": 40, "mimetype": "image/png", "url_private_download": "https://files.slack.com/a"}
+        self.slack.history = [
+            {"ts": "1700000000.1", "user": "U0000CY", "text": "See <https://x.example/a?b=1&amp;c|this>, <@U0000CY>", "reply_count": 1,
+             "files": [f, f | {"id": "F2", "url_private_download": "https://evil.example/a"}, {"id": "F3", "mode": "tombstone"}]},
+            {"ts": "1700000001.1", "user": "U0000CY", "subtype": "channel_join", "text": "joined"}]
+        self.slack.replies = {"1700000000.1": [{"ts": "1700000002.1", "thread_ts": "1700000000.1", "user": "U0000CY", "text": "yes"}]}
+        self.assertEqual(slack.copy_all(), {"saved": 1, "failed": 0})
+        self.slack.history = []
+        slack.copy_all()
+        self.assertEqual([(m.author, m.text) for m in self.t.messages.all()],
+                         [("Cy Example", "See this (https://x.example/a?b=1&c), @Cy Example"), ("Cy Example", "yes")])
+        self.assertEqual(TourFile.objects.get().image_type, "image/png")
+        r = self.client.get("/admin/work/tour-files/%s/" % TourFile.objects.get().key)
+        self.assertEqual(b"".join(r.streaming_content), PNG)
+
+    def test_a_sign_in_page_is_not_saved_as_a_photo(self):
+        self.t.slack_channel = "C1"
+        self.t.save()
+        self.slack.file = (200, "text/html; charset=utf-8", b"<html>")
+        self.slack.history = [{"ts": "1.1", "user": "U0000CY", "text": "", "files": [
+            {"id": "F1", "mimetype": "image/png", "url_private_download": "https://files.slack.com/a"}]}]
+        with self.assertLogs("work"):
+            self.assertEqual(slack.copy_all()["failed"], 1)
+        self.assertEqual(TourFile.objects.count(), 0)
+
+    def test_archived_a_week_after_closing_and_only_once_saved(self):
+        self.t.slack_channel, self.t.status = "C1", "done"
+        for days, fail, archived in ((6, {}, False), (8, {"conversations.history": "ratelimited"}, False), (8, {}, True)):
+            self.t.closed_at = timezone.now() - datetime.timedelta(days=days)
+            self.t.save()
+            self.slack.fail = fail
+            with self.assertLogs("work") if fail else self.assertNoLogs("work"):
+                slack.copy_all()
+            self.t.refresh_from_db()
+            self.assertEqual(self.t.slack_archived, archived)
+        slack.copy_all()
+        self.assertEqual(len(self.slack.of("conversations.archive")), 1)
+
+
+class VisitLogTests(Base):
+    def test_draft_publish_and_site_pages(self):
+        self.login()
+        done, left = self.item("fit the shelf", ["scl02"]), self.item("trace a cord", ["fmt01"], status="blocked", blocked_reason="no key")
+        self.need(done, quantity=2)
+        self.post("tour_new", name="South Bay", day="2027-01-15", hours=4, site=["scl02", "fmt01"], item=[done.pk, left.pk])
+        t = Tour.objects.get()
+        self.post("tour_schedule", t.pk, date="2027-01-15", time="09:30")
+        r = self.post("tour_close", t.pk, done=[done.pk])
+        url = "/admin/work/tours/%d/log/" % t.pk
+        self.assertEqual(r["Location"], url)
+        t.refresh_from_db()
+        for want in ("Friday 2027-01-15, 09:30", "Who: Ada Example", "Done: #%d fit the shelf" % done.pk,
+                     "Left: #%d trace a cord: no key" % left.pk, "2 × LC-LC 3 m, for #%d" % done.pk):
+            self.assertIn(want, t.log)
+        self.assertNotContains(self.client.get("/admin/work/sites/"), "ast visit")
+        self.post("tour_log_save", t.pk, log="", publish="1")
+        self.post("tour_log_save", t.pk, log="We went.\r\nIt worked.", publish="1")
+        t.refresh_from_db()
+        self.assertEqual(t.log, "We went.\nIt worked.")
+        self.assertContains(self.client.get(url), "It worked.")
+        self.assertContains(self.client.get("/admin/work/sites/"), "ast visit 2027-01-15", count=2)
+        self.assertEqual(self.client.get("/admin/work/tours/%d/" % t.pk).status_code, 200)
 
 
 class FileTests(Base):

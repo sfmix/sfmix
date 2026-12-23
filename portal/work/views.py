@@ -19,7 +19,7 @@ from django.views.decorators.http import require_POST
 from . import equipment, files, policy, sites, stock
 from .directory import me
 from .forms import ItemForm
-from .models import Attachment, Comment, ItemEvent, ItemLink, ItemSite, Operator, PartNeed, WorkItem
+from .models import Attachment, Comment, ItemEvent, ItemLink, ItemSite, Operator, PartNeed, TourStop, WorkItem
 
 NO_SITE = "none"
 SPLIT_MAX = 100
@@ -109,9 +109,14 @@ def by_site(request):
     rows = known + [{"code": c, "name": ""} for c in sorted(by_code) if c not in listed]
     rows = [{"site": s, "visit": [i for i in by_code.get(s["code"], []) if i.needs_visit],
              "remote": [i for i in by_code.get(s["code"], []) if not i.needs_visit]} for s in rows]
+    last = {}
+    for s in TourStop.objects.filter(tour__log_published_at__isnull=False).exclude(site="").select_related("tour").order_by("tour__starts_at"):
+        last[s.site] = s.tour
+    for r in rows:
+        r["last"] = last.get(r["site"]["code"])
     return _render(request, "work/by_site.html", {
         "rows": [r for r in rows if r["visit"] or r["remote"]],
-        "quiet": [r["site"] for r in rows if not r["visit"] and not r["remote"]],
+        "quiet": [r for r in rows if not r["visit"] and not r["remote"]],
         "elsewhere": [i for i in live if not i.site_codes], "today": timezone.localdate()})
 
 
@@ -532,7 +537,7 @@ def attach(request, pk):
         head = up.read(16)
         up.seek(0)
         a = Attachment(item=it, name=up.name[:255], size=up.size, image_type=files.image_type(head), by=me(request))
-        files.save(a, up)
+        files.save(a, up.chunks())
         a.save()
         _log(it, request, "file added", new=a.name)
     return redirect(reverse("work:item", args=[pk]) + "#files")
@@ -540,7 +545,10 @@ def attach(request, pk):
 
 @policy.require_viewer
 def attachment(request, key):
-    a = get_object_or_404(Attachment, key=key)
+    return send_file(get_object_or_404(Attachment, key=key))
+
+
+def send_file(a):
     try:
         f = open(files.path(a), "rb")
     except FileNotFoundError:
@@ -576,7 +584,7 @@ def split_lines(text):
 @policy.require_editor
 def split(request):
     """Turn a pasted list into one item per line, all on the same sites."""
-    text, chosen = request.POST.get("lines", ""), request.POST.getlist("site")
+    text, chosen = request.POST.get("lines", ""), request.POST.getlist("site") or request.GET.getlist("site")
     visit, titles, error = request.POST.get("needs_visit") == "1", split_lines(text), ""
     owner = me(request) if request.POST.get("mine") == "1" else None
     if request.method == "POST":

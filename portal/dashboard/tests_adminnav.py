@@ -27,7 +27,7 @@ NOT_PAGES = {
     "circuits:basemap_check", "circuits:basemap_dev_tile", "circuits:basemap_tile",
     "mapbuild:rebuild", "admin_index",
     "work:item_status", "work:item_take", "work:tour_items", "work:stop_add", "work:stop_edit", "work:tour_people",
-    "work:tour_schedule", "work:tour_cancel", "work:tour_pack", "work:tour_ics", "work:spare_add", "work:spare_count", "work:spare_edit",
+    "work:tour_schedule", "work:tour_slack", "work:tour_log_save", "work:tour_file", "work:slack_id", "work:tour_cancel", "work:tour_pack", "work:tour_ics", "work:spare_add", "work:spare_count", "work:spare_edit",
     "work:comment_add", "work:need_add", "work:need_edit", "work:link_add",
     "work:link_delete", "work:attach", "work:attachment", "work:attachment_delete",
 }

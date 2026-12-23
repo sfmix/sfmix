@@ -22,6 +22,7 @@ class Operator(models.Model):
     is_admin = models.BooleanField(default=False)
     is_volunteer = models.BooleanField(default=False)
     active = models.BooleanField(default=True, help_text="In either group. Kept when they leave, so history has their name")
+    slack_id = models.CharField(max_length=32, blank=True, help_text="Found by email, or set by hand where the two differ")
     synced_at = models.DateTimeField(null=True, blank=True, help_text="Last seen in authentik; empty if only from sign-in")
 
     class Meta:
@@ -47,6 +48,12 @@ class Tour(models.Model):
     hours = models.DecimalField(max_digits=4, decimal_places=1, default=4)
     created_at = models.DateTimeField(auto_now_add=True)
     closed_at = models.DateTimeField(null=True, blank=True)
+    slack_channel = models.CharField(max_length=32, blank=True)
+    slack_archived = models.BooleanField(default=False)
+    slack_error = models.CharField(max_length=200, blank=True, help_text="What Slack last refused; empty when all is well")
+    copied_at = models.DateTimeField(null=True, blank=True, help_text="When its channel was last saved here")
+    log = models.TextField(blank=True, help_text="The visit log: drafted on closing, then edited")
+    log_published_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = [models.F("starts_at").asc(nulls_last=True), "id"]
@@ -109,6 +116,37 @@ class TourAnswer(models.Model):
 
     class Meta:
         unique_together = [("tour", "operator", "day", "part")]
+
+
+class TourMessage(models.Model):
+    """A saved message from the tour's Slack channel (slack.py). Never deleted, as
+    Slack's own copy goes after a while."""
+
+    tour = models.ForeignKey(Tour, on_delete=models.CASCADE, related_name="messages")
+    ts = models.CharField(max_length=32, help_text="Slack's id for it")
+    thread = models.CharField(max_length=32, help_text="ts of the message it answers, or its own")
+    author = models.CharField(max_length=200)
+    at = models.DateTimeField()
+    text = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["thread", "ts"]
+        unique_together = [("tour", "ts")]
+
+
+class TourFile(models.Model):
+    """A photo or file from the channel, stored like an Attachment."""
+
+    message = models.ForeignKey(TourMessage, on_delete=models.CASCADE, related_name="files")
+    slack_id = models.CharField(max_length=32)
+    key = models.UUIDField(unique=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=255)
+    size = models.PositiveIntegerField()
+    image_type = models.CharField(max_length=32, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        unique_together = [("message", "slack_id")]
 
 
 class WorkItem(models.Model):

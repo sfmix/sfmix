@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Visit log, {{ tour }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">Visit log</h1>
+<p class="text-sm mb-4"><a class="back-link" href="{% url 'work:tour' tour.pk %}">{{ tour }}</a>, {{ tour.starts_at|date:"Y-m-d" }}{% if not tour.log_published_at %} · <span class="st-badge st-prov">Draft</span>{% endif %}</p>
+{% include "work/_flash.html" %}
+{% if edit and can_run_tour %}<form method="post" action="{% url 'work:tour_log_save' tour.pk %}" class="bg-white border border-gray-200 rounded-lg p-4 text-sm mb-6">{% csrf_token %}
+  {% if not tour.log_published_at %}<p class="text-xs text-gray-500 mb-2">The portal filled in what it knows. Add what happened, then publish it.</p>{% endif %}
+  <textarea name="log" rows="22" required aria-label="Visit log" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ tour.log }}</textarea>
+  <div class="flex items-center gap-3 mt-3">{% if tour.log_published_at %}<button class="nd-btn nd-btn-primary">Save</button><a class="back-link" href="{% url 'work:tour_log' tour.pk %}">Cancel</a>{% else %}<button name="publish" value="1" class="nd-btn nd-btn-primary">Publish</button><button class="nd-btn">Save the draft</button>{% endif %}</div></form>
+{% else %}<div class="bg-white border border-gray-200 rounded-lg p-4 text-sm break-words mb-3">{{ tour.log|urlize|linebreaksbr }}</div>
+{% if can_run_tour %}<p class="text-sm mb-6"><a class="back-link" href="?edit=1">Edit</a></p>{% endif %}{% endif %}
+{% if can_edit %}<p class="text-sm mb-6">Found something new? <a class="back-link" href="{% url 'work:split' %}?{% for s in stops %}site={{ s.site }}&amp;{% endfor %}">Add work items from a list</a>.</p>{% endif %}
+{% if messages %}<h2 class="text-sm font-semibold mb-2">From its Slack channel</h2>
+<ol class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 text-sm">{% for m in messages %}<li class="px-3 py-2 break-words{% if m.thread != m.ts %} pl-8{% endif %}"><b>{{ m.author }}</b> <time class="text-xs text-gray-500" datetime="{{ m.at|date:'c' }}">{{ m.at|date:"Y-m-d H:i" }}</time>{% if m.text %}<div>{{ m.text|urlize|linebreaksbr }}</div>{% endif %}
+{% for f in m.files.all %}{% if f.image_type %}<a href="{% url 'work:tour_file' f.key %}"><img src="{% url 'work:tour_file' f.key %}" alt="{{ f.name }}" loading="lazy" class="max-h-64 rounded-md mt-2"></a>{% else %}<a class="back-link block mt-1" href="{% url 'work:tour_file' f.key %}">{{ f.name }}</a> <span class="text-xs text-gray-500">{{ f.size|filesizeformat }}</span>{% endif %}{% endfor %}</li>{% endfor %}</ol>{% endif %}
+{% endblock %}

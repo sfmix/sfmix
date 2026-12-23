@@ -342,6 +342,10 @@ WORK_FILES_DIR = os.environ.get("WORK_FILES_DIR", str(BASE_DIR / "db" / "work" /
 # once they open the work pages.
 AUTHENTIK_URL = os.environ.get("AUTHENTIK_URL", "https://login.sfmix.org")
 AUTHENTIK_DIRECTORY_TOKEN = os.environ.get("AUTHENTIK_DIRECTORY_TOKEN", "").strip()
+# Tours in Slack (work/slack.py). Empty token: nothing is ever sent.
+SLACK_BOT_TOKEN = os.environ.get("SLACK_BOT_TOKEN", "").strip()
+WORK_SLACK_CHANNEL = os.environ.get("WORK_SLACK_CHANNEL", "").strip()
+WORK_SLACK_TOUR_PREFIX = os.environ.get("WORK_SLACK_TOUR_PREFIX", "test-tour-").strip()
 
 # --- Django-Q2 background jobs ---
 # DB-backed ORM broker (no Redis): tasks + schedules ride the existing SQLite DB

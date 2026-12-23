@@ -4,8 +4,10 @@ Every view carries a policy decorator, and every change is a TourEvent.
 """
 import datetime
 import json
+import re
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Max
 from django.http import Http404, HttpResponse
@@ -14,10 +16,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import equipment, policy, sites, stock
+from . import equipment, policy, sites, slack, stock, visitlog
 from .directory import me
-from .models import (ItemSite, Operator, PartNeed, Tour, TourAnswer, TourEvent, TourPerson, TourStop, WorkItem)
-from .views import _flash, _live, _location, _log, _next, _render
+from .models import (ItemSite, Operator, PartNeed, Tour, TourAnswer, TourEvent, TourFile, TourPerson, TourStop,
+                     WorkItem)
+from .views import _flash, _live, _location, _log, _next, _render, send_file
 
 MAX_DAYS = 62
 STARTS = {"am": "09:00", "pm": "13:00", "eve": "18:00"}
@@ -125,6 +128,7 @@ def tour_new(request):
         for i in WorkItem.objects.filter(pk__in=v["items"], status__in=WorkItem.LIVE, tour=None):
             _set_tour(i, t, request)
         _say(t, request, "proposed")
+        slack.tell(t, "proposed", request)
     return _to(t)
 
 
@@ -192,6 +196,7 @@ def tour(request, pk):
         "free_sites": [s for s in sites.all_sites() if s["code"] not in codes],
         "ranked": ranked[:5], "waiting": waiting, "history": t.events.select_related("actor"),
         "pick": {"date": request.GET.get("date", ""), "time": request.GET.get("time", "")},
+        "slack_on": bool(settings.SLACK_BOT_TOKEN), "no_slack": [p.operator for p in people if not p.operator.slack_id],
         "google": _google(request, t, stops) if t.starts_at else ""})
 
 
@@ -282,6 +287,7 @@ def tour_people(request, pk):
                 was.delete()
             names = dict(TourPerson.ROLES) | {"": "not coming"}
             _say(t, request, str(op)[:40], names[was.role if was else ""].lower(), names[role].lower())
+            slack.tell(t, "people", request)
     return _to(t, "#people")
 
 
@@ -354,6 +360,7 @@ def schedule(request, pk):
             for a in t.answers.filter(day=at.date(), part=part, answer=TourAnswer.YES):
                 TourPerson.objects.get_or_create(tour=t, operator_id=a.operator_id)
         _say(t, request, "scheduled", old or "", "%s, %g hours" % (at.strftime("%Y-%m-%d %H:%M"), t.hours))
+        slack.tell(t, "scheduled", request)
     return _to(t)
 
 
@@ -446,6 +453,7 @@ def cancel(request, pk):
         t.save()
         _release(t, request, ", tour cancelled")
         _say(t, request, "cancelled", old)
+        slack.tell(t, "cancelled", request)
     return _to(t)
 
 
@@ -453,7 +461,8 @@ def cancel(request, pk):
 def close(request, pk):
     """Each open item is marked done, or goes back to the open list."""
     t = get_object_or_404(Tour, pk=pk, status=Tour.SCHEDULED)
-    items = [i for i in _items(t) if i.is_live]
+    everything = _items(t)
+    items = [i for i in everything if i.is_live]
     if request.method != "POST":
         return _render(request, "work/tour_close.html", {"tour": t, "items": items})
     done = set(request.POST.getlist("done"))
@@ -463,9 +472,74 @@ def close(request, pk):
                 old, i.status, i.blocked_reason, i.closed_at = i.get_status_display(), WorkItem.DONE, "", timezone.now()
                 i.save()
                 _log(i, request, "status", old, "Done")
+        t.log = visitlog.draft(t, _stops(t, everything)[0], everything)
         _release(t, request, ", left undone")
         t.status, t.closed_at = Tour.DONE, timezone.now()
         t.save()
         _say(t, request, "closed", new="%d done, %d left" % (len([i for i in items if str(i.pk) in done]),
                                                            len([i for i in items if str(i.pk) not in done])))
-    return _to(t)
+        slack.tell(t, "closed", request)
+    return redirect("work:tour_log", pk=pk)
+
+
+# ── The visit log, and Slack ────────────────────────────────────────────────
+
+@policy.require_viewer
+def visit_log(request, pk):
+    """The log, and the saved channel to check it against."""
+    t = get_object_or_404(Tour, pk=pk, status=Tour.DONE)
+    return _render(request, "work/tour_log.html", {
+        "tour": t, "stops": [s for s in t.stops.all() if s.site],
+        "messages": t.messages.prefetch_related("files"), "edit": "edit" in request.GET or not t.log_published_at})
+
+
+@require_POST
+@policy.require_tour_runner
+def visit_log_save(request, pk):
+    t = get_object_or_404(Tour, pk=pk, status=Tour.DONE)
+    old, t.log = t.log, request.POST.get("log", "").replace("\r\n", "\n").strip()
+    if not t.log:
+        _flash(request, "error", "The log is empty.")
+        return redirect("work:tour_log", pk=pk)
+    first = "publish" in request.POST and not t.log_published_at
+    if first:
+        t.log_published_at = timezone.now()
+    with transaction.atomic():
+        t.save()
+        if t.log != old:
+            _say(t, request, "log", old, t.log)
+        if first:
+            _say(t, request, "log published")
+    _flash(request, "ok", "Published." if first else "Saved.")
+    return redirect("work:tour_log", pk=pk)
+
+
+@policy.require_viewer
+def tour_file(request, key):
+    return send_file(get_object_or_404(TourFile, key=key))
+
+
+@require_POST
+@policy.require_tour_editor
+def slack_retry(request, pk):
+    """Try again: make the channel if there is none, invite people, and save the messages."""
+    t = get_object_or_404(Tour, pk=pk, slack_archived=False)
+    slack.tell(t, "retry", request)
+    _flash(request, "ok", "Asked Slack again. Reload in a minute.")
+    return _next(request) or _to(t)
+
+
+@require_POST
+@policy.require_tour_editor
+def slack_id(request, pk):
+    """For someone whose Slack account has another email address."""
+    op, value = get_object_or_404(Operator, pk=pk), request.POST.get("slack_id", "").strip().upper()
+    if re.fullmatch(r"[UW][A-Z0-9]{6,20}", value):
+        op.slack_id = value
+        op.save(update_fields=["slack_id"])
+        t = Tour.objects.filter(pk=request.POST.get("tour") if request.POST.get("tour", "").isdecimal() else None).first()
+        if t:
+            slack.tell(t, "people", request)
+    else:
+        _flash(request, "error", "A Slack member ID looks like U012ABCDEF: open the profile in Slack, then “Copy member ID”.")
+    return _next(request) or redirect("work:tours")

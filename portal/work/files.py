@@ -22,10 +22,10 @@ def path(attachment):
     return os.path.join(settings.WORK_FILES_DIR, str(attachment.key))
 
 
-def save(attachment, upload):
+def save(attachment, chunks):
     os.makedirs(settings.WORK_FILES_DIR, mode=0o700, exist_ok=True)
     with open(path(attachment), "wb") as f:
-        for chunk in upload.chunks():
+        for chunk in chunks:
             f.write(chunk)
 
 

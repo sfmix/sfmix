@@ -133,8 +133,8 @@ access has been arranged, and for whom. Never store badge numbers, access codes 
 **On the day.** One page, usable on a phone, shows each stop with its address, items to tick off, and packing list.
 
 **Its Slack channel.** Each tour gets a private channel, as `#operations` is, named `#tour-<year>-<month>-<name>` and made
-when the tour is proposed. The bot invites the people on the tour, and pins a link to the tour page. It is archived some
-days after the tour is closed.
+when the tour is proposed. The bot invites the people on the tour, and pins a link to the tour page. It is archived a
+week after the tour is closed.
 
 **The visit log.** Slack keeps messages only for a short time, so the portal saves the channel:
 
@@ -143,6 +143,7 @@ days after the tour is closed.
 - On closing, the portal drafts a log: who went, when, what was done at each stop, what was left, parts used, and
   anything new that was found. The organizer edits and publishes it. New findings can become work items from there.
 - The full copy stays attached, so the log can be checked against it. The channel's pinned message says it is saved.
+- A message deleted in Slack after it was copied stays in the portal. So does one that Slack itself removes with age.
 - The logs also show on each site, so "what happened at `scl02` last time?" has an answer.
 
 The facts in the draft (items, people, times, parts) come from the tour itself. A language model drafts the summary of the
@@ -258,9 +259,9 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 | 3 | Pickups planned as tour stops | The storage room is counted, and a packing list says where to collect each part |
 | 4 | Links to the rest: open items on circuit pages, received pledges (doc 010) into stock | |
 
-**Step 2, so far.** Live 2026-12-22: tours, the poll painted by hand, calendar links, packing list, day page, and closing.
-Next: the Slack channel and visit log, then busy times from Google and the drafted summary, which need a Google OAuth
-client and an OpenRouter key.
+**Step 2, so far.** Live 2026-12-22: tours, the poll painted by hand, calendar links, packing list, day page, closing,
+the Slack channel with its daily copy, and the visit log drafted from the facts. Slack is still on the test channel.
+Next: busy times from Google and the summary of the conversation, which need a Google OAuth client and an OpenRouter key.
 
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused
