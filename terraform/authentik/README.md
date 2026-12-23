@@ -91,9 +91,10 @@ Grafana uses.
 ### The portal's directory token
 
 `directory.tf` defines the service account the portal reads the operator groups
-with (design doc 022). After the first `terraform apply`, put its key in the
-Ansible vault without printing it (run from the repo root), add `import` blocks for
-the new resources, then deploy the portal:
+with (design doc 022). Every fresh-state plan shows its two permission grants as
+"2 to add": see `imports.tf`. If the token is ever replaced, put its key in the
+Ansible vault without printing it (run from the repo root) in place
+of the old value, then deploy the portal:
 
 ```bash
 ssh login.sfmix.org "docker exec authentik-server-1 ak shell -c \

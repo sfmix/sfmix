@@ -350,3 +350,21 @@ import {
   to = authentik_stage_user_write.source["enrollment"]
   id = "28a6226b-e598-4ac8-816f-874fd994c9e0"
 }
+
+import {
+  to = authentik_rbac_role.directory_reader
+  id = "4985ec7b-0703-4051-9213-98a47c1942da"
+}
+
+# Its two authentik_rbac_permission_role grants cannot be imported (the provider
+# looks them up by role, which an import does not have). A fresh-state plan shows
+# them as "2 to add"; applying that grants them again.
+import {
+  to = authentik_user.portal_directory
+  id = "40"
+}
+
+import {
+  to = authentik_token.portal_directory
+  id = "portal-directory"
+}
