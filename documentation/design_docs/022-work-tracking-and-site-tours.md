@@ -259,4 +259,5 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused
-everything else, and removing it leaves nothing behind.
+everything else, and removing it leaves nothing behind. It went live in production the same day, with the `quantity` field and the `Cord`, `Supply`
+and `Tool` profiles, and passed the same checks there. It holds no spares yet. Next: the portal side.
