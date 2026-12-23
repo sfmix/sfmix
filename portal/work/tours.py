@@ -310,7 +310,9 @@ def _tally(tour):
 
 @policy.require_tour_editor
 def poll(request, pk):
-    t = get_object_or_404(Tour, pk=pk, status=Tour.PROPOSED)
+    t = get_object_or_404(Tour, pk=pk)
+    if t.status != Tour.PROPOSED:  # the link in Slack outlives the poll
+        return _to(t)
     if request.method == "POST":
         try:
             got = json.loads(request.POST.get("answers", ""))

@@ -450,6 +450,8 @@ class TourTests(Base):
         t.refresh_from_db()
         self.assertEqual((t.status, t.starts_at.isoformat()), ("scheduled", "2027-01-15T17:30:00+00:00"))
         self.assertEqual(t.people.count(), 2)
+        late = self.client.post("/admin/work/tours/%d/poll/" % t.pk, {"answers": "{}"})
+        self.assertEqual((late["Location"], t.answers.count()), ("/admin/work/tours/%d/" % t.pk, 1))
         body = self.client.get("/admin/work/tours/%d/tour.ics" % t.pk).content
         for want in (b"DTSTART:20270115T173000Z", b"DTEND:20270115T223000Z", b"SUMMARY:SFMIX tour: South Bay", b"SEQUENCE:1"):
             self.assertIn(want + b"\r\n", body)
