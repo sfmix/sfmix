@@ -200,8 +200,7 @@ and read history. Messages go to `#operations` when a tour is proposed, schedule
 organizer publishes the visit log, its text goes there too, with a link; later edits stay in the portal. There is
 nothing per item edit.
 
-The channel is a setting. It points at a test channel until step 2 is accepted, and tour channels made while testing are
-named `#test-tour-...`. Development never posts at all unless a token is set.
+The channel and the prefix of tour channels are settings, so a test can use other ones. Development never posts at all unless a token is set.
 
 ## Moving from Jira
 
