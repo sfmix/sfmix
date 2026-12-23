@@ -18,3 +18,5 @@ SFMIX_MAP_PUBLIC_DIR={{ ixp_portal_map_public_dir }}
 CIRCUITS_BASEMAP_BUILD={{ ixp_portal_basemap_build }}
 # peering-gear: Slack incoming webhook for new hardware pledges (#pledges); empty = off.
 GEAR_PLEDGE_SLACK_WEBHOOK={{ ixp_portal_pledge_slack_webhook | default("") }}
+# Work tracker (doc 022): read-only authentik token for the operator directory; empty = no sync.
+AUTHENTIK_DIRECTORY_TOKEN={{ ixp_portal_authentik_directory_token | default("") }}

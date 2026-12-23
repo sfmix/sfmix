@@ -7,12 +7,13 @@ under it (detail pages, uploads). A section's children show as tabs on every
 page of the section.
 
 Showing a link grants nothing: each view still checks access itself
-(circuits/policy.py for circuits, the IX Administrators flag for the rest).
+(circuits/policy.py and work/policy.py, the IX Administrators flag for the rest).
 """
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from circuits import policy
+from work import policy as work_policy
 
 
 def _is_admin(request):
@@ -24,6 +25,7 @@ CAN = {
     "admin": _is_admin,
     "circuits": policy.can_view_circuits,
     "routes": policy.can_view_routes,
+    "work": work_policy.can_view_work,
 }
 
 
@@ -45,6 +47,19 @@ class Page:
 
 
 TREE = [
+    (_("Work"), [
+        Page("work:items", _("Work items"), "work", tab=_("All items"),
+             blurb=_("Everything that needs doing, at a site or not."),
+             also={"work:item", "work:item_new", "work:item_edit", "work:split"},
+             children=[
+                 Page("work:by_site", _("By site"), "work",
+                      blurb=_("Open items at each site, those needing a visit first.")),
+                 Page("work:equipment", _("Equipment list"), "work",
+                      blurb=_("What a trip would take: the parts of every item at the sites you pick.")),
+                 Page("work:parts", _("Parts"), "work", also={"work:part_edit"},
+                      blurb=_("The part and tool names used on work items.")),
+             ]),
+    ]),
     (_("Backbone"), [
         Page("circuits:circuits", _("Circuits"), "circuits", tab=_("All circuits"),
              blurb=_("Every circuit in NetBox: what it carries, how busy it is, and its checks."),

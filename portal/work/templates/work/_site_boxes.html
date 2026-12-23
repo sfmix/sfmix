@@ -1,0 +1,4 @@
+<div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">{% for s in sites %}
+  <label class="inline-flex items-center gap-1.5" title="{{ s.name }}"><input type="checkbox" name="site" value="{{ s.code }}"{% if s.code in chosen %} checked{% endif %}> <span class="font-mono text-xs">{{ s.code }}</span></label>{% endfor %}
+  {% if with_none %}<label class="inline-flex items-center gap-1.5"><input type="checkbox" name="site" value="none"{% if "none" in chosen %} checked{% endif %}> <span class="text-xs">No site</span></label>{% endif %}
+</div>

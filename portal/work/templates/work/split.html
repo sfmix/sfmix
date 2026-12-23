@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Add from a list – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">Add from a list</h1>
+<p class="text-sm text-gray-500 mb-4">Paste a list. Each line becomes its own item, all at the same sites.</p>
+{% if error %}<div class="nd-alert crit mb-3" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="bg-white border border-gray-200 rounded-lg p-4 space-y-4 text-sm">{% csrf_token %}
+  <textarea name="lines" rows="10" required aria-label="List" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ lines }}</textarea>
+  {% include "work/_site_boxes.html" %}
+  <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="needs_visit" value="1"{% if needs_visit %} checked{% endif %}> Someone has to go there</label>
+  {% if titles %}<div><h2 class="text-sm font-semibold mb-1">{{ titles|length }} item{{ titles|length|pluralize }}</h2><ol class="list-decimal pl-5">{% for t in titles %}<li>{{ t }}</li>{% endfor %}</ol></div>{% endif %}
+  <div class="flex items-center gap-3"><button class="nd-btn">Preview</button>{% if titles %}<button name="create" value="1" class="nd-btn nd-btn-primary">Add {{ titles|length }} item{{ titles|length|pluralize }}</button>{% endif %}<a class="back-link" href="{% url 'work:items' %}">Cancel</a></div>
+</form>
+{% endblock %}

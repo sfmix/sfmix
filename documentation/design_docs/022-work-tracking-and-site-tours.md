@@ -1,6 +1,6 @@
 # 022 — Work tracking and site tours
 
-Status: Accepted 2026-12-22. Jira reviewed (step 0); step 1 in progress.
+Status: Accepted 2026-12-22. Step 1 is built (portal `work` app); its Jira import and authentik directory sync are still to do.
 
 ## Problem
 
@@ -130,8 +130,9 @@ access has been arranged, and for whom. Never store badge numbers, access codes 
 
 **On the day.** One page, usable on a phone, shows each stop with its address, items to tick off, and packing list.
 
-**Its Slack channel.** Each tour gets a private channel, like `#operations` `#tour-<year>-<month>-<name>`, made when it is proposed. The bot invites the
-people on the tour, and pins a link to the tour page. It is archived some days after the tour is closed.
+**Its Slack channel.** Each tour gets a private channel, as `#operations` is, named `#tour-<year>-<month>-<name>` and made
+when the tour is proposed. The bot invites the people on the tour, and pins a link to the tour page. It is archived some
+days after the tour is closed.
 
 **The visit log.** Slack keeps messages only for a short time, so the portal saves the channel:
 
@@ -175,7 +176,9 @@ administrators and volunteers are, which assigning work and polls both need. So 
 - An hourly job lists the members of the two groups (`/api/v3/core/users/?groups_by_name=...`) into an `Operator` table:
   authentik's id, name, email, which groups, and whether active. Everything that names a person points at that row.
 - Someone who leaves both groups is marked inactive, never deleted, so history keeps their name.
-- If authentik is unreachable, the last list is used. **Access checks never use this table.** They keep using the groups
+- If authentik is unreachable, or lists no administrators, the last list is kept.
+- An operator also gets a row on first opening the work pages, so the tracker works before the first sync. The sync then
+  adopts that row by email. **Access checks never use this table.** They keep using the groups
   from sign-in.
 
 View permission on users covers the whole directory, participants included, because limiting it

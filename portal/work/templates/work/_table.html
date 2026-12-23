@@ -1,0 +1,6 @@
+<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white mb-4">
+<table class="w-full text-sm">
+  <thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">#</th><th class="px-3 py-2">Item</th><th class="px-3 py-2">Sites</th><th class="px-3 py-2">Visit</th><th class="px-3 py-2">Parts</th><th class="px-3 py-2">Owner</th><th class="px-3 py-2">Due</th></tr></thead>
+  <tbody class="wf-tbody">{% for i in rows %}{% include "work/_row.html" %}{% endfor %}</tbody>
+</table>
+</div>

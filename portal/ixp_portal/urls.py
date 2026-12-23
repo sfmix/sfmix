@@ -8,5 +8,6 @@ urlpatterns = [
     path("i18n/", include("django.conf.urls.i18n")),
     path("", include("mapbuild.urls")),
     path("", include("circuits.urls")),
+    path("", include("work.urls")),
     path("", include("dashboard.urls")),
 ]

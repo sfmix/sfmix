@@ -1,0 +1,136 @@
+{
+ "sites": [
+  {
+   "code": "sfo01",
+   "name": "365 Main",
+   "city": "San Francisco",
+   "metro": "San Francisco",
+   "street": "365 Main St",
+   "facility": "Digital Realty SFO12",
+   "latitude": 37.788971,
+   "longitude": -122.390168,
+   "site_id": 0,
+   "status": "active"
+  },
+  {
+   "code": "sfo02",
+   "name": "200 Paul",
+   "city": "San Francisco",
+   "metro": "San Francisco",
+   "street": "200 Paul Ave, Suite 303",
+   "facility": "Digital Realty SFO10",
+   "latitude": 37.723214,
+   "longitude": -122.398125,
+   "site_id": 1,
+   "status": "active"
+  },
+  {
+   "code": "fmt01",
+   "name": "Hurricane Electric FMT2",
+   "city": "Fremont",
+   "metro": "Fremont",
+   "street": "48233 Warm Springs Blvd",
+   "facility": "Hurricane Electric FMT2",
+   "latitude": 37.47181,
+   "longitude": -121.920111,
+   "site_id": 2,
+   "status": "active"
+  },
+  {
+   "code": "sjc01",
+   "name": "Equinix SV1",
+   "city": "San Jose",
+   "metro": "San Jose",
+   "street": "11 Great Oaks Blvd",
+   "facility": "Equinix SV1",
+   "latitude": 37.242351,
+   "longitude": -121.782426,
+   "site_id": 3,
+   "status": "active"
+  },
+  {
+   "code": "scl01",
+   "name": "QTS SC2",
+   "city": "Santa Clara",
+   "metro": "Santa Clara/Sunnyvale",
+   "street": "2807 Mission College Blvd",
+   "facility": "QTS Santa Clara (SJC2)",
+   "latitude": 37.393803,
+   "longitude": -121.978378,
+   "site_id": 4,
+   "status": "active"
+  },
+  {
+   "code": "scl02",
+   "name": "CoreSite SV4",
+   "city": "Santa Clara",
+   "metro": "Santa Clara/Sunnyvale",
+   "street": "2972 Stender Way",
+   "facility": "CoreSite - SV4",
+   "latitude": 37.376301,
+   "longitude": -121.970597,
+   "site_id": 5,
+   "status": "active"
+  },
+  {
+   "code": "scl04",
+   "name": "OpenColo SV1",
+   "city": "Santa Clara",
+   "metro": "Santa Clara/Sunnyvale",
+   "street": "3223 Kenneth St",
+   "facility": "OpenColo",
+   "latitude": 37.3788,
+   "longitude": -121.95594,
+   "site_id": 6,
+   "status": "active"
+  },
+  {
+   "code": "sjc02",
+   "name": "55 S Market",
+   "city": "San Jose",
+   "metro": "San Jose",
+   "street": "55 S. Market Street",
+   "facility": "CoreSite - SV1",
+   "latitude": 37.334147,
+   "longitude": -121.891649,
+   "site_id": 7,
+   "status": "active"
+  },
+  {
+   "code": "scl05",
+   "name": "Digital Realty SJC31",
+   "city": "Santa Clara",
+   "metro": "Santa Clara/Sunnyvale",
+   "street": "2805 Lafayette St",
+   "facility": "Digital Realty SJC31",
+   "latitude": 37.372597,
+   "longitude": -121.947955,
+   "site_id": 8,
+   "status": "active"
+  },
+  {
+   "code": "nuq01",
+   "name": "H5 Silicon Valley",
+   "city": "Sunnyvale",
+   "metro": "Santa Clara/Sunnyvale",
+   "street": "1360 Kifer Rd",
+   "facility": "H5 Data Centers Silicon Valley",
+   "latitude": 37.372036,
+   "longitude": -121.987545,
+   "site_id": 9,
+   "status": "active"
+  },
+  {
+   "code": "oak01",
+   "name": "720 2nd Street",
+   "city": "Oakland",
+   "metro": "Oakland",
+   "street": "720 2nd St",
+   "facility": "Digital Realty OAK10",
+   "latitude": 37.799021,
+   "longitude": -122.282507,
+   "site_id": 10,
+   "status": "planned"
+  }
+ ]
+}

@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "mapbuild.apps.MapbuildConfig",
     "gear.apps.GearConfig",
     "circuits.apps.CircuitsConfig",
+    "work.apps.WorkConfig",
 ]
 
 MIDDLEWARE = [
@@ -297,6 +298,7 @@ LOGGING = {
         "mapbuild": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "gear": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "circuits": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "work": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
 
@@ -329,6 +331,15 @@ CIRCUITS_ROUTES_DIR = os.environ.get(
 CIRCUITS_BASEMAP_BUILD = os.environ.get("CIRCUITS_BASEMAP_BUILD", "")
 # DEBUG only: a local extract directory (holding <build>/) for Django to serve.
 CIRCUITS_BASEMAP_DEV_DIR = os.environ.get("CIRCUITS_BASEMAP_DEV_DIR", "")
+
+# --- Work tracking (work app, design doc 022) ---
+# Attachments: operators only, on the private db volume, never served by nginx.
+WORK_FILES_DIR = os.environ.get("WORK_FILES_DIR", str(BASE_DIR / "db" / "work" / "files"))
+# Directory of operators, read hourly from authentik with a read-only service
+# account (terraform/authentik/directory.tf). Empty token: no sync; people appear
+# once they open the work pages.
+AUTHENTIK_URL = os.environ.get("AUTHENTIK_URL", "https://login.sfmix.org")
+AUTHENTIK_DIRECTORY_TOKEN = os.environ.get("AUTHENTIK_DIRECTORY_TOKEN", "").strip()
 
 # --- Django-Q2 background jobs ---
 # DB-backed ORM broker (no Redis): tasks + schedules ride the existing SQLite DB

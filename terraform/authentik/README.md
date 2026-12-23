@@ -88,6 +88,20 @@ Grafana uses.
 4. Push DNS (`push_servers.playbook.yml --tags dns`) before
    `deploy_login.playbook.yml`, so certbot's challenge resolves.
 
+### The portal's directory token
+
+`directory.tf` defines the service account the portal reads the operator groups
+with (design doc 022). After the first `terraform apply`, put its key in the
+Ansible vault without printing it, then deploy the portal:
+
+```bash
+ssh login.sfmix.org "docker exec authentik-server-1 ak shell -c \
+  \"from authentik.core.models import Token; print(Token.objects.get(identifier='portal-directory').key)\"" \
+  2>/dev/null | tail -1 | tr -d '\n' \
+  | ansible-vault encrypt_string --stdin-name ixp_portal_authentik_directory_token \
+  >> ansible/inventory/host_vars/portal.sfmix.org.yml
+```
+
 ### Importing a resource created in the UI
 
 If someone creates a resource in the Authentik admin UI and you want to bring it under Terraform management:
@@ -127,6 +141,7 @@ ASN groups (e.g. `as12276`, `as64500`) are created dynamically by PeeringDB sour
 | `providers.tf`         | OIDC providers (Grafana, Portal)                               |
 | `applications.tf`      | Application definitions                                        |
 | `policies.tf`          | Access policies and bindings                                   |
+| `directory.tf`         | Read-only service account for the portal's operator directory  |
 | `imports.tf`           | Declarative import blocks (maps live resources to TF state)    |
 
 ## Security notes

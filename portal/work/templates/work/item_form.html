@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">{{ heading }}</h1>
+{% if form.errors %}<div class="nd-alert crit mb-3" role="alert"><div class="nd-alert-body">{% for f, errs in form.errors.items %}<div><b>{{ f }}</b>: {{ errs|join:" " }}</div>{% endfor %}</div></div>{% endif %}
+<form method="post" class="bg-white border border-gray-200 rounded-lg p-4 space-y-4 text-sm">{% csrf_token %}
+  <label class="block"><span class="block text-xs text-gray-500">Title</span><input name="title" required maxlength="200" value="{{ form.title.value|default_if_none:'' }}" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+  <label class="block"><span class="block text-xs text-gray-500">Description</span><textarea name="description" rows="6" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ form.description.value|default_if_none:'' }}</textarea></label>
+  <fieldset><legend class="text-xs text-gray-500 mb-1">Sites (none, one or several)</legend><div class="flex flex-wrap gap-x-4 gap-y-1">{% for c, n in sites %}<label class="inline-flex items-center gap-1.5" title="{{ n }}"><input type="checkbox" name="sites" value="{{ c }}"{% if c in chosen %} checked{% endif %}> <span class="font-mono text-xs">{{ c }}</span></label>{% endfor %}</div></fieldset>
+  <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="needs_visit"{% if form.needs_visit.value %} checked{% endif %}> Someone has to go there</label>
+  <div class="flex flex-wrap gap-4">
+    <label class="block"><span class="block text-xs text-gray-500">Priority</span><select name="priority" class="border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% for k, l in form.fields.priority.choices %}<option value="{{ k }}"{% if form.priority.value|stringformat:"s" == k|stringformat:"s" %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="block"><span class="block text-xs text-gray-500">Owner</span><select name="owner" class="border border-gray-300 rounded-md px-2 py-1.5 bg-white"><option value="">Nobody yet</option>{% for o in form.fields.owner.queryset %}<option value="{{ o.pk }}"{% if form.owner.value|stringformat:"s" == o.pk|stringformat:"s" %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+    <label class="block"><span class="block text-xs text-gray-500">Due</span><input type="date" name="due" value="{% if form.due.value.year %}{{ form.due.value|date:'Y-m-d' }}{% else %}{{ form.due.value|default_if_none:'' }}{% endif %}" class="border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+    <label class="block"><span class="block text-xs text-gray-500">People needed</span><input type="number" min="1" name="people_needed" value="{{ form.people_needed.value|default_if_none:'' }}" class="w-24 border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+    <label class="block"><span class="block text-xs text-gray-500">Hours</span><input type="number" min="0" step="0.5" name="hours" value="{{ form.hours.value|default_if_none:'' }}" class="w-24 border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+  </div>
+  <div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary">Save</button><a class="back-link" href="{% if item %}{% url 'work:item' item.pk %}{% else %}{% url 'work:items' %}{% endif %}">Cancel</a></div>
+</form>
+{% endblock %}

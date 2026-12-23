@@ -969,3 +969,7 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
 .risk-pop .maplibregl-popup-tip { display: none; }
 .risk-pop-row { display: flex; align-items: center; gap: .4rem; padding: .1rem 0; }
 .risk-pop-note { color: light-dark(#6b7280, #9aa5a8); }
+
+/* Work tracker (work app): free text on items and comments. */
+.work-text a { color: var(--color-primary-light-text); text-decoration: underline; }
+.work-text p + p { margin-top: .6rem; }

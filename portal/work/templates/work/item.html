@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}#{{ item.pk }} {{ item.title }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-6xl{% endblock %}
+{% block content %}
+{% include "work/_flash.html" %}
+<div class="flex flex-wrap items-start justify-between gap-3 mb-1">
+  <h1 class="page-title text-2xl font-bold break-words min-w-0"><span class="text-gray-500 font-normal">#{{ item.pk }}</span> {{ item.title }}</h1>
+  {% if can_edit %}<a href="{% url 'work:item_edit' item.pk %}" class="nd-btn">Edit</a>{% endif %}
+</div>
+<div class="flex flex-wrap items-center gap-2 text-xs mb-5">
+  <span class="st-badge {% if item.status == 'open' %}st-active{% elif item.status == 'blocked' %}st-prov{% else %}st-inact{% endif %}">{{ item.get_status_display }}</span>
+  {% if item.blocked_reason %}<span class="text-amber-700">{{ item.blocked_reason }}</span>{% endif %}
+  {% if item.needs_visit %}<span class="st-badge st-infra">Needs a visit</span>{% endif %}
+  {% if item.priority != 2 %}<span>{{ item.get_priority_display }} priority</span>{% endif %}
+  {% for c, n in item_sites %}<a class="back-link font-mono" title="{{ n }}" href="{% url 'work:by_site' %}#{{ c }}">{{ c }}</a>{% endfor %}
+</div>
+<div class="grid lg:grid-cols-3 gap-6">
+<div class="lg:col-span-2 space-y-6 min-w-0">
+  <section class="work-text bg-white border border-gray-200 rounded-lg p-4 text-sm break-words">{% if item.description %}{{ item.description|urlize|linebreaks }}{% else %}<span class="text-gray-500">No description.</span>{% endif %}</section>
+
+  <section id="parts"><h2 class="text-sm font-semibold mb-2">Parts and tools</h2>
+    {% if needs %}<div class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 mb-3">{% for n in needs %}
+      <form method="post" action="{% url 'work:need_edit' n.pk %}" class="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">{% csrf_token %}
+        <input type="number" name="quantity" min="1" value="{{ n.quantity }}" aria-label="Quantity" class="w-16 border border-gray-300 rounded-md px-2 py-1 bg-white">
+        <span class="grow min-w-0"><a class="lnk-name" href="{% url 'work:part_edit' n.part_id %}">{{ n.part }}</a>{% if n.part.kind == "tool" %} <span class="st-badge st-infra">Tool</span>{% endif %}{% if n.note %}<span class="block text-xs text-gray-500">{{ n.note }}</span>{% endif %}</span>
+        <select name="state" aria-label="State" class="border border-gray-300 rounded-md px-2 py-1 bg-white text-xs">{% for k, l in states %}<option value="{{ k }}"{% if k == n.state %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+        <select name="place" aria-label="Where it is" class="max-w-40 border border-gray-300 rounded-md px-2 py-1 bg-white text-xs"><option value="">Where?</option>{% for g, opts in places %}{% if opts %}<optgroup label="{{ g }}">{% for v, l in opts %}<option value="{{ v }}"{% if v == n.place_value %} selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select>
+        {% if can_edit %}<button class="nd-btn">Save</button><button name="delete" value="1" class="text-xs text-red-700 hover:underline">Remove</button>{% endif %}
+      </form>{% endfor %}</div>{% endif %}
+    {% if can_edit %}<form method="post" action="{% url 'work:need_add' item.pk %}" class="flex flex-wrap items-end gap-2 text-sm">{% csrf_token %}
+      <label><span class="block text-xs text-gray-500">Qty</span><input type="number" name="quantity" min="1" value="1" class="w-16 border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+      <label class="grow"><span class="block text-xs text-gray-500">Part (a new name is added to the catalog)</span><input name="part" list="catalog" required maxlength="160" autocomplete="off" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+      <datalist id="catalog">{% for p in catalog %}<option value="{{ p.name }}">{% endfor %}</datalist>
+      <label><span class="block text-xs text-gray-500">If new</span><select name="kind" class="border border-gray-300 rounded-md px-2 py-1 bg-white">{% for k, l in part_kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+      <label class="grow"><span class="block text-xs text-gray-500">Note</span><input name="note" maxlength="300" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+      <button class="nd-btn">Add</button></form>{% endif %}
+  </section>
+
+  <section id="files"><h2 class="text-sm font-semibold mb-2">Photos and files</h2>
+    {% if photos %}<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-3">{% for a in photos %}<figure class="text-xs"><a href="{% url 'work:attachment' a.key %}"><img src="{% url 'work:attachment' a.key %}" alt="{{ a.name }}" loading="lazy" class="w-full h-32 object-cover rounded-md border border-gray-200"></a><figcaption class="flex gap-2 mt-1"><span class="truncate grow">{{ a.name }}</span>{% if can_edit %}<form method="post" action="{% url 'work:attachment_delete' a.key %}" onsubmit="return confirm('Delete this photo?')">{% csrf_token %}<button class="text-red-700 hover:underline">Delete</button></form>{% endif %}</figcaption></figure>{% endfor %}</div>{% endif %}
+    {% if files %}<ul class="text-sm mb-3 space-y-1">{% for a in files %}<li class="flex gap-3"><a class="back-link break-all" href="{% url 'work:attachment' a.key %}">{{ a.name }}</a><span class="text-xs text-gray-500">{{ a.size|filesizeformat }}, {{ a.by }}</span>{% if can_edit %}<form method="post" action="{% url 'work:attachment_delete' a.key %}" onsubmit="return confirm('Delete this file?')">{% csrf_token %}<button class="text-xs text-red-700 hover:underline">Delete</button></form>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% if can_edit %}<form method="post" enctype="multipart/form-data" action="{% url 'work:attach' item.pk %}" class="flex flex-wrap items-center gap-2 text-sm">{% csrf_token %}<input type="file" name="file" multiple required aria-label="Files" class="text-xs file:mr-2 file:px-2 file:py-1 file:border file:border-gray-300 file:rounded-md"><button class="nd-btn">Upload</button><span class="text-xs text-gray-500">Up to {{ max_mb }} MB at a time</span></form>{% endif %}
+  </section>
+
+  <section id="comments"><h2 class="text-sm font-semibold mb-2">Comments</h2>
+    {% for c in comments %}<article id="comment-{{ c.pk }}" class="work-text border border-gray-200 rounded-lg bg-white p-3 mb-3 text-sm break-words"><div class="text-xs text-gray-500 mb-1"><b>{{ c.author|default:c.byline }}</b> {{ c.at|date:"Y-m-d H:i e" }}</div>{{ c.body|urlize|linebreaks }}</article>{% endfor %}
+    {% if can_edit %}<form method="post" action="{% url 'work:comment_add' item.pk %}" class="space-y-2">{% csrf_token %}<textarea name="body" rows="3" required aria-label="Comment" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white text-sm"></textarea><button class="nd-btn">Comment</button></form>{% endif %}
+  </section>
+</div>
+
+<aside class="space-y-6 text-sm min-w-0">
+  {% if can_edit %}<section class="bg-white border border-gray-200 rounded-lg p-4"><h2 class="text-sm font-semibold mb-2">Status</h2>
+    <form method="post" action="{% url 'work:item_status' item.pk %}" class="space-y-2" x-data="{ s: '{{ item.status }}' }">{% csrf_token %}
+      <select name="status" x-model="s" aria-label="Status" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% for k, l in statuses %}<option value="{{ k }}"{% if k == item.status %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <input name="reason" maxlength="300" value="{{ item.blocked_reason }}" :required="s === 'blocked'" :placeholder="s === 'blocked' ? 'Blocked on what?' : 'Comment (optional)'" placeholder="Reason or comment" aria-label="Reason or comment" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">
+      <button class="nd-btn">Change status</button></form></section>{% endif %}
+  <section class="bg-white border border-gray-200 rounded-lg p-4"><dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+    <dt class="text-gray-500">Owner</dt><dd>{{ item.owner|default:"Nobody yet" }}</dd>
+    {% if item.due %}<dt class="text-gray-500">Due</dt><dd{% if item.is_live and item.due < today %} class="text-red-700 font-semibold"{% endif %}>{{ item.due|date:"Y-m-d" }}</dd>{% endif %}
+    {% if item.people_needed %}<dt class="text-gray-500">People</dt><dd>{{ item.people_needed }}</dd>{% endif %}
+    {% if item.hours %}<dt class="text-gray-500">Hours</dt><dd>{{ item.hours|floatformat }}</dd>{% endif %}
+    {% if jira %}<dt class="text-gray-500">Jira</dt><dd><a class="back-link" href="{{ jira }}" rel="noopener">{{ item.jira_key }}</a></dd>{% endif %}
+    <dt class="text-gray-500">Added</dt><dd>{{ item.created_at|date:"Y-m-d" }}{% if item.created_by %}, {{ item.created_by }}{% endif %}</dd></dl></section>
+  <section class="bg-white border border-gray-200 rounded-lg p-4"><h2 class="text-sm font-semibold mb-2">Links</h2>
+    <ul class="space-y-1 mb-2">{% for l in links %}<li class="flex gap-2"><a class="back-link break-all grow" href="{{ l.url }}" rel="noopener noreferrer">{{ l.label }}</a>{% if can_edit %}<form method="post" action="{% url 'work:link_delete' l.pk %}">{% csrf_token %}<button class="text-xs text-red-700 hover:underline">Remove</button></form>{% endif %}</li>{% endfor %}</ul>
+    {% if can_edit %}<form method="post" action="{% url 'work:link_add' item.pk %}" class="space-y-2">{% csrf_token %}<input type="url" name="url" required placeholder="https://… or a NetBox device or circuit" aria-label="Link" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"><input name="label" maxlength="200" placeholder="Name (optional)" aria-label="Link name" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Add link</button></form>{% endif %}</section>
+  <details class="bg-white border border-gray-200 rounded-lg p-4"><summary class="cursor-pointer text-sm font-semibold">History</summary><ul class="text-xs space-y-2 mt-2">{% for e in events %}<li><span class="text-gray-500">{{ e.at|date:"Y-m-d H:i" }}</span> {{ e.actor|default:"Import" }}: {{ e.what }}{% if e.old %} <s class="text-gray-500">{{ e.old }}</s>{% endif %}{% if e.new %} {{ e.new }}{% endif %}</li>{% endfor %}</ul></details>
+</aside>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Equipment list – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-6xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">Equipment list</h1>
+<p class="text-sm text-gray-500 mb-4">What a trip would take: the parts of every open item at the sites you pick, added up. Tools are counted once, at the largest need.</p>
+{% include "work/_flash.html" %}
+{% if picked %}<p class="text-sm mb-4">For {{ items|length }} chosen item{{ items|length|pluralize }}. <a class="back-link" href="{% url 'work:equipment' %}">Choose sites instead</a></p>
+{% else %}<form method="get" class="bg-white border border-gray-200 rounded-lg p-3 mb-4 space-y-3">
+  {% include "work/_site_boxes.html" %}
+  <div class="flex items-center gap-4 text-sm"><label class="inline-flex items-center gap-1.5"><input type="checkbox" name="all" value="1"{% if not only_visit %} checked{% endif %}> Include items that need no visit</label><button class="nd-btn">Show</button></div>
+</form>{% endif %}
+{% if rows %}
+<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white mb-4"><table class="w-full text-sm">
+  <thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">Part</th><th class="px-3 py-2 text-right">Bring</th><th class="px-3 py-2 text-right">Still to get</th><th class="px-3 py-2">For, and where it is</th></tr></thead>
+  <tbody class="wf-tbody">{% for r in rows %}<tr class="align-top">
+    <td class="px-3 py-2"><a class="lnk-name font-medium" href="{% url 'work:part_edit' r.part.pk %}">{{ r.part }}</a>{% if r.part.part_number %} <span class="font-mono text-xs text-gray-500">{{ r.part.part_number }}</span>{% endif %}{% if r.part.kind == "tool" %} <span class="st-badge st-infra">Tool</span>{% endif %}</td>
+    <td class="px-3 py-2 text-right tabular-nums font-semibold">{{ r.total }}</td>
+    <td class="px-3 py-2 text-right tabular-nums">{% if r.to_get %}<b class="text-amber-700">{{ r.to_get }}</b>{% elif r.packed %}packed{% else %}0{% endif %}</td>
+    <td class="px-3 py-2 text-xs"><ul class="space-y-1">{% for n in r.needs %}<li>{{ n.quantity }} for <a class="back-link" href="{% url 'work:item' n.item_id %}">#{{ n.item_id }} {{ n.item.title }}</a> · {{ n.get_state_display|lower }}{% if n.place %} · {{ n.place }}{% endif %}{% if n.note %} · {{ n.note }}{% endif %}</li>{% endfor %}</ul></td>
+  </tr>{% endfor %}</tbody></table></div>
+{% elif chosen or picked %}<p class="text-sm text-gray-500 mb-4">{% if items %}None of these items lists any parts.{% else %}No open items there{% if only_visit %} that need a visit{% endif %}.{% endif %}</p>{% endif %}
+{% if rows and without %}<p class="text-xs text-gray-500">No parts listed for {% for i in without %}<a class="back-link" href="{% url 'work:item' i.pk %}">#{{ i.pk }} {{ i.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+{% endblock %}

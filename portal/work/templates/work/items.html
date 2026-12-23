@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Work items – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-6xl{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+  <h1 class="page-title text-2xl font-bold">Work items</h1>
+  {% if can_edit %}<div class="flex gap-2"><a href="{% url 'work:split' %}" class="nd-btn">Add from a list</a><a href="{% url 'work:item_new' %}" class="nd-btn nd-btn-primary">New item</a></div>{% endif %}
+</div>
+{% include "work/_flash.html" %}
+<form method="get" class="bg-white border border-gray-200 rounded-lg p-3 mb-4 space-y-3">
+  <div class="flex flex-wrap items-end gap-3 text-sm">
+    <label class="block grow"><span class="block text-xs text-gray-500">Search</span><input type="search" name="q" value="{{ q }}" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+    <label class="block"><span class="block text-xs text-gray-500">Status</span><select name="status" class="border border-gray-300 rounded-md px-2 py-1 bg-white">{% for k, l in statuses %}<option value="{{ k }}"{% if k == status %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    <label class="block"><span class="block text-xs text-gray-500">Owner</span><select name="owner" class="border border-gray-300 rounded-md px-2 py-1 bg-white"><option value="">Anyone</option><option value="me"{% if owner == "me" %} selected{% endif %}>Me</option><option value="none"{% if owner == "none" %} selected{% endif %}>No owner</option>{% for o in operators %}<option value="{{ o.pk }}"{% if owner == o.pk|stringformat:"d" %} selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+    <label class="block"><span class="block text-xs text-gray-500">Visit</span><select name="visit" class="border border-gray-300 rounded-md px-2 py-1 bg-white"><option value="">Either</option><option value="1"{% if visit == "1" %} selected{% endif %}>Needs a visit</option><option value="0"{% if visit == "0" %} selected{% endif %}>No visit</option></select></label>
+    <button class="nd-btn">Filter</button>{% if filtered %}<a href="{% url 'work:items' %}" class="text-xs back-link pb-2">Clear</a>{% endif %}
+  </div>
+  {% include "work/_site_boxes.html" with with_none=True %}
+</form>
+{% if items %}<p class="text-xs text-gray-500 mb-2">{{ items|length }} item{{ items|length|pluralize }}</p>{% include "work/_table.html" with rows=items %}
+{% else %}<p class="text-sm text-gray-500">{% if filtered %}Nothing matches.{% else %}Nothing to do. Add the first item above.{% endif %}</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Parts – SFMIX Portal{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">Parts and tools</h1>
+<p class="text-sm text-gray-500 mb-4">Names used on work items. Parts are added when someone first types them on an item. Rename one to match another to merge them.</p>
+{% include "work/_flash.html" %}
+{% if parts %}<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white mb-6"><table class="w-full text-sm">
+<thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">Name</th><th class="px-3 py-2">Kind</th><th class="px-3 py-2">Part number</th><th class="px-3 py-2 text-right">Open items</th><th class="px-3 py-2 text-right">All</th></tr></thead>
+<tbody class="wf-tbody">{% for p in parts %}<tr><td class="px-3 py-2"><a class="lnk-name" href="{% url 'work:part_edit' p.pk %}">{{ p }}</a>{% if p.note %}<span class="block text-xs text-gray-500">{{ p.note }}</span>{% endif %}</td><td class="px-3 py-2 text-xs">{{ p.get_kind_display }}</td><td class="px-3 py-2 font-mono text-xs">{{ p.part_number }}</td><td class="px-3 py-2 text-right tabular-nums">{{ p.open_uses }}</td><td class="px-3 py-2 text-right tabular-nums">{{ p.uses }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="text-sm text-gray-500 mb-6">None yet.</p>{% endif %}
+<h2 class="text-sm font-semibold mb-1">Storage rooms</h2>
+<p class="text-xs text-gray-500 mb-2">Parts can also be at a site's cabinet or with a person; those need no setup.</p>
+<ul class="text-sm mb-3">{% for r in rooms %}<li>{{ r.name }}</li>{% endfor %}</ul>
+{% if can_edit %}<form method="post" class="flex gap-2 text-sm">{% csrf_token %}<input name="room" required maxlength="120" aria-label="Storage room" class="border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Add a room</button></form>{% endif %}
+{% endblock %}

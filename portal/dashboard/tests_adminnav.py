@@ -26,6 +26,8 @@ NOT_PAGES = {
     "circuits:shared_risk_run", "circuits:shared_risk_add", "circuits:shared_risk_decide",
     "circuits:basemap_check", "circuits:basemap_dev_tile", "circuits:basemap_tile",
     "mapbuild:rebuild", "admin_index",
+    "work:item_status", "work:comment_add", "work:need_add", "work:need_edit", "work:link_add",
+    "work:link_delete", "work:attach", "work:attachment", "work:attachment_delete",
 }
 
 
@@ -83,12 +85,12 @@ class NavTests(TestCase):
         self.login(PARTICIPANT)
         self.assertEqual(self.client.get("/admin/").status_code, 403)
 
-    def test_volunteer_sees_backbone_only(self):
+    def test_volunteer_sees_work_and_backbone_only(self):
         self.login(VOLUNTEER)
         r = self.client.get("/admin/")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r["Cache-Control"], "no-store")
-        for url in ("/admin/circuits/", "/admin/circuits/shared-risk/", "/admin/circuits/routes/"):
+        for url in ("/admin/work/", "/admin/circuits/", "/admin/circuits/shared-risk/", "/admin/circuits/routes/"):
             self.assertContains(r, 'href="%s"' % url)
         for url in ("/admin/lldp/", "/admin/optics/", "/admin/map-build/"):
             self.assertNotContains(r, 'href="%s"' % url)

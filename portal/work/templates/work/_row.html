@@ -1,0 +1,11 @@
+<tr>
+  <td class="px-3 py-2 text-xs text-gray-500 font-mono align-top">{{ i.pk }}</td>
+  <td class="px-3 py-2 align-top"><a href="{% url 'work:item' i.pk %}" class="lnk-name font-medium">{{ i.title }}</a>
+    {% if i.priority == 3 %}<span class="st-badge st-prov ml-1">High</span>{% elif i.priority == 1 %}<span class="text-xs text-gray-500 ml-1">Low</span>{% endif %}
+    {% if i.status == "blocked" %}<div class="text-xs text-amber-700">Blocked: {{ i.blocked_reason }}</div>{% elif not i.is_live %}<span class="st-badge st-inact ml-1">{{ i.get_status_display }}</span>{% endif %}</td>
+  <td class="px-3 py-2 text-xs font-mono align-top">{{ i.site_codes|join:" " }}</td>
+  <td class="px-3 py-2 text-xs align-top">{% if i.needs_visit %}Visit{% endif %}</td>
+  <td class="px-3 py-2 text-xs align-top">{% if i.need_count %}{{ i.need_count }}{% endif %}</td>
+  <td class="px-3 py-2 text-xs align-top">{{ i.owner|default:"" }}</td>
+  <td class="px-3 py-2 text-xs align-top whitespace-nowrap{% if i.is_live and i.due and i.due < today %} text-red-700 font-semibold{% endif %}">{{ i.due|date:"Y-m-d" }}</td>
+</tr>

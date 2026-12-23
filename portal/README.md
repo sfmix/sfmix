@@ -240,6 +240,12 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 | `portal/static/css/tailwind.css`                          | Compiled, minified Tailwind output — commit after running `build-css.sh`      |
 | `portal/scripts/build-css.sh`                             | Regenerates `tailwind.css` from templates; run after adding new utility classes |
 
+## Work Tracker
+
+The `work` app (`/admin/work/`, design doc 022) holds work items, the parts they need, and the equipment list for a trip.
+IX Administrators and IX Volunteers only (`work/policy.py`). Attachments are on the `db` volume. `AUTHENTIK_DIRECTORY_TOKEN`
+turns on the hourly operator directory sync; without it, people appear once they open the work pages.
+
 ## Environment Variables
 
 | Variable                      | Default                                        | Description                                         |
