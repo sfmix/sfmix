@@ -652,15 +652,19 @@ class SlackTests(Base):
             {"ts": "1700000000.1", "user": "U0000CY", "text": "See <https://x.example/a?b=1&amp;c|this>, <@U0000CY>", "reply_count": 1,
              "files": [f, f | {"id": "F2", "url_private_download": "https://evil.example/a"}, {"id": "F3", "mode": "tombstone"}]},
             {"ts": "1700000001.1", "user": "U0000CY", "subtype": "channel_join", "text": "joined"}]
-        self.slack.replies = {"1700000000.1": [{"ts": "1700000002.1", "thread_ts": "1700000000.1", "user": "U0000CY", "text": "yes"}]}
+        self.slack.replies = {"1700000000.1": [{"ts": "1700000002.1", "thread_ts": "1700000000.1", "user": "U0000CY", "text": "yes",
+                                                "files": [f | {"id": "F4", "name": "reply.png"}]}]}
         self.assertEqual(slack.copy_all(), {"saved": 1, "failed": 0})
         self.slack.history = []
         slack.copy_all()
         self.assertEqual([(m.author, m.text) for m in self.t.messages.all()],
                          [("Cy Example", "See this (https://x.example/a?b=1&c), @Cy Example"), ("Cy Example", "yes")])
-        self.assertEqual(TourFile.objects.get().image_type, "image/png")
-        r = self.client.get("/admin/work/tour-files/%s/" % TourFile.objects.get().key)
-        self.assertEqual(b"".join(r.streaming_content), PNG)
+        saved = TourFile.objects.order_by("name")
+        self.assertEqual([(x.name, x.message.text[:3], x.image_type) for x in saved],
+                         [("rack.png", "See", "image/png"), ("reply.png", "yes", "image/png")])
+        for x in saved:
+            r = self.client.get("/admin/work/tour-files/%s/" % x.key)
+            self.assertEqual(b"".join(r.streaming_content), PNG)
 
     def test_a_sign_in_page_is_not_saved_as_a_photo(self):
         self.t.slack_channel = "C1"
