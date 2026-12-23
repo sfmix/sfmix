@@ -9,13 +9,13 @@ from pathlib import Path
 
 import httpx
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
 from dashboard import services
 
 from .models import Voter, VoterNetwork
-from .policy import rehearsal_asns
 
 log = logging.getLogger(__name__)
 PDB = "https://www.peeringdb.com/api"
@@ -50,13 +50,13 @@ def participants():
     return out
 
 
-def organizations(asns):
+def organizations(asns, timeout=30):
     """{asn: (PeeringDB org id, org name)}"""
     if settings.LG_USE_FIXTURES:
         orgs = json.loads(FIXTURE.read_text())["organizations"]
         return {int(a): tuple(o) for a, o in orgs.items() if int(a) in asns}
     try:
-        with httpx.Client(timeout=30, headers={"User-Agent": "ixp-portal"}) as c:
+        with httpx.Client(timeout=timeout, headers={"User-Agent": "ixp-portal"}) as c:
             def get(kind, **params):
                 r = c.get(f"{PDB}/{kind}", params=params)
                 r.raise_for_status()
@@ -71,17 +71,29 @@ def organizations(asns):
     return {a: (o, names[o]) for a, o in nets.items() if o in names}
 
 
+def names_for(asns):
+    """The organizations behind someone's networks, to suggest as an affiliation."""
+    if not asns:
+        return []
+    key = "voting_orgs_" + "_".join(map(str, sorted(asns)))
+    names = cache.get(key)
+    if names is None:
+        try:
+            names = sorted({name for _id, name in organizations(asns, timeout=5).values()})
+        except RollError:  # NetBox knows the participants among them
+            return sorted({t.get("description") or t["name"] for t in services.get_participants_for_asns(asns)})
+        cache.set(key, names, 3600)
+    return names
+
+
 def build(vote):
     """Replace the vote's list with a fresh one. Returns how many voters it has."""
     people = {p["asn"]: p for p in participants()}
-    if vote.rehearsal:
-        chosen = rehearsal_asns(vote)
-        voting = {a: people.get(a) or {"asn": a, "name": f"AS{a}"} for a in chosen}
-        left = []
-    else:
-        voting = {a: p for a, p in people.items() if p["voting"] is True}
-        left = [p for p in people.values() if p["voting"] is not True]
-    orgs = organizations(set(people) | set(voting))
+    # A rehearsal adds SFMIX's own networks, so administrators have a ballot to try.
+    voting = {a: p for a, p in people.items()
+              if p["voting"] is True or (vote.rehearsal and p["type"] == "Infrastructure")}
+    left = [p for a, p in people.items() if a not in voting]
+    orgs = organizations(set(people))
     grouped = {}
     for asn, p in sorted(voting.items()):
         org = orgs.get(asn)

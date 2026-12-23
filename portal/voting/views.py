@@ -9,7 +9,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
-from . import policy
+from . import policy, roll
 from .count import majority, results
 from .forms import CandidateForm
 from .models import Ballot, Candidate, Vote
@@ -80,7 +80,8 @@ def candidacy(request, pk):
         c.save()
         flash(request, "ok", "Thank you. You are down as a candidate, and an administrator will review it.")
         return redirect("voting:vote", v.pk)
-    return page(request, "voting/candidacy.html", {"vote": v, "form": form, "have": have})
+    return page(request, "voting/candidacy.html", {"vote": v, "form": form, "have": have,
+                                                     "my_orgs": roll.names_for(policy.my_asns(request))})
 
 
 def _shown(vote, voter=None, picked=None):

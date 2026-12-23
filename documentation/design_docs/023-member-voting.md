@@ -56,7 +56,8 @@ a link and the text of the call for candidates to send to the announcement list.
 
 - **Putting yourself forward.** Anyone signed in to the portal can fill in their name, affiliation, contact email and a
   statement. The bylaws set no qualifications beyond being elected, so there is no membership check. They can change
-  or withdraw it until the closing date.
+  or withdraw it until the closing date. The affiliation is free text, with buttons to fill in the organizations
+  PeeringDB lists them for.
 - **Without a login.** Someone who has no PeeringDB account writes to us, and an administrator enters it for them.
 - **Review.** An administrator accepts or declines each one, with a reason for declining. This is to stop spam and
   mistakes, not to choose candidates. Nobody reviews their own.
@@ -260,7 +261,7 @@ networks), nobody undecided, a quorum of 9 and 45 votes to win a seat. The board
 | 1 | `voting_member` in NetBox, filled in for every participant | No connected participant is undecided, and the board agrees with the list |
 | 2 | Models, policy, candidates, voter list, set-up pages | A draft built from live data gives the voter list we expect |
 | 3 | Ballot, turnout, results, export | Tests pass for the cases below |
-| 4 | Rehearsal on the live portal: a vote marked as one, with a few friendly networks picked by ASN, visible only to them and administrators | Two people from one organization have tried to vote, only the first counted, and the count is right |
+| 4 | Rehearsal on the live portal: a vote marked as one. Its voter list is the real one plus SFMIX itself, so administrators can try a ballot. Members do not see it listed, and get to it by its link | Two people from one organization have tried to vote, only the first counted, and the count is right |
 | 5 | The election of directors | The results are certified |
 
 Tests must cover: candidate submissions before and after the closing date; an administrator deciding their own; a second

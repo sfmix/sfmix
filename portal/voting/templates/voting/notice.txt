@@ -1,4 +1,4 @@
-{% autoescape off %}Subject: Please vote: {{ vote }}
+{% autoescape off %}Subject: {% if vote.rehearsal %}[REHEARSAL] {% endif %}Please vote: {{ vote }}
 
 Voting is open for SFMIX members until {{ vote.closes_at|date:"l, F j, Y, g:i A" }} Pacific.
 {% if vote.intro %}

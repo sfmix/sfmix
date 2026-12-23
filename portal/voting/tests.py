@@ -6,6 +6,7 @@ from unittest import mock
 
 import httpx
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import get_resolver, reverse
@@ -40,6 +41,7 @@ def _views():
 class Base(TestCase):
     def setUp(self):
         self.users = {}
+        cache.clear()
 
     def login(self, name="ada", asns=(), groups=()):
         if name not in self.users:
@@ -157,14 +159,18 @@ class PolicyTests(Base):
         self.login()
         self.assertEqual(self.client.get(reverse("voting:mine"))["Cache-Control"], "no-store")
 
-    def test_rehearsal_shows_only_to_its_networks(self):
-        v = self.make(status=Vote.NOMINATING, rehearsal=True, rehearsal_asns="64496")
-        Vote.objects.filter(pk=v.pk).update(nominations_close=timezone.now() + DAY)
-        v.voters.all().delete()
+    def test_a_rehearsal_is_reached_only_by_its_link(self):
+        v = self.make(status=Vote.NOMINATING, rehearsal=True)
         self.login("ada", [64496])
-        self.assertContains(self.client.get(reverse("voting:vote", args=[v.pk])), "rehearsal")
-        self.login("sue", [64498])
-        self.assertEqual(self.client.get(reverse("voting:vote", args=[v.pk])).status_code, 404)
+        url = reverse("voting:vote", args=[v.pk])
+        for status in (Vote.NOMINATING, Vote.OPEN):
+            Vote.objects.update(status=status)
+            r = self.client.get(reverse("voting:mine"))
+            self.assertNotContains(r, "Board election")
+            self.assertFalse(r.context["show_votes"])
+            self.assertContains(self.client.get(url), "This is a rehearsal")
+        self.login("eve", [64510])
+        self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_nav_link_only_with_something_to_see(self):
         self.login("ada", [64496])
@@ -417,6 +423,31 @@ class CandidateTests(Base):
         c.refresh_from_db()
         self.assertEqual(c.status, "withdrawn")
 
+    def test_affiliation_is_suggested_free_text_and_shown_to_administrators(self):
+        v = self.seeking()
+        url = reverse("voting:candidacy", args=[v.pk])
+        self.login("kim", [64496, 64498])
+        with mock.patch.object(roll, "organizations", return_value={a: ORGS[a] for a in (64496, 64498)}):
+            r = self.client.get(url)
+        for name in ("Example Networks, Inc.", "Sunny Peering Co-op"):
+            self.assertContains(r, f'data-org="{name}"')
+        self.submit(v, affiliation="Knitting Circle")
+        self.admin()
+        manage = reverse("voting:manage", args=[v.pk])
+        self.assertContains(self.client.get(manage), "Affiliation: <b>Knitting Circle</b>")
+        Candidate.objects.update(affiliation="")
+        self.assertContains(self.client.get(manage), "none given")
+        # An administrator entering someone else is not offered their own organizations.
+        self.admin(asns=[64496])
+        self.assertNotContains(self.client.get(reverse("voting:candidate_add", args=[v.pk])), "data-org")
+
+    def test_suggestions_without_peeringdb_or_networks(self):
+        tenants = [{"name": "AS64498", "description": "Sunny Peering"}]
+        with mock.patch.object(roll, "organizations", side_effect=roll.RollError), \
+                mock.patch.object(roll.services, "get_participants_for_asns", return_value=tenants):
+            self.assertEqual(roll.names_for({64498}), ["Sunny Peering"])
+            self.assertEqual(roll.names_for(set()), [])
+
     def test_changing_an_accepted_entry_reviews_it_again(self):
         v = self.seeking()
         self.login("kim")
@@ -506,9 +537,10 @@ class RollTests(Base):
         self.assertEqual(v.status, Vote.DRAFT)
         self.assertContains(self.client.get(reverse("voting:voters", args=[v.pk])), "Undecided Friends")
 
-    def test_rehearsal_uses_the_chosen_networks(self):
-        v, n = self.build(rehearsal=True, rehearsal_asns="64496 64499")
-        self.assertEqual({x.name for x in v.voters.all()}, {"Example Networks, Inc.", "Friendly Root DNS"})
+    def test_a_rehearsal_has_the_real_list_and_sfmix(self):
+        v, _ = self.build(rehearsal=True)
+        self.assertEqual({x.name for x in v.voters.all()}, {"Example Networks, Inc.", "Sunny Peering Co-op", "Example IX"})
+        self.assertEqual([p["asn"] for p in v.left_out], [64499])
 
     def test_merge_and_split(self):
         v, _ = self.build()
@@ -643,7 +675,9 @@ class RunningTests(Base):
         url = reverse("voting:vote_edit", args=[v.pk])
         self.client.post(url, {"title": "V", "seats": "3"})
         self.assertEqual((v.election.seats, v.voters.count()), (3, 2))
-        self.client.post(url, {"title": "V", "seats": "3", "rehearsal": "on", "rehearsal_asns": "AS64496, as64498"})
+        self.client.post(url, {"title": "V", "seats": "3", "rehearsal": "on"})
         v.refresh_from_db()
-        self.assertEqual((v.rehearsal_asns, v.voters.count(), v.roll_built_at), ("64496 64498", 0, None))
-        self.assertContains(self.client.post(url, {"title": "V", "rehearsal": "on"}), "needs the networks")
+        self.assertEqual((v.rehearsal, v.voters.count(), v.roll_built_at), (True, 0, None))
+        r = self.do("nominations", v.pk, nominations_close=self.when(3))
+        self.assertContains(r, "[REHEARSAL]")
+        self.assertNotContains(r, "to the announcement list")

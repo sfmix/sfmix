@@ -1,4 +1,4 @@
-{% autoescape off %}Subject: Call for candidates: {{ vote }}
+{% autoescape off %}Subject: {% if vote.rehearsal %}[REHEARSAL] {% endif %}Call for candidates: {{ vote }}
 
 SFMIX is looking for candidates for {{ election.seats }} seat{{ election.seats|pluralize }} on its board of directors.
 {% if vote.intro %}

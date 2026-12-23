@@ -54,7 +54,7 @@ def votes(request):
 def _save_vote(request, form):
     vote = form.save(commit=False)
     vote.created_by = vote.created_by or request.user
-    if "rehearsal" in form.changed_data or "rehearsal_asns" in form.changed_data:
+    if "rehearsal" in form.changed_data:
         vote.roll_built_at = None  # the list was made for other voters
     seats = form.cleaned_data["seats"]
     with transaction.atomic():
@@ -193,7 +193,7 @@ def nominations(request, vote):
         vote.save(update_fields=["status", "nominations_close"])
         when = timezone.localtime(vote.nominations_close).strftime("%Y-%m-%d %H:%M Pacific")
         _log(request, vote, f"Opened for candidates until {when}" if first else f"Candidates can come forward until {when}")
-        flash(request, "ok", "The election is open for candidates. Send the call below to the announcement list."
+        flash(request, "ok", "The election is open for candidates." + ("" if vote.rehearsal else " Send the call below to the announcement list.")
               if first else "Closing date for candidates changed.")
     return redirect("voting:manage", vote.pk)
 
@@ -304,7 +304,7 @@ def open_vote(request, vote):
         vote.save(update_fields=["status", "opened_at", "closes_at", "quorum"])
         when = timezone.localtime(vote.closes_at).strftime("%Y-%m-%d %H:%M Pacific")
         _log(request, vote, f"Opened voting until {when}, with {n} voters and a quorum of {vote.quorum}")
-        flash(request, "ok", "Voting is open. Send the notice below to the announcement list.")
+        flash(request, "ok", "Voting is open." + ("" if vote.rehearsal else " Send the notice below to the announcement list."))
     return redirect("voting:manage", vote.pk)
 
 

@@ -37,22 +37,16 @@ def my_voters(request, vote):
 
 
 def visible(request):
-    """Votes on this person's own list: open or certified ones they can vote in, and
-    elections seeking candidates. A rehearsal shows only to its own networks."""
-    mine = my_asns(request)
-    ids = set(Voter.objects.filter(networks__asn__in=mine).values_list("vote_id", flat=True))
-    found = Vote.objects.filter(Q(pk__in=ids, status=Vote.OPEN) | Q(status=Vote.NOMINATING))
-    return [v for v in found if v.status == Vote.OPEN or not v.rehearsal or mine & rehearsal_asns(v)]
-
-
-def rehearsal_asns(vote):
-    return {int(a) for a in vote.rehearsal_asns.split() if a.isdigit()}
+    """Votes on this person's own list: open ones they can vote in, and elections
+    seeking candidates. Rehearsals are left out: people reach one by its link."""
+    ids = Voter.objects.filter(networks__asn__in=my_asns(request)).values("vote_id")
+    return Vote.objects.filter(Q(pk__in=ids, status=Vote.OPEN) | Q(status=Vote.NOMINATING), rehearsal=False)
 
 
 def may_see(request, vote):
-    if is_vote_admin(request):
-        return vote.status in (Vote.OPEN, Vote.NOMINATING)
-    return vote in visible(request)
+    if vote.status == Vote.OPEN:
+        return is_vote_admin(request) or my_voters(request, vote).exists()
+    return vote.status == Vote.NOMINATING
 
 
 def may_see_results(request, vote):

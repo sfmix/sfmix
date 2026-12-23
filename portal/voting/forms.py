@@ -28,23 +28,15 @@ class VoteForm(forms.ModelForm):
 
     class Meta:
         model = Vote
-        fields = ["title", "intro", "rehearsal", "rehearsal_asns"]
+        fields = ["title", "intro", "rehearsal"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         election = self.instance.election if self.instance.pk else None
         self.initial.setdefault("seats", election.seats if election else None)
 
-    def clean_rehearsal_asns(self):
-        asns = self.cleaned_data["rehearsal_asns"].upper().replace("AS", " ").replace(",", " ").split()
-        if not all(a.isdigit() for a in asns):
-            raise forms.ValidationError("List AS numbers, separated by spaces.")
-        return " ".join(asns)
-
     def clean(self):
         data = super().clean()
-        if data.get("rehearsal") and not data.get("rehearsal_asns") and "rehearsal_asns" not in self.errors:
-            self.add_error("rehearsal_asns", "A rehearsal needs the networks that take part.")
         if self.instance.pk and self.instance.status == Vote.NOMINATING and not data.get("seats") and "seats" not in self.errors:
             self.add_error("seats", "This election is already seeking candidates, so it needs a number of seats.")
         return data
