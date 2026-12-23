@@ -1,0 +1,236 @@
+# 022 — Work tracking and site tours
+
+Status: Accepted 2026-12-22. Jira reviewed (step 0); step 1 in progress.
+
+## Problem
+
+We visit sites rarely, so each visit has to count. Today:
+
+- Site work is remembered in Jira (possibly out of date), Slack and people's heads. Nobody can ask "what is waiting at
+  `scl02`?" and trust the answer.
+- Nothing records which parts a job needs, so nothing can say what to bring for a whole trip.
+- Trips are arranged ad hoc, and finding a date that suits several volunteers is slow.
+- Administrative work has no home next to the rest.
+
+## Proposal
+
+A `work` app in the portal, with three things in it:
+
+1. **Work items**: anything that needs doing, tied to no site, one site or several.
+2. **Parts**: what each item needs, added up across items into one equipment list.
+3. **Tours**: a proposed trip to one or more sites. It gathers work items and people, finds a date with a poll,
+   produces the packing list, and leaves a visit log behind.
+
+It replaces Jira for SFMIX once the open items are moved. There is no sync between the two. AS40271 work sits alongside
+the rest, with no separate marking.
+
+Out of scope: participant-facing tickets, time tracking, sprints, configurable workflows, and purchasing.
+
+## What lives where
+
+| Data | Lives in | Why |
+|---|---|---|
+| Sites, devices, circuits, installed and spare serialized hardware | NetBox | Already there (docs 010, 016) |
+| Work items, comments, history | Portal | NetBox has no place for them |
+| Part catalog, and what each item needs | Portal | Most of it (patch cords, cage nuts, tools) is not NetBox material |
+| Tours, polls, attendance, visit logs | Portal | Ours alone |
+| Who the operators are | authentik | Already there (doc 003) |
+
+As in doc 020, the portal stores NetBox ids and site codes, never copies of NetBox fields. The site list comes from the
+looking glass's `/api/v1/sites`, which also gives the address and metro for planning a route between stops.
+
+Everything is in the portal's SQLite database, which is already backed up every 6 hours (doc 013).
+
+## Work items
+
+| Field | Notes |
+|---|---|
+| Title, description | |
+| Sites | None, one or several. Several is for work that spans both ends, such as an optic swap |
+| Needs a visit | Yes or no. A job at a site can often be done remotely or by remote hands |
+| Status | Open, blocked, done, dropped. Blocked asks for a reason |
+| Priority | Low, normal, high |
+| Owner | Optional |
+| Due date | Optional, for things like contract dates |
+| People needed, rough duration | Optional. Lets a tour show whether its day is overfull |
+| Links | NetBox device or circuit ids, and URLs |
+| Tour | At most one at a time |
+| Jira key | Set on imported items |
+
+"In progress" and "scheduled" are not statuses: having an owner, or being on a dated tour, already says it.
+
+**Attachments.** Items take photos and files, which are operator-only and kept on the private `db` volume. Rack photos and
+sample documents were common in Jira.
+
+**Splitting lists.** The biggest Jira tickets were lists: one held about 14 jobs for one site. A job buried in a list
+cannot have its own parts, owner or tour. So a pasted list can be turned into one item per line, all on the same site.
+
+An item left undone when its tour finishes goes back to the open list, and its history keeps the tour it missed. Every
+change is recorded with who made it, as `CircuitEvent` does for circuits. Items also take comments.
+
+## Parts
+
+Free-text parts cannot be added up: "LC-LC 3m" and "3m LC patch" are the same thing. So each need points at a row in a
+small **part catalog**. Typing an unknown name adds it on the spot, so the catalog fills through use. A catalog row can
+carry a part number and a NetBox module type.
+
+Each catalog row is one of two kinds, and they add up differently:
+
+- **Consumed** (optics, cords, drives): quantities are **summed**. Three jobs needing 2 cords each means bring 6.
+- **Tool** (label maker, fiber scope, console cable): take the **largest** single need. Three jobs needing the scope
+  means bring 1.
+
+Each need has a state: needed, ordered, on hand, and packed. Needs also record who has the part or which place it is at.
+
+The equipment list groups all needs by part, for a tour or for any set of sites. It works before a tour exists, so
+"what would a trip to San Jose take?" is always answerable.
+
+## Tours
+
+A tour has a name, an organizer, ordered stops, work items, people and notes.
+
+| Status | Meaning |
+|---|---|
+| Proposed | Has a date range; the poll is open |
+| Scheduled | A date and start time are set |
+| Done | Each item was marked done, or returned to the open list |
+| Cancelled | All items return to the open list |
+
+**Building one.** Choose sites, and the page offers their open items that need a visit. Choosing items first works too,
+and suggests the stops.
+
+**The poll.** The organizer gives a range, such as "late February", and may exclude days. Each remaining day is offered
+as morning, afternoon and evening. People drag across the grid to paint yes, if needed, or no. The page ranks slots by
+who can come, and shows who has not answered. The organizer picks one; the portal never picks for them.
+
+**Your calendar, on the poll.** Anyone may connect Google Calendar to see their busy times behind the grid while they
+paint:
+
+- It asks only for free/busy times (`calendar.freebusy`), never event titles.
+- It runs entirely in the browser. The short-lived access token and the busy times stay in that tab, never reach the
+  portal, and are gone when the tab closes. There is no stored connection to revoke.
+- Only the answers a person paints are saved. Nothing is filled in for them.
+
+**Into your calendar.** A scheduled tour offers an "Add to Google Calendar" link and an `.ics` file. Neither needs any
+access to the calendar, so the portal never asks for permission to write.
+
+This needs a Google OAuth client. Most volunteers keep their calendar in a personal or work Google account, and only the
+most active have an `sfmix.org` one, so the app must be registered as external, not internal to our Workspace. Google shows a
+warning screen for external apps it has not reviewed if they ask for sensitive access, and caps them at 100 users. That cap
+is enough for us; if the warning puts people off, we can submit the app for review. Some employers block outside apps, so
+painting by hand must always work as well.
+
+To settle in step 2: whether Google counts `calendar.freebusy` as sensitive, that `calendar.freebusy` works from the browser with our client, and whether Google's
+own script is needed. If it is, only the poll page loads it, after a click.
+
+**People.** Each person is on site or supporting remotely. The page warns when an item needs more people than are coming.
+
+**Stops.** A stop is a site, or a pickup place for equipment. Each site stop has a checklist line for whether facility
+access has been arranged, and for whom. Never store badge numbers, access codes or ID details here.
+
+**On the day.** One page, usable on a phone, shows each stop with its address, items to tick off, and packing list.
+
+**Its Slack channel.** Each tour gets a private channel, like `#operations` `#tour-<year>-<month>-<name>`, made when it is proposed. The bot invites the
+people on the tour, and pins a link to the tour page. It is archived some days after the tour is closed.
+
+**The visit log.** Slack keeps messages only for a short time, so the portal saves the channel:
+
+- Messages, threads and photos are copied every day while the tour is open, and once more when it closes. Waiting until
+  the end would lose the planning of a tour proposed months earlier.
+- On closing, the portal drafts a log: who went, when, what was done at each stop, what was left, parts used, and
+  anything new that was found. The organizer edits and publishes it. New findings can become work items from there.
+- The full copy stays attached, so the log can be checked against it. The channel's pinned message says it is saved.
+- The logs also show on each site, so "what happened at `scl02` last time?" has an answer.
+
+The facts in the draft (items, people, times, parts) come from the tour itself. A language model drafts the summary of the
+conversation. SFMIX runs no inference service, so this uses an outside one:
+
+- It starts on donated OpenRouter credits. If it proves useful, SFMIX may get Google Gemini credits through its existing
+  accounts. The endpoint, model and key are settings, so switching is not a code change.
+- On OpenRouter, each request sets `zdr: true`, which limits it to providers that keep no data.
+- Only the text of the tour channel is sent, never photos or files. The channel's pinned message says so.
+- With no key, no credits, or a failed request, the draft has the facts alone and the organizer writes the rest. Closing a
+  tour never waits on the model.
+
+## Access policy
+
+| | Participant, public | IX Volunteer | IX Administrator |
+|---|---|---|---|
+| See items, parts, tours, visit logs | No | Yes | Yes |
+| Create and edit items and parts, comment, answer polls | No | Yes | Yes |
+| Propose a tour | No | Yes | Yes |
+| Schedule, cancel or close a tour | No | Yes | Yes |
+
+The two roles are the same here today but may diverge. So the policy module names each ability separately, as
+`circuits/policy.py` does, and each lists both groups. Splitting them later is a one-line change. A test checks that every
+view uses the module.
+
+## The directory
+
+The portal only learns a person's groups when they sign in, and keeps them in that session. It cannot list who the
+administrators and volunteers are, which assigning work and polls both need. So it will read them from authentik:
+
+- A service account whose role can view users and groups, and nothing else. Terraform defines it; its token goes in the
+  Ansible vault.
+- An hourly job lists the members of the two groups (`/api/v3/core/users/?groups_by_name=...`) into an `Operator` table:
+  authentik's id, name, email, which groups, and whether active. Everything that names a person points at that row.
+- Someone who leaves both groups is marked inactive, never deleted, so history keeps their name.
+- If authentik is unreachable, the last list is used. **Access checks never use this table.** They keep using the groups
+  from sign-in.
+
+View permission on users covers the whole directory, participants included, because limiting it
+would mean granting access person by person. The job asks for the two groups only, and stores nothing else. The portal never writes to authentik:
+volunteer membership comes from GitHub (doc 003).
+
+People are matched to Slack by email. Where the two differ, an operator can set their Slack account by hand.
+
+## Slack
+
+One Slack app for the portal, with a bot token rather than a webhook, because it has to create channels, invite people
+and read history. Messages go to `#operations` when a tour is proposed, scheduled or cancelled, with a link. There is
+nothing per item edit.
+
+The channel is a setting. It points at a test channel until step 2 is accepted, and tour channels made while testing are
+named `#test-tour-...`. Development never posts at all unless a token is set.
+
+## Moving from Jira
+
+1. Read the SFMIX Jira through Atlassian's MCP server, read-only. Done.
+2. Sort every open issue into port, already done, obsolete, or needs a decision, checking claims against NetBox and live
+   services where possible. Propose sites and parts for those to port. Done 2026-12-22: of 86 open issues, 39 were
+   closed with a comment and 2 new ones opened, which leaves 49. Four of those are "Won't Fix", which Jira counts as open,
+   so 45 are left to port. Re-read Jira at import time.
+3. An administrator reviews that list. Done 2026-12-22.
+4. Import the approved ones once, keyed by Jira key so a rerun does not duplicate. Then delete the import code.
+5. Closing the Jira issues, or making the project read-only, is a separate decision.
+
+This repo is public. Jira contents, and the sorted list, are **never committed**; fixtures are synthetic.
+
+## Stock
+
+Spare hardware is spread over cabinets at every site, the SFMIX storage room at Hurricane Electric FMT2, and two
+volunteers' homes. Some of it is recorded nowhere.
+
+- **A place** is a site cabinet, a storage room, or a person. A person's place is just their name: never a home address.
+- **Serialized hardware** (switches, servers, PDUs, gateways) stays in NetBox with status `inventory`, as some already
+  is in the storage room's location. NetBox needs places for what people hold: locations under the existing `unassigned`
+  site, which is already kept off the map.
+- **Everything else** (cords, optics without a record, adapters, tools) is a count per part and place in the portal,
+  against the part catalog.
+- The parts page shows both together, so one search answers "do we have one, and where?".
+
+A tour can then list pickups: for each part, which place on or near the route has it. Counting what is at a place is
+itself a work item, so stock-taking happens on tours that pass by. The storage room is the natural first one.
+
+## Rollout
+
+| Step | What | Done when |
+|---|---|---|
+| 0 | Jira survey | Done 2026-12-22 |
+| 1 | Directory sync; work items, attachments, parts, per-site view, equipment list | Approved Jira items are imported and in use |
+| 2 | Tours, poll with calendar, packing list, day page, Slack channel, visit log | One real tour is run from it, and messages move to `#operations` |
+| 3 | Stock by place; pickups planned as tour stops | The storage room is counted, and a packing list says where to collect each part |
+| 4 | Links to the rest: open items on circuit pages, received pledges (doc 010) into stock | |
+
+Two things from later steps start in step 1, so nothing needs entering twice: the place list, and "who has it" on a
+part need.
