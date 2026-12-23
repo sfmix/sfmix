@@ -4,6 +4,7 @@ import copy
 import datetime
 import json
 import os
+import re
 import tempfile
 import time
 from unittest import mock
@@ -245,6 +246,27 @@ class PageTests(TestCase):
         self.assertContains(r, "switch01.pop1 Ethernet1/1 - switch01.pop2 Ethernet1/1")
         self.assertNotContains(r, "Run now")
         self.assertEqual(self.client.post(run).status_code, 403)
+
+    def test_names_link_to_what_they_name(self):
+        rec = SharedRisk.objects.create(name="srlg-001", kind="route", members=[101, 104],
+                                        decision=SharedRisk.GROUPED)
+        self.login(VOLUNTEER)
+        r = self.client.get("/admin/circuits/failures/")
+        circuit = '<a href="/admin/circuits/?circuit=101" class="text-blue-600 hover:underline">EXF-1001</a>'
+        self.assertContains(r, circuit, count=3)  # its own failure, the group's members, its link
+        self.assertContains(r, 'href="/admin/circuits/shared-risk/%d/"' % rec.id)
+        self.assertContains(r, 'href="https://netbox.example.net/dcim/devices/?name=switch01.pop1"')
+        self.assertContains(r, "/dcim/interfaces/?device=switch01.pop1&amp;name=Ethernet1%2F1")
+        page = r.content.decode()
+        rows = re.findall(r'<tr id="(link-[^"]+)"', page)
+        self.assertEqual(len(rows), len(set(rows)))
+        self.assertEqual(set(re.findall(r'href="#(link-[^"]+)"', page)), set(rows))
+
+    def test_a_group_gone_since_the_run_is_plain_text(self):
+        self.login(VOLUNTEER)
+        r = self.client.get("/admin/circuits/failures/")
+        self.assertContains(r, "srlg-001 (route: EXF-1001, SMP-2002)")
+        self.assertNotRegex(r.content.decode(), r"/admin/circuits/shared-risk/\d")
 
     def test_admin_can_run(self):
         self.login(ADMIN)

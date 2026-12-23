@@ -160,6 +160,8 @@ If the looking glass has no call yet for OSPF interface costs, one is needed.
 
 **As built (step 4).** `portal/circuits/failure.py`, run by the `circuits-failures` schedule every five minutes, results
 in `db/circuits/failures.json`, page at `/admin/circuits/failures/` (circuit viewers; "Run now" for administrators).
+Names on the page are links: circuits to the Circuits page, groups to their shared-risk page, links to their row in the
+links table, switches and ports to NetBox.
 
 - Topology: the snapshot's `backbone` list, every traced link between two IXP switches, intra-site links included,
   AS40271 routers left out. A link whose ends report LLDP but not each other is left out and listed.

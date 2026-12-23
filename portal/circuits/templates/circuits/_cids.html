@@ -1,0 +1,1 @@
+{% for m in circuits %}{% include "circuits/_name.html" with href=m.href name=m.cid %}{% if not forloop.last %}, {% endif %}{% empty %}–{% endfor %}

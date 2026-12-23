@@ -50,9 +50,9 @@
   <tbody>
   {% for c in cases %}{% if c.kind_key != "switch" %}
   <tr class="border-t border-gray-100{% if c.over %} bg-red-50{% elif c.kind_key == 'none' %} bg-gray-50{% endif %}">
-    <td class="pr-4 py-1 font-mono">{{ c.label }}</td><td class="pr-4">{{ c.kind }}</td>
+    <td class="pr-4 py-1 font-mono">{% if c.risk %}{% include "circuits/_name.html" with href=c.href name=c.risk.name %} <span class="font-sans text-gray-500">{{ c.risk.kind }}:</span> {% include "circuits/_cids.html" with circuits=c.risk.members %}{% else %}{% include "circuits/_name.html" with href=c.href name=c.label %}{% endif %}</td><td class="pr-4">{{ c.kind }}</td>
     <td class="pr-4 text-right">{{ c.failed }}</td>
-    <td class="pr-4 font-mono">{{ c.worst_link|default:"–" }} {% if c.worst_dir == "a_to_z" %}&rarr;{% elif c.worst_dir %}&larr;{% endif %}</td>
+    <td class="pr-4 font-mono">{% include "circuits/_name.html" with href=c.worst_href name=c.worst_link|default:"–" %} {% if c.worst_dir == "a_to_z" %}&rarr;{% elif c.worst_dir %}&larr;{% endif %}</td>
     <td class="pr-4 text-right font-semibold{% if c.over %} text-red-700{% elif c.warn %} text-amber-700{% endif %}">{{ c.worst_pct|default_if_none:"–" }}%</td>
     <td class="pr-4 text-right">{{ c.worst_gbps|default_if_none:"–" }}</td>
     <td class="text-right{% if c.cut_gbps %} text-red-700 font-semibold{% endif %}">{{ c.cut_gbps }}</td>
@@ -67,8 +67,8 @@
   <table class="text-xs">
     <thead class="text-gray-500 text-left"><tr><th class="pr-4">{% translate "Switch" %}</th><th class="pr-4">{% translate "Worst link" %}</th><th class="pr-4 text-right">{% translate "Load" %}</th><th class="pr-4 text-right">Gbps</th><th class="text-right">{% translate "No path" %}</th></tr></thead>
     <tbody>{% for c in switch_cases %}<tr class="border-t border-gray-100">
-      <td class="pr-4 py-1 font-mono">{{ c.label }}</td>
-      <td class="pr-4 font-mono">{{ c.worst_link|default:"–" }} {% if c.worst_dir == "a_to_z" %}&rarr;{% elif c.worst_dir %}&larr;{% endif %}</td>
+      <td class="pr-4 py-1 font-mono">{% include "circuits/_name.html" with href=c.href name=c.label %}</td>
+      <td class="pr-4 font-mono">{% include "circuits/_name.html" with href=c.worst_href name=c.worst_link|default:"–" %} {% if c.worst_dir == "a_to_z" %}&rarr;{% elif c.worst_dir %}&larr;{% endif %}</td>
       <td class="pr-4 text-right{% if c.over %} text-red-700 font-semibold{% endif %}">{{ c.worst_pct|default_if_none:"–" }}%</td>
       <td class="pr-4 text-right">{{ c.worst_gbps|default_if_none:"–" }}</td><td class="text-right">{{ c.cut_gbps }}</td></tr>{% endfor %}</tbody>
   </table>
@@ -83,18 +83,18 @@
     <th class="pr-4 text-right">{% translate "Speed" %}</th><th class="pr-4 text-right">{% translate "Cost" %}</th>
     <th class="pr-4 text-right">&rarr; {% translate "predicted" %}</th><th class="pr-4 text-right">{% translate "actual" %}</th>
     <th class="pr-4 text-right">&larr; {% translate "predicted" %}</th><th class="text-right">{% translate "actual" %}</th></tr></thead>
-  <tbody>{% for l in links %}<tr class="border-t border-gray-100">
-    <td class="pr-4 py-1 font-mono">{{ l.key }}</td>
-    <td class="pr-4 font-mono">{{ l.cids|join:", "|default:"–" }}</td>
+  <tbody>{% for l in links %}<tr id="{{ l.id }}" class="cx-flink border-t border-gray-100">
+    <td class="pr-4 py-1 font-mono">{% include "circuits/_ends.html" with ends=l.ends %}</td>
+    <td class="pr-4 font-mono">{% include "circuits/_cids.html" with circuits=l.circuits %}</td>
     <td class="pr-4 text-right">{{ l.speed_gbps }}G</td><td class="pr-4 text-right">{{ l.cost }}</td>
     {% for d in l.dirs %}<td class="pr-4 text-right">{{ d.pred }}</td><td class="pr-4 text-right text-gray-500">{{ d.act|default_if_none:"–" }}</td>{% endfor %}
   </tr>{% endfor %}</tbody>
 </table>
 </div>
 
-{% if res.left_out %}
+{% if left_out %}
 <h2 class="text-sm font-semibold mb-2">{% translate "Left out of the model" %}</h2>
-<ul class="text-xs mb-6">{% for l in res.left_out %}<li><span class="font-mono">{{ l.key }}</span> ({{ l.cids|join:", " }}): {{ l.reason }}</li>{% endfor %}</ul>
+<ul class="text-xs mb-6">{% for l in left_out %}<li><span class="font-mono">{% include "circuits/_ends.html" with ends=l.ends %} ({% include "circuits/_cids.html" with circuits=l.circuits %})</span>: {{ l.reason }}</li>{% endfor %}</ul>
 {% endif %}
 {% endif %}
 {% endblock %}
