@@ -31,7 +31,8 @@ def _flash(request, level, text):
 
 def _render(request, template, ctx, status=200):
     ctx["flash"] = request.session.pop("work_flash", [])
-    ctx["can_edit"] = policy.can_edit_work(request)
+    ctx |= {"can_edit": policy.can_edit_work(request), "can_edit_tour": policy.can_edit_tour(request),
+            "can_run_tour": policy.can_run_tour(request)}
     return render(request, template, ctx, status=status)
 
 
@@ -150,7 +151,7 @@ def _links(item):
 
 @policy.require_viewer
 def item(request, pk):
-    it = get_object_or_404(WorkItem.objects.select_related("owner", "created_by"), pk=pk)
+    it = get_object_or_404(WorkItem.objects.select_related("owner", "created_by", "tour"), pk=pk)
     needs, have = list(it.needs.all()), stock.load()
     for n in needs:
         n.where = stock.where(n.part_key, have)
@@ -259,7 +260,7 @@ def item_status(request, pk):
         raise Http404
     if new == WorkItem.BLOCKED and not reason:
         _flash(request, "error", "Say what it is blocked on.")
-        return redirect("work:item", pk=pk)
+        return _next(request) or redirect("work:item", pk=pk)
     old = it.get_status_display() + (": " + it.blocked_reason if it.blocked_reason else "")
     it.status, it.blocked_reason = new, reason if new == WorkItem.BLOCKED else ""
     shown = it.get_status_display() + (": " + it.blocked_reason if it.blocked_reason else "")
@@ -270,7 +271,7 @@ def item_status(request, pk):
             _log(it, request, "status", old, shown)
         if reason and new != WorkItem.BLOCKED:
             Comment.objects.create(item=it, author=me(request), at=timezone.now(), body=reason)
-    return redirect("work:item", pk=pk)
+    return _next(request) or redirect("work:item", pk=pk)
 
 
 @require_POST

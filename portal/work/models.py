@@ -3,6 +3,7 @@
 The portal keeps site codes and NetBox ids. The only NetBox fields it copies are the
 names on a PartNeed.
 """
+import datetime
 import uuid
 
 from django.db import models
@@ -30,6 +31,86 @@ class Operator(models.Model):
         return self.name or self.email
 
 
+class Tour(models.Model):
+    """A trip to one or more sites. Its items stay ordinary work items."""
+
+    PROPOSED, SCHEDULED, DONE, CANCELLED = "proposed", "scheduled", "done", "cancelled"
+    STATUSES = [(PROPOSED, "Proposed"), (SCHEDULED, "Scheduled"), (DONE, "Done"), (CANCELLED, "Cancelled")]
+    LIVE = (PROPOSED, SCHEDULED)
+
+    name = models.CharField(max_length=80)
+    status = models.CharField(max_length=16, choices=STATUSES, default=PROPOSED, db_index=True)
+    organizer = models.ForeignKey(Operator, on_delete=models.PROTECT, related_name="+")
+    note = models.TextField(blank=True)
+    days = models.JSONField(default=list, help_text="Dates the poll offers, ISO, in order")
+    starts_at = models.DateTimeField(null=True, blank=True)
+    hours = models.DecimalField(max_digits=4, decimal_places=1, default=4)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = [models.F("starts_at").asc(nulls_last=True), "id"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def is_live(self):
+        return self.status in self.LIVE
+
+    @property
+    def ends_at(self):
+        return self.starts_at and self.starts_at + datetime.timedelta(minutes=int(self.hours * 60))
+
+
+class TourStop(models.Model):
+    """A site, or a NetBox location to pick equipment up from."""
+
+    tour = models.ForeignKey(Tour, on_delete=models.CASCADE, related_name="stops")
+    position = models.PositiveSmallIntegerField()
+    site = models.CharField(max_length=16, blank=True)
+    location_id = models.IntegerField(null=True, blank=True, help_text="NetBox location id, for a pickup")
+    location_name = models.CharField(max_length=200, blank=True)
+    access_ready = models.BooleanField(default=False, help_text="Facility access is arranged")
+    access_note = models.CharField(max_length=200, blank=True, help_text="For whom. Never codes, badge numbers or ID details")
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return self.site or self.location_name
+
+
+class TourPerson(models.Model):
+    ON_SITE, REMOTE = "on-site", "remote"
+    ROLES = [(ON_SITE, "On site"), (REMOTE, "Remote")]
+
+    tour = models.ForeignKey(Tour, on_delete=models.CASCADE, related_name="people")
+    operator = models.ForeignKey(Operator, on_delete=models.PROTECT, related_name="+")
+    role = models.CharField(max_length=16, choices=ROLES, default=ON_SITE)
+
+    class Meta:
+        ordering = ["operator__name"]
+        unique_together = [("tour", "operator")]
+
+
+class TourAnswer(models.Model):
+    """One person's answer for one part of one day."""
+
+    YES, MAYBE, NO = "yes", "maybe", "no"
+    ANSWERS = [(YES, "Yes"), (MAYBE, "If needed"), (NO, "No")]
+    PARTS = [("am", "Morning"), ("pm", "Afternoon"), ("eve", "Evening")]
+
+    tour = models.ForeignKey(Tour, on_delete=models.CASCADE, related_name="answers")
+    operator = models.ForeignKey(Operator, on_delete=models.PROTECT, related_name="+")
+    day = models.DateField()
+    part = models.CharField(max_length=4, choices=PARTS)
+    answer = models.CharField(max_length=8, choices=ANSWERS)
+
+    class Meta:
+        unique_together = [("tour", "operator", "day", "part")]
+
+
 class WorkItem(models.Model):
     OPEN, BLOCKED, DONE, DROPPED = "open", "blocked", "done", "dropped"
     STATUSES = [(OPEN, "Open"), (BLOCKED, "Blocked"), (DONE, "Done"), (DROPPED, "Dropped")]
@@ -47,6 +128,7 @@ class WorkItem(models.Model):
     due = models.DateField(null=True, blank=True)
     people_needed = models.PositiveSmallIntegerField(null=True, blank=True)
     hours = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    tour = models.ForeignKey(Tour, null=True, blank=True, on_delete=models.SET_NULL, related_name="items")
     jira_key = models.CharField(max_length=32, unique=True, null=True, blank=True)
     created_by = models.ForeignKey(Operator, null=True, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -135,10 +217,9 @@ class Attachment(models.Model):
         ordering = ["at", "id"]
 
 
-class ItemEvent(models.Model):
-    """One change to an item: who, what, and when."""
+class Event(models.Model):
+    """One change: who, what, and when."""
 
-    item = models.ForeignKey(WorkItem, on_delete=models.CASCADE, related_name="events")
     at = models.DateTimeField(auto_now_add=True)
     actor = models.ForeignKey(Operator, null=True, on_delete=models.PROTECT, related_name="+")
     what = models.CharField(max_length=40)
@@ -146,9 +227,18 @@ class ItemEvent(models.Model):
     new = models.TextField(blank=True)
 
     class Meta:
+        abstract = True
         ordering = ["-at", "-id"]
 
     @property
     def is_long(self):
         """Such as a description: the history folds these."""
         return max(len(self.old), len(self.new)) > 200 or "\n" in self.old + self.new
+
+
+class ItemEvent(Event):
+    item = models.ForeignKey(WorkItem, on_delete=models.CASCADE, related_name="events")
+
+
+class TourEvent(Event):
+    tour = models.ForeignKey(Tour, on_delete=models.CASCADE, related_name="events")

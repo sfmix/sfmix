@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import tours, views
 
 app_name = "work"
 
@@ -24,6 +24,21 @@ urlpatterns = [
     path("admin/work/needs/<int:pk>/", views.need_edit, name="need_edit"),
     path("admin/work/items/<int:pk>/links/", views.link_add, name="link_add"),
     path("admin/work/links/<int:pk>/delete/", views.link_delete, name="link_delete"),
+    path("admin/work/tours/", tours.tours, name="tours"),
+    path("admin/work/tours/new/", tours.tour_new, name="tour_new"),
+    path("admin/work/tours/<int:pk>/", tours.tour, name="tour"),
+    path("admin/work/tours/<int:pk>/edit/", tours.tour_edit, name="tour_edit"),
+    path("admin/work/tours/<int:pk>/items/", tours.tour_items, name="tour_items"),
+    path("admin/work/tours/<int:pk>/stops/", tours.stop_add, name="stop_add"),
+    path("admin/work/stops/<int:pk>/", tours.stop_edit, name="stop_edit"),
+    path("admin/work/tours/<int:pk>/people/", tours.tour_people, name="tour_people"),
+    path("admin/work/tours/<int:pk>/poll/", tours.poll, name="poll"),
+    path("admin/work/tours/<int:pk>/schedule/", tours.schedule, name="tour_schedule"),
+    path("admin/work/tours/<int:pk>/cancel/", tours.cancel, name="tour_cancel"),
+    path("admin/work/tours/<int:pk>/close/", tours.close, name="tour_close"),
+    path("admin/work/tours/<int:pk>/day/", tours.day, name="tour_day"),
+    path("admin/work/tours/<int:pk>/pack/", tours.pack, name="tour_pack"),
+    path("admin/work/tours/<int:pk>/tour.ics", tours.ics, name="tour_ics"),
     # nginx allows a big body on this URL only.
     path("admin/work/items/<int:pk>/attach/", views.attach, name="attach"),
     path("admin/work/files/<uuid:key>/", views.attachment, name="attachment"),

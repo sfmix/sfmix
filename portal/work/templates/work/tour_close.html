@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Close {{ tour }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">Close {{ tour }}</h1>
+<p class="text-sm text-gray-500 mb-4">Tick what got done. The rest goes back to the open list.</p>
+<form method="post">{% csrf_token %}{% if items %}<div class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 text-sm mb-4">{% for i in items %}<label class="flex items-baseline gap-3 px-3 py-2"><input type="checkbox" name="done" value="{{ i.pk }}"><span class="grow">#{{ i.pk }} {{ i.title }} <span class="font-mono text-xs text-gray-500">{{ i.site_codes|join:" " }}</span></span></label>{% endfor %}</div>{% else %}<p class="text-sm mb-4">Every item on it is already closed.</p>{% endif %}
+<div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary">Close the tour</button><a class="back-link text-sm" href="{% url 'work:tour' tour.pk %}">Cancel</a></div></form>
+{% endblock %}

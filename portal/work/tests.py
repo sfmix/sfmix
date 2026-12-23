@@ -14,7 +14,7 @@ from django.urls import get_resolver, reverse
 
 from . import directory, files, sites, stock, tasks
 from .devmock.netbox import FakeNetBox
-from .models import Attachment, ItemLink, ItemSite, Operator, PartNeed, WorkItem
+from .models import Attachment, ItemLink, ItemSite, Operator, PartNeed, Tour, TourAnswer, TourStop, WorkItem
 from .views import split_lines
 
 ADMIN, VOLUNTEER, PARTICIPANT = ["IX Administrators"], ["IX Volunteers"], ["as64496"]
@@ -26,8 +26,12 @@ SITES = [{"code": "sfo02", "name": "200 Paul", "city": "San Francisco"}, {"code"
 def _views():
     for r in get_resolver().url_patterns:
         for p in getattr(r, "url_patterns", []):
-            if p.callback.__module__ == "work.views":
+            if p.callback.__module__ in ("work.views", "work.tours"):
                 yield p
+
+
+TOUR_VIEWS = ("tour", "tour_edit", "tour_items", "stop_add", "tour_people", "poll", "tour_schedule", "tour_cancel",
+              "tour_close", "tour_day", "tour_pack", "tour_ics")
 
 
 class Base(TestCase):
@@ -85,8 +89,10 @@ class PolicyTests(Base):
         i = self.item()
         a = Attachment.objects.create(item=i, name="x.txt", size=1)
         n = self.need(i)
+        tour = Tour.objects.create(name="South Bay", organizer=Operator.objects.create(email="o@example.org"))
+        stop = TourStop.objects.create(tour=tour, site="scl02", position=0)
         link = ItemLink.objects.create(item=i, kind="url", ref="https://example.org/")
-        pks = {"part": "module:1", "need_edit": n.pk, "link_delete": link.pk, "attachment": a.key,
+        pks = {"part": "module:1", "need_edit": n.pk, "link_delete": link.pk, "attachment": a.key, "stop_edit": stop.pk, **dict.fromkeys(TOUR_VIEWS, tour.pk),
                "attachment_delete": a.key}
         urls = [reverse("work:" + p.name, args=[pks.get(p.name, i.pk)] if "<" in str(p.pattern) else [])
                 for p in _views()]
@@ -379,6 +385,143 @@ class SpareTests(Base):
     def test_viewing_needs_no_token(self):
         with override_settings(NETBOX_STOCK_TOKEN=""):
             self.assertEqual(self.client.get("/admin/work/parts/").status_code, 200)
+
+
+class TourTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.login()
+        self.bo = Operator.objects.create(email="bo@example.org", name="Bo Example")
+
+    def tour(self, items=(), **kw):
+        self.post("tour_new", **{"name": "South  Bay", "day": ["2027-01-16", "2027-01-15"], "site": ["scl02", "fmt01", "bogus"],
+                                 "hours": "5", "item": [i.pk for i in items]} | kw)
+        return Tour.objects.latest("pk")
+
+    def test_propose(self):
+        i = self.item(codes=["scl02"], needs_visit=True)
+        t = self.tour([i])
+        self.assertEqual((t.name, t.days, str(t.organizer), t.status),
+                         ("South Bay", ["2027-01-15", "2027-01-16"], "Ada Example", "proposed"))
+        self.assertEqual([s.site for s in t.stops.all()], ["scl02", "fmt01"])
+        self.assertEqual([str(p.operator) for p in t.people.all()], ["Ada Example"])
+        i.refresh_from_db()
+        self.assertEqual((i.tour, i.events.get().new), (t, "South Bay"))
+        other = self.tour([i], name="Second")
+        self.assertEqual(other.items.count(), 0)
+
+    def test_bad_forms_say_why_and_keep_the_input(self):
+        for bad in ({"day": []}, {"day": ["soon"]}, {"name": " "}, {"hours": "nan"}, {"hours": "0"},
+                    {"day": ["2027-01-%02d" % d for d in range(1, 32)] + ["2027-03-%02d" % d for d in range(1, 32)]
+                     + ["2027-05-01"]}):
+            data = {"name": "Kept", "day": ["2027-01-15"], "hours": "4", "site": ["scl02"]} | bad
+            r = self.client.post("/admin/work/tours/new/", data)
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertEqual(Tour.objects.count(), 0)
+
+    def answers(self, t, op, **slots):
+        for k, a in slots.items():
+            d, p = k[1:].split("_")
+            TourAnswer.objects.create(tour=t, operator=op, day="2027-01-" + d, part=p, answer=a)
+
+    def test_poll_saves_only_offered_slots_and_ranks(self):
+        t = self.tour()
+        url = "/admin/work/tours/%d/poll/" % t.pk
+        self.client.post(url, {"answers": '{"2027-01-15/am": "yes", "2027-01-15/pm": "maybe", "2027-02-01/am": "yes",'
+                                          ' "2027-01-16/am": "sure", "2027-01-16/xx": "yes"}'})
+        self.assertEqual(t.answers.count(), 2)
+        self.answers(t, self.bo, d15_pm="yes", d16_eve="yes", d15_am="no")
+        r = self.client.get(url)
+        self.assertEqual([(s["day"].day, s["part"]) for s in r.context["ranked"]], [(15, "pm"), (16, "eve"), (15, "am")])
+        self.assertEqual(r.context["waiting"], [])
+        self.assertEqual(r.context["mine"], {"2027-01-15/am": "yes", "2027-01-15/pm": "maybe"})
+        self.client.post(url, {"answers": "{}"})
+        self.assertEqual([str(o) for o in self.client.get(url).context["waiting"]], ["Ada Example"])
+        for bad in ("", "[]", "7", '{"x": "yes"}'):
+            self.assertEqual(self.client.post(url, {"answers": bad}).status_code, 400, bad)
+
+    def test_schedule_adds_who_said_yes_and_makes_calendar_entries(self):
+        t = self.tour()
+        self.answers(t, self.bo, d15_am="yes")
+        self.post("tour_schedule", t.pk, date="2027-01-15", time="09:30", hours="5")
+        t.refresh_from_db()
+        self.assertEqual((t.status, t.starts_at.isoformat()), ("scheduled", "2027-01-15T17:30:00+00:00"))
+        self.assertEqual(t.people.count(), 2)
+        body = self.client.get("/admin/work/tours/%d/tour.ics" % t.pk).content
+        for want in (b"DTSTART:20270115T173000Z", b"DTEND:20270115T223000Z", b"SUMMARY:SFMIX tour: South Bay", b"SEQUENCE:1"):
+            self.assertIn(want + b"\r\n", body)
+        self.assertTrue(all(len(x) <= 75 for x in body.split(b"\r\n")))
+        self.assertIn("20270115T173000Z%2F20270115T223000Z", self.client.get("/admin/work/tours/%d/" % t.pk).context["google"])
+        self.post("tour_schedule", t.pk, date="someday", time="09:30")
+        t.refresh_from_db()
+        self.assertEqual(t.starts_at.isoformat(), "2027-01-15T17:30:00+00:00")
+
+    def test_page_offers_waiting_items_and_warns(self):
+        waiting = self.item("waiting", ["fmt01"], needs_visit=True)
+        self.item("remote", ["fmt01"])
+        self.item("elsewhere", ["sfo02"], needs_visit=True)
+        t = self.tour([self.item("heavy", ["sfo02"], needs_visit=True, people_needed=2, hours=9)])
+        c = self.client.get("/admin/work/tours/%d/" % t.pk).context
+        self.assertEqual([i.pk for i in c["offered"]], [waiting.pk])
+        self.assertEqual(len(c["loose"]), 1)
+        self.assertEqual(len(c["warnings"]), 2)
+        self.post("tour_items", t.pk, item=[waiting.pk])
+        self.assertEqual(t.items.count(), 2)
+        self.post("tour_items", t.pk, remove=waiting.pk)
+        self.assertEqual(t.items.count(), 1)
+
+    def test_stops(self):
+        t = self.tour()
+        self.post("stop_add", t.pk, place="1")
+        self.post("stop_add", t.pk, site="scl02")
+        pickup = t.stops.get(location_id=1)
+        self.post("stop_edit", pickup.pk, do="up")
+        self.assertEqual([str(s) for s in t.stops.all()], ["scl02", "fmt01 Storage", "fmt01"])
+        self.post("stop_edit", t.stops.first().pk, do="access", ready="on", note="Ada and Bo")
+        self.assertTrue(t.stops.first().access_ready)
+        self.post("stop_edit", pickup.pk, do="remove")
+        self.assertEqual(t.stops.count(), 2)
+
+    def test_people(self):
+        t = self.tour()
+        self.post("tour_people", t.pk, operator=self.bo.pk, role="remote")
+        self.post("tour_people", t.pk, role="")
+        self.assertEqual([(str(p.operator), p.role) for p in t.people.all()], [("Bo Example", "remote")])
+        self.assertEqual(self.post("tour_people", t.pk, role="boss").status_code, 404)
+
+    def test_day_page_ticks_and_packs(self):
+        i, j = self.item(codes=["scl02"]), self.item(codes=["fmt01"])
+        t = self.tour([i, j])
+        self.need(i), self.need(j)
+        self.post("tour_pack", t.pk, key="module:1")
+        self.assertEqual({n.state for n in PartNeed.objects.all()}, {"packed"})
+        self.post("tour_pack", t.pk, key="module:1", undo="1")
+        self.assertEqual({n.state for n in PartNeed.objects.all()}, {"on-hand"})
+        url = "/admin/work/tours/%d/day/" % t.pk
+        r = self.client.post("/admin/work/items/%d/status/" % i.pk, {"status": "done", "next": url})
+        self.assertEqual(r["Location"], url)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_close_returns_what_was_left(self):
+        done, left = self.item("done", ["scl02"]), self.item("left", ["scl02"])
+        t = self.tour([done, left])
+        self.assertEqual(self.client.get("/admin/work/tours/%d/close/" % t.pk).status_code, 404)
+        self.post("tour_schedule", t.pk, date="2027-01-15", time="09:30")
+        self.assertEqual(self.client.get("/admin/work/tours/%d/close/" % t.pk).status_code, 200)
+        self.post("tour_close", t.pk, done=[done.pk])
+        for x in (t, done, left):
+            x.refresh_from_db()
+        self.assertEqual((t.status, done.status, done.tour, left.status, left.tour), ("done", "done", t, "open", None))
+        self.assertEqual((left.events.first().old, left.events.first().new), ("South Bay", "none, left undone"))
+        self.assertEqual(self.post("tour_people", t.pk, role="remote").status_code, 404)
+        self.assertEqual(self.client.get("/admin/work/tours/").status_code, 200)
+
+    def test_cancel_returns_everything(self):
+        i = self.item()
+        t = self.tour([i])
+        self.post("tour_cancel", t.pk)
+        i.refresh_from_db()
+        self.assertIsNone(i.tour)
 
 
 class FileTests(Base):

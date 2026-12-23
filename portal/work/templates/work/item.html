@@ -66,6 +66,7 @@
   <section class="bg-white border border-gray-200 rounded-lg p-4"><dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
     <dt class="text-gray-500">Owner</dt><dd>{{ item.owner|default:"Nobody yet" }}{% if can_edit and not mine %}
       <form method="post" action="{% url 'work:item_take' item.pk %}" class="mt-1">{% csrf_token %}<button class="nd-btn">Assign to me</button></form>{% endif %}</dd>
+    {% if item.tour %}<dt class="text-gray-500">Tour</dt><dd><a class="back-link" href="{% url 'work:tour' item.tour_id %}">{{ item.tour }}</a></dd>{% endif %}
     {% if item.due %}<dt class="text-gray-500">Due</dt><dd{% if item.is_live and item.due < today %} class="text-red-700 font-semibold"{% endif %}>{{ item.due|date:"Y-m-d" }}</dd>{% endif %}
     {% if item.people_needed %}<dt class="text-gray-500">People</dt><dd>{{ item.people_needed }}</dd>{% endif %}
     {% if item.hours %}<dt class="text-gray-500">Hours</dt><dd>{{ item.hours|floatformat }}</dd>{% endif %}

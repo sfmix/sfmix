@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Tours – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-4xl{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3 mb-4"><h1 class="page-title text-2xl font-bold">Tours</h1>{% if can_edit_tour %}<a href="{% url 'work:tour_new' %}" class="nd-btn nd-btn-primary">Propose a tour</a>{% endif %}</div>
+{% include "work/_flash.html" %}
+{% if live %}<ul class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 mb-6">{% for t in live %}
+  <li class="px-4 py-3 text-sm"><div class="flex flex-wrap items-center gap-2"><a class="lnk-name font-semibold" href="{% url 'work:tour' t.pk %}">{{ t }}</a> {% include "work/_tour_state.html" %}<span class="ml-auto">{% if t.starts_at %}{{ t.starts_at|date:"D Y-m-d H:i" }}{% elif can_edit_tour %}<a class="back-link" href="{% url 'work:poll' t.pk %}">Answer the poll</a>{% endif %}</span></div>
+  <div class="text-xs text-gray-500 mt-1">{% for s in t.stops.all %}{{ s }}{% if not forloop.last %} → {% endif %}{% empty %}No stops yet{% endfor %} · {{ t.items.all|length }} item{{ t.items.all|length|pluralize }} · {% for p in t.people.all %}{{ p.operator }}{% if not forloop.last %}, {% endif %}{% empty %}nobody yet{% endfor %}</div></li>{% endfor %}</ul>
+{% else %}<p class="text-sm text-gray-500 mb-6">No tours are planned.</p>{% endif %}
+{% if past %}<h2 class="text-sm font-semibold mb-2">Past</h2><ul class="text-sm space-y-1">{% for t in past %}<li><a class="back-link" href="{% url 'work:tour' t.pk %}">{{ t }}</a> · {{ t.get_status_display|lower }}{% if t.starts_at %} · {{ t.starts_at|date:"Y-m-d" }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

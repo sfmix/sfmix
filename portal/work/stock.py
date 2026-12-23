@@ -21,6 +21,7 @@ ASSETS = "plugins/inventory/assets/"
 TOOL = "Tool"
 KINDS = [("Supply", "Supply"), ("Cord", "Cord"), (TOOL, "Tool")]  # module type profiles for new names
 PEOPLE_SITE = "unassigned"
+TYPE_FIELDS = "id,manufacturer,model,description,profile"  # the full records take NetBox 3 seconds
 EMPTY = {"types": {}, "spares": [], "locations": {}, "down": True}
 
 
@@ -37,7 +38,7 @@ def _client():
     transport = None
     if settings.LG_USE_FIXTURES:
         from .devmock.netbox import transport
-    return httpx.Client(base_url=base_url() + "/api/", timeout=8, transport=transport,
+    return httpx.Client(base_url=base_url() + "/api/", timeout=15, transport=transport,
                         headers={"Authorization": "Token " + settings.NETBOX_STOCK_TOKEN})
 
 
@@ -90,7 +91,7 @@ def _device(d):
 def _fetch():
     with _client() as c, ThreadPoolExecutor(5) as pool:
         got = [pool.submit(_all, c, path, **params) for path, params in (
-            ("dcim/module-types/", {}), ("dcim/device-types/", {"device_count__gt": 0}), ("dcim/locations/", {}),
+            ("dcim/module-types/", {"fields": TYPE_FIELDS}), ("dcim/device-types/", {"device_count__gt": 0}), ("dcim/locations/", {}),
             (ASSETS, {"status": "stored"}), ("dcim/devices/", {"status": "inventory"}))]
         modules, devices, locations, assets, shelved = [g.result() for g in got]
     # NetBox's imported library has hundreds of module types nobody here has

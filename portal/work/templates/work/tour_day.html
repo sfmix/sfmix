@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ tour }}, on the day – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-2xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">{{ tour }}</h1>
+<p class="text-sm mb-1">{% if tour.starts_at %}<b>{{ tour.starts_at|date:"D M j, H:i" }}</b> to {{ tour.ends_at|date:"H:i" }} · {% endif %}<a class="back-link" href="{% url 'work:tour' tour.pk %}">Plan</a></p>
+<p class="text-sm text-gray-500 mb-4">{% for p in people %}{{ p.operator }}{% if p.role == "remote" %} (remote){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+{% include "work/_flash.html" %}
+<details class="mb-6" id="packing"><summary class="text-sm font-semibold cursor-pointer mb-2">Packing list ({{ rows|length }})</summary>{% include "work/_packing.html" %}</details>
+{% for s in stops %}<section class="mb-6" id="stop-{{ s.pk }}"><h2 class="text-lg font-semibold">{{ forloop.counter }}. <span{% if s.site %} class="font-mono"{% endif %}>{{ s }}</span></h2>
+{% if s.address %}<p class="text-sm mb-1"><a class="back-link" href="https://www.google.com/maps/search/?api=1&amp;query={{ s.address|urlencode }}" target="_blank" rel="noopener noreferrer">{{ s.address }}</a></p>{% endif %}
+{% if s.site %}<p class="text-xs mb-2 {% if s.access_ready %}text-gray-500{% else %}text-amber-700{% endif %}">Access {% if s.access_ready %}arranged{% else %}not arranged yet{% endif %}{% if s.access_note %}: {{ s.access_note }}{% endif %}</p>{% include "work/_day_items.html" with items=s.items %}{% else %}<p class="text-sm">Pick up equipment here.</p>{% endif %}</section>{% endfor %}
+{% if loose %}<section class="mb-6"><h2 class="text-lg font-semibold mb-2">Other work</h2>{% include "work/_day_items.html" with items=loose %}</section>{% endif %}
+{% if tour.status == "scheduled" and can_run_tour %}<a class="nd-btn" href="{% url 'work:tour_close' tour.pk %}">Close the tour</a>{% endif %}
+{% endblock %}

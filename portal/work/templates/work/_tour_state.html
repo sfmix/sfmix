@@ -1,0 +1,1 @@
+<span class="st-badge {% if t.status == 'scheduled' %}st-ok{% elif t.status == 'proposed' %}st-prov{% else %}st-inact{% endif %}">{{ t.get_status_display }}</span>

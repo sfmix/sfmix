@@ -23,6 +23,9 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 
 WORK_VIEWERS = frozenset({"IX Administrators", "IX Volunteers"})
 WORK_EDITORS = frozenset({"IX Administrators", "IX Volunteers"})
+# Propose a tour, change it, and answer its poll; and settle its date, cancel or close it.
+TOUR_EDITORS = frozenset({"IX Administrators", "IX Volunteers"})
+TOUR_RUNNERS = frozenset({"IX Administrators", "IX Volunteers"})
 
 
 def can_view_work(request):
@@ -31,6 +34,14 @@ def can_view_work(request):
 
 def can_edit_work(request):
     return bool(groups(request) & WORK_EDITORS)
+
+
+def can_edit_tour(request):
+    return bool(groups(request) & TOUR_EDITORS)
+
+
+def can_run_tour(request):
+    return bool(groups(request) & TOUR_RUNNERS)
 
 
 def _require(allowed, name):
@@ -53,3 +64,5 @@ def _require(allowed, name):
 
 require_viewer = _require(WORK_VIEWERS, "work_viewer")
 require_editor = _require(WORK_EDITORS, "work_editor")
+require_tour_editor = _require(TOUR_EDITORS, "tour_editor")
+require_tour_runner = _require(TOUR_RUNNERS, "tour_runner")

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{% if tour %}Edit {{ tour }}{% else %}Propose a tour{% endif %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">{% if tour %}Edit {{ tour }}{% else %}Propose a tour{% endif %}</h1>
+{% if error %}<div class="nd-alert crit mb-3" role="alert">{{ error }}</div>{% endif %}
+{{ v.days|json_script:"tour-days" }}
+<form method="post" x-data="tourDays({{ max_days }})" class="bg-white border border-gray-200 rounded-lg p-4 space-y-4 text-sm">{% csrf_token %}
+  <label class="block"><span class="block text-xs text-gray-500">Name</span><input name="name" required maxlength="80" value="{{ v.name|default:'' }}" placeholder="South Bay, late January" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+  {% if not tour %}<fieldset><legend class="text-xs text-gray-500 mb-1">Sites to visit (order them on the next page)</legend>{% include "work/_site_boxes.html" %}</fieldset>
+  {% for i in picked %}<input type="hidden" name="item" value="{{ i.pk }}">{% endfor %}{% if picked %}<p class="text-xs text-gray-500">With {% for i in picked %}#{{ i.pk }} {{ i.title }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}{% endif %}
+  <fieldset><legend class="text-xs text-gray-500 mb-1">Days people can choose from</legend>
+    <div class="flex flex-wrap items-end gap-3 mb-2">
+      <label><span class="block text-xs text-gray-500">First</span><input type="date" x-model="first" @change="fill()" class="border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+      <label><span class="block text-xs text-gray-500">Last</span><input type="date" x-model="last" @change="fill()" class="border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+      <button type="button" class="nd-btn" @click="only(d => d % 6 != 0)">Weekdays only</button><button type="button" class="nd-btn" @click="only(d => d % 6 == 0)">Weekends only</button></div>
+    <p class="text-xs text-gray-500 mb-2" x-show="days.length">Untick the days to leave out.</p>
+    <div class="flex flex-wrap gap-x-4 gap-y-1"><template x-for="d in days" :key="d.iso"><label class="inline-flex items-center gap-1.5 w-28"><input type="checkbox" name="day" :value="d.iso" x-model="d.on"> <span x-text="d.label"></span></label></template></div>
+    <p class="text-xs text-red-700" x-show="tooMany">That is more than {{ max_days }} days. Choose a shorter range.</p></fieldset>
+  <label class="block"><span class="block text-xs text-gray-500">How long, in hours (a guess is fine)</span><input type="number" name="hours" min="0.5" max="72" step="0.5" value="{{ v.hours }}" class="w-24 border border-gray-300 rounded-md px-2 py-1.5 bg-white"></label>
+  <label class="block"><span class="block text-xs text-gray-500">Notes</span><textarea name="note" rows="4" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ v.note|default:'' }}</textarea></label>
+  <div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary">{% if tour %}Save{% else %}Propose{% endif %}</button><a class="back-link" href="{% if tour %}{% url 'work:tour' tour.pk %}{% else %}{% url 'work:tours' %}{% endif %}">Cancel</a></div>
+</form>
+<script>
+function tourDays(max) {
+  const day = 864e5, iso = t => new Date(t).toISOString().slice(0, 10);
+  const row = (t, on) => ({iso: iso(t), on, dow: new Date(t).getUTCDay(),
+    label: new Date(t).toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'})});
+  return {
+    days: [], first: '', last: '', tooMany: false,
+    init() {
+      const have = JSON.parse(document.getElementById('tour-days').textContent);
+      if (!have.length) return;
+      this.first = have[0]; this.last = have[have.length - 1];
+      this.fill(have);
+    },
+    fill(have) {
+      const a = Date.parse(this.first), b = Date.parse(this.last), was = Object.fromEntries(this.days.map(d => [d.iso, d.on]));
+      this.tooMany = (b - a) / day >= max;
+      if (!(a <= b) || this.tooMany) { this.days = []; return; }
+      this.days = [];
+      for (let t = a; t <= b; t += day) this.days.push(row(t, have ? have.includes(iso(t)) : was[iso(t)] ?? true));
+    },
+    only(keep) { this.days.forEach(d => { d.on = keep(d.dow); }); },
+  };
+}
+</script>
+{% endblock %}

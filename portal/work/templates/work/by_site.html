@@ -9,7 +9,7 @@
   <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-2">
     <h2 class="text-lg font-semibold"><span class="font-mono">{{ r.site.code }}</span> {{ r.site.name }}</h2>
     <span class="text-xs text-gray-500">{{ r.site.street }}{% if r.site.city %}, {{ r.site.city }}{% endif %}</span>
-    <span class="ml-auto flex gap-3 text-xs">{% if r.visit %}<a class="back-link" href="{% url 'work:equipment' %}?site={{ r.site.code }}">Equipment list</a>{% endif %}{% if can_edit %}<a class="back-link" href="{% url 'work:item_new' %}?site={{ r.site.code }}">Add an item</a>{% endif %}</span>
+    <span class="ml-auto flex gap-3 text-xs">{% if r.visit %}<a class="back-link" href="{% url 'work:equipment' %}?site={{ r.site.code }}">Equipment list</a>{% endif %}{% if can_edit_tour and r.visit %}<a class="back-link" href="{% url 'work:tour_new' %}?site={{ r.site.code }}">Propose a tour</a>{% endif %}{% if can_edit %}<a class="back-link" href="{% url 'work:item_new' %}?site={{ r.site.code }}">Add an item</a>{% endif %}</span>
   </div>
   {% if r.visit %}<h3 class="text-xs uppercase tracking-wide text-gray-500 mb-1">Needs a visit ({{ r.visit|length }})</h3>{% include "work/_table.html" with rows=r.visit %}{% endif %}
   {% if r.remote %}<h3 class="text-xs uppercase tracking-wide text-gray-500 mb-1">No visit needed ({{ r.remote|length }})</h3>{% include "work/_table.html" with rows=r.remote %}{% endif %}
