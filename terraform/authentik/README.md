@@ -126,27 +126,6 @@ If someone creates a resource in the Authentik admin UI and you want to bring it
 
 ASN groups (e.g. `as12276`, `as64500`) are created dynamically by PeeringDB source enrollment and are **not managed by Terraform**. They won't appear in `terraform plan` and won't be affected by `terraform apply`.
 
-## File layout
-
-| File                   | Purpose                                                        |
-|------------------------|----------------------------------------------------------------|
-| `setup-env.sh`         | Source to create ephemeral API token and fetch secrets          |
-| `versions.tf`          | Provider version constraint                                    |
-| `variables.tf`         | Sensitive input variables (secrets)                            |
-| `data.tf`              | Read-only references to default/managed objects                |
-| `groups.tf`            | User groups                                                    |
-| `property_mappings.tf` | Custom source and scope mappings                               |
-| `flows.tf`             | Custom authentication flow (source-only, no username/password) |
-| `usernames.tf`         | Source sign-in flows, and the username prompt for role holders |
-| `system.tf`            | Instance-wide settings, and stock objects we changed           |
-| `brands.tf`            | SFMIX brand styling for login.sfmix.org                        |
-| `sources.tf`           | GitHub + PeeringDB OAuth sources                               |
-| `providers.tf`         | OIDC providers (Grafana, Portal)                               |
-| `applications.tf`      | Application definitions                                        |
-| `policies.tf`          | Access policies and bindings                                   |
-| `directory.tf`         | Read-only service account for the portal's operator directory  |
-| `imports.tf`           | Declarative import blocks (maps live resources to TF state)    |
-
 ## Security notes
 
 - **No persistent credentials**: `setup-env.sh` creates an ephemeral API token per session. Secrets are held only in shell environment variables.

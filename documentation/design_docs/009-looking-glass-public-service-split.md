@@ -1,6 +1,6 @@
-# 009 - Looking Glass: public service VM + management-only route collector
+# 009 — Looking Glass: public service VM + management-only route collector
 
-## Status: DEPLOYED 2026-11-04 (lg-web live, collector mgmt-only; all 164 established sessions returned)
+Status: DEPLOYED 2026-11-04 (lg-web live, collector mgmt-only; all 164 established sessions returned)
 
 As-built notes: lg-web is VM 115 on **pve01**-paulave200-sfo (pve02 had 10 GiB free with load 5,
 so anti-affinity lost to headroom), Debian 13 cloud image + cloud-init, 4 vCPU / 4 GiB (bump when
@@ -74,7 +74,7 @@ Internet ──► lg.sfmix.org = lg-ng.sfmix.org = lg-web.sfmix.org
                ├─ ^~ /cgi-bin/, = /sfmix.png   → http://mgmt.lg.sfmix.org/...       (bgplg CGI)
                └─ /participants*.json, /*.summary.html → /var/www/lg-web            (participants_json, arouteserver)
                   [since doc 016: /participants*.json proxy to lg-http /api/v1/; participants_json role removed]
-             lg-cli telnet :2023 / ssh :2222 bound to 10.1.1.17 (admin-only, as on alice today)
+             lg-cli telnet :23 / ssh :22 on the public addresses (since 2026-11-04; see Follow-ups)
              lg-server RPC 10.1.1.17:9090 ← lg-neighborhood-watch on rs-linux (10.1.1.18)
 
 alice.sfmix.org (fmt01, unchanged VM): Alice-LG only; source [looking_glass] → http://mgmt.lg.sfmix.org/api/

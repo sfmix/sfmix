@@ -204,5 +204,5 @@ quarantined, delete `/var/lib/sfmix-backup-push/pushed` on Alice and start
   off-site for sfo/fmt sources, but only protects scl04 sources against
   mistakes, not against losing the host. A second copy elsewhere is future work.
   authentik (login.sfmix.org, VM 105) and the portal are scl04 sources.
-- `tank` is 8 aged ST4000DM000 drives in raidz2, and nothing alerts on pool
-  or SMART state yet.
+- `tank` is 8 aged ST4000DM000 drives in raidz2, and nothing alerts on SMART
+  state yet. Pool-state alerts: `ansible/roles/prometheus/templates/rules/node.rules.yml.j2`.

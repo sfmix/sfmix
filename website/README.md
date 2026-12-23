@@ -4,13 +4,7 @@ Static website for [sfmix.org](https://sfmix.org), built with [Hugo](https://goh
 
 ## CI/CD
 
-Every push to `main` triggers a GitHub Actions workflow that:
-
-1. Builds the Hugo site (with `--minify`)
-2. Fetches live data the looking glass serves from NetBox: participants (`https://lg.sfmix.org/api/v1/participants-table`) and sites (`https://lg.sfmix.org/api/v1/sites`, which drives `/locations/`, the location count and city list; design doc 016). The build fails if either fetch fails, so the last good deploy stays up.
-3. Deploys to GitHub Pages at [sfmix.org](https://sfmix.org)
-
-The workflow also runs on a schedule (every 6 hours) to keep participant and site data fresh, and can be triggered manually via `workflow_dispatch`.
+Build and deploy: `.github/workflows/website.yml` (repo root). It fetches the looking glass participants and sites data (design doc 016) before building.
 
 DNS is a CNAME from `sfmix.org` to `sfmix.github.io`, managed by the `sfmix_dns` Ansible role in [sfmix/sfmix](https://github.com/sfmix/sfmix).
 
@@ -28,20 +22,6 @@ curl -fsSL -o data/sites.json https://lg.sfmix.org/api/v1/sites
 hugo server
 
 # Visit http://localhost:1313
-```
-
-## Structure
-
-```
-content/              # Markdown content pages
-layouts/              # Hugo templates
-  _default/           # Base layout and single page template
-  partials/           # Shared components (nav, etc.)
-  index.html          # Homepage template
-static/               # Static assets (CSS, images, docs, favicon)
-data/                 # Runtime data (gitignored, fetched at build time)
-hugo.toml             # Hugo configuration
-.github/workflows/    # CI/CD pipeline
 ```
 
 ## Content Editing

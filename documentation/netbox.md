@@ -160,17 +160,8 @@ Run the `Device-Type-Library-Import` script to populate the Manufacturer and Dev
 
 Add the Peering VLANs and Prefixes.
 
-Add IX-specific tags:
-
-- IXP Infrastructure (Slug: "ixp_infrastructure")
-- IXP Participant (Slug: "ixp_participant")
-- Peering LAN (Slug: "peering_lan")
-- Peering Port (Slug: "peering_port")
-- Encapsulated Peering Port (Slug: "encapsulated_peering_port")
-- Encapsulating Peering Port (Slug: "encapsulating_peering_port")
-- Core Port (Slug: "core_port")
-- Transit Peer (Slug: "transit_peer")
-- Admin Port (Slug: "admin_port")
+Tags, custom fields, choice sets and custom links are schema-as-code in
+`ansible/netbox_schema.playbook.yml` (see its header; `--check` shows drift).
 
 The three interface role tags drive looking-glass visibility and are kept in
 step by `scripts/discovery.py --sync-core-port-tags` (run by hand; see the
@@ -199,7 +190,7 @@ All "normal" IXP Participant-Tenants are tagged with the Netbox Tag "IXP Partici
 *Relevant custom fields on Tenant objects*:
 
 - `as_number`: The numeric AS number in decimal form
-- `participant_type`: A selection choice field with options: Member, Exempt, and Infrastructure
+- `participant_type`: A selection choice field
 
 ### Physical Sites
 
@@ -243,7 +234,5 @@ Additionally, an optional custom field is defined on Netbox Interfaces called "d
 ### LACP Mode on Interfaces
 
 As Netbox does not have a native way to model LACP mode on LAG member links, we add a Custom Field Choice Set and Custom Field on Interfaces to denote this desired mode.
-
-The mode choices are: on, active, passive
 
 The custom field is called LACP Mode (Slug: "lacp_mode")

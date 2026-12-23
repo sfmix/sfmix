@@ -118,8 +118,8 @@ flowchart LR
 - **thanos sidecar** (metrics.sfo02) uploads blocks to the bucket. Uploads
   retry, so a WAN or scl04 outage only delays shipping (blocks stay local for
   30 days).
-- **Garage** (metrics01.scl04) is the S3 store: single node,
-  `replication_factor = 1`, data on raidz2 (the redundancy is ZFS's). Chosen
+- **Garage** (metrics01.scl04) is the S3 store (two nodes since; see "Two
+  copies" below). Chosen
   over MinIO because MinIO's community edition stopped shipping binaries and
   images and went into maintenance mode in 2025.
 - **thanos compact** (metrics01.scl04) compacts and **downsamples**: 5-minute
@@ -137,8 +137,8 @@ flowchart LR
   queries Prometheus :9090 directly (its charts are short-range).
 
 The compactor and store gateway sit next to the bucket because they move the
-most data; the querier sits next to Grafana. metrics.sfo02 has 2 vCPU / 7 GB
-and only gains the two light components.
+most data; the querier sits next to Grafana. metrics.sfo02
+only gains the two light components.
 
 Rejected: VictoriaMetrics (OSS has no downsampling — needed: long-term data
 is low-resolution by design); Mimir (far too big for one Prometheus).

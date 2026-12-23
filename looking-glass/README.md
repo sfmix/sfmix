@@ -5,11 +5,11 @@ A multi-purpose IXP looking glass with Telnet, SSH, REST and MCP (Model Context 
 ## Features
 
 - **Telnet frontend** (port 23) — unauthenticated public access with IOS-style Tab completion and `?` help
-- **SSH frontend** (port 2222) — authenticated via OIDC device flow + SSH certificates, per-ASN port visibility
+- **SSH frontend** (port 2222) — anonymous via keyboard-interactive, or authenticated via OIDC device flow + SSH certificates, per-ASN port visibility
 - **HTTP frontend** (port 8080) — REST API (`/api/v1/*`) + MCP (`/mcp`) on a single port
 - **Multi-platform backend** — Arista EOS and Nokia SR-OS via SSH
 - **Policy engine** — declarative YAML rules, first-match evaluation
-- **Rate limiting** — global concurrency, per-device concurrency, per-user sliding window
+- **Rate limiting** — global and per-device concurrency and sliding windows, per-user sliding window
 - **Identity-aware** — per-ASN port access, admin overrides, IP-prefix grouping for anonymous users
 - **Declarative grammar** — CLI command tree defined in YAML, validated at compile time
 
@@ -83,24 +83,9 @@ Default ports: RPC `127.0.0.1:9090`, telnet `:23`, SSH `:2222`, HTTP `:8080`. Pr
 
 ## Commands
 
-All frontends accept the same command set. Commands support IOS-style abbreviations (e.g. `sh int st`, `sh ip bgp sum`); a word that extends a keyword also matches it, so `show interfaces status` works too. An argument after `show interface` or `show optics` is an ASN filter when it parses as one (`64496`, `AS64496`) and a port name otherwise.
+All frontends accept the same command set. Commands support IOS-style abbreviations (e.g. `sh int st`); a word that extends a keyword also matches it, so `show interfaces status` works too. An argument after `show interface` or `show optics` is an ASN filter when it parses as one (`64496`, `AS64496`) and a port name otherwise.
 
-| Command | Description |
-|---------|-------------|
-| `help` | Show available commands |
-| `show interface status` | Interface summary (name, link state, speed, VLAN) |
-| `show interface <asn>` | Interface summary filtered to one participant's ports |
-| `show interface <port>` | Detailed counters for a specific interface |
-| `show optics` | Transceiver DOM optical power levels (all ports) |
-| `show optics <asn>` | Optics filtered to one participant's ports |
-| `show optics <port>` | Detailed DOM for a specific port |
-| `show lldp neighbors` | LLDP neighbor table |
-| `show mac address-table` | MAC address table, with the participant on participant-facing ports |
-| `show vlans` | IXP peering LANs (VLAN ID, name, IPv4/IPv6 prefixes) |
-| `show participants` | List IXP participants (ASN + name) |
-| `ping <destination>` | Ping once from the looking glass host (`@device` to ping from a specific device) |
-| `traceroute <destination>` | Traceroute once from the looking glass host (`@device` to trace from a specific device) |
-| `terminal length <n\|0\|auto>` | Telnet/SSH pager page length: `auto` (default) follows the window size, `0` never pages |
+The full command set is `help` (or `?`) in the CLI; the grammar is [`config/grammar.yml`](config/grammar.yml).
 
 ### Pager (telnet / SSH)
 
@@ -108,11 +93,7 @@ Output that fits on one screen prints inline. Longer output opens a full-screen 
 
 ## Access Tiers
 
-| Tier | Interface | Authentication | Capabilities |
-|------|-----------|----------------|--------------|
-| **Public** | Telnet, HTTP | None | Interface status, optics (global), LLDP, MAC table, participants, ping, traceroute |
-| **Participant** | SSH, HTTP | OIDC (PeeringDB/GitHub) | Public + own port details, own port optics |
-| **Administrator** | SSH, HTTP | OIDC (IX Administrators group) | Full read-only access to all ports |
+Public (anonymous), participant (OIDC `as<ASN>` group: own ports) and administrator (`IX Administrators`: all ports). The public command set is the default policy, `default_public()` in `src/policy.rs`.
 
 ## Public NetBox exports
 
@@ -164,19 +145,7 @@ The MCP endpoint does not support anonymous access. All requests require a valid
 
 Three tools read history and statistics from the fabric Prometheus. lg-server runs them through `POST /rpc/v1/metrics`, which resolves and authorizes each request (`src/metrics/`). They are enabled by a `metrics:` block in `lg-server.yml`.
 
-| Tool | Target | Returns |
-|---|---|---|
-| `port_metrics` | `device`+`interface`, or `asn` (all of a participant's ports) | Traffic in/out (bps, % of speed); error/discard counters; optics per lane (Rx/Tx dBm, bias mA, SNR for coherent optics) plus module temperature. LAGs are broken out per member, with a total. |
-| `link_metrics` | `device`+`interface` (LAGs followed member by member) | Both ends of each physical link side by side. The far end comes from the cached LLDP table. Also derives per-lane loss (A tx − B rx) and sent-minus-received traffic in each direction. |
-| `peer_traffic` | `asn` (optional `peer_asn`, `direction`, `top`) | Per-peer bps from the sFlow peering matrix: the top N peers per direction, an "other" row and a total. |
-
-Output is sized for LLM context:
-
-- **Latest reading by default:** traffic is a 1-minute average; errors are the count over the last 15 minutes.
-- **`range`** (`"1h"`, `"24h"`, `"7d"`, max 30d) returns one summary row per series instead. Rows show last/avg/p95 over step averages and the true min/max. Counter rows show the total and the maximum per step.
-- **`points`** additionally returns up to that many points per series, averaged from the summary grid. It never changes the summary stats. Use it only when the shape over time matters.
-- **`peer_traffic`** errors for an ASN that is not a participant, and notes when a participant has no sampled traffic at all (e.g. infrastructure ASNs whose MACs aren't in `participants.json`).
-- **`families`** (`traffic`, `errors`, `optics`) limits what `port_metrics` and `link_metrics` fetch.
+The tools and their parameters (`port_metrics`, `link_metrics`, `peer_traffic`; `range`, `points`, `families`) are described in their `#[tool]` descriptions in `lg-http/src/mcp.rs`.
 
 Tenant isolation matches the portal's participant metrics (`participant_metrics`, `_metric_port`, `_port_members`, `_if_counters_queries` in `portal/dashboard/views.py`). Both read the same NetBox `enriched_ports`:
 
@@ -196,18 +165,12 @@ Tenant isolation matches the portal's participant metrics (`participant_metrics`
 
 Known limitation, shared with the portal: ownership is NetBox's *current* assignment. A port reassigned within the last 30 days exposes the previous tenant's history on it to the new owner.
 
-```yaml
-metrics:
-  prometheus_url: "http://metrics.oob.sfo02.sfmix.org:9090"
-  max_range_secs: 2592000   # match Prometheus retention
-  timeout_secs: 15
-  max_ports: 16             # cap for asn-wide port queries
-```
+The `metrics:` block's fields and defaults are `MetricsConfig` in `src/config.rs`.
 
 ## Documentation
 
-- **[Operations Guide](doc/operations.md)** — configuration reference, authentication, policy engine, deployment, systemd
-- **[Development Guide](doc/development.md)** — source layout, grammar system, adding commands, testing, tech stack
+- **[Operations Guide](doc/operations.md)** — configuration pointers, authentication, policy engine, deployment
+- **[Development Guide](doc/development.md)** — adding commands, testing
 
 ## License
 

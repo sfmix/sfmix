@@ -1,8 +1,8 @@
 # 014 — Platform strata and Kubernetes
 
-Status: exploratory (2026-11-22). Nothing is built. Names, numbers and
-address ranges below are proposals; the ranges and VLAN 203 were unallocated
-in NetBox on 2026-11-16.
+Status: partly built. Node VMs k8s01.{sfo02,scl04,fmt01} and VLAN 203 exist
+(2026-11-23, see Bootstrap runbook); east-west routing revised 2026-11-26.
+Everything else below is a proposal.
 
 ## Why
 
@@ -1389,7 +1389,7 @@ OpenBao is a producer change, not an architecture change.
    pve02.scl04; confirm MTU end to end. Cabling the FlexLOM is a follow-up,
    not a blocker.
 4. Witness: k8s01.fmt01 on pve01-fmt, out of pvesr. Optane when bought.
-5. VMs on pve01.sfo02 and pve02.scl04; FRR; k3s with flannel `host-gw`.
+5. VMs on pve01.sfo02 and pve02.scl04; FRR; k3s with `--flannel-backend=none` (see Node software).
    Verify pod-to-pod across sites over VLAN 203.
 6. Edges: `eth4.203`, `K8S` listen range, filters, conditional defaults.
    `commit-confirm`. Nodes take their default from the edges.

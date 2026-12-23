@@ -1,5 +1,5 @@
 <table>
-  <caption class="sr-only">{{ with index (index .THead 0) 0 }}{{ .Text }}{{ end }} data table</caption>
+  <caption class="sr-only">{{ with index (index .THead 0) 0 }}{{ .Text }}{{ end }} {{ partial "T.html" "data table" }}</caption>
   <thead>
     {{- range .THead }}
     <tr>

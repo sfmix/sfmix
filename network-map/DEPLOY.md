@@ -59,9 +59,9 @@ Three planes:
 2. **portal.sfmix.org — builds + serves the changing plane.**
    - **`qcluster`** service (Django-Q2, ORM broker on the shared SQLite `db` volume) runs
      `mapbuild.tasks.build_map_task` on a **daily schedule** (created idempotently on startup) and
-     **on demand** from the admin page. It writes `map.json` + `map-links.json` into
-     `/app/db/map/` on the `db` volume.
-   - `GET /statistics/map/map.json` (mapbuild view) serves the PUBLIC map with CORS + a 5-minute
+     **on demand** from the admin page. It writes `map.json` into the public map dir
+     (`/app/mappublic/`) and `map-links.json` into `/app/db/map/` on the `db` volume.
+   - `GET /statistics/map/map.json` (nginx, from disk) serves the PUBLIC map with CORS + a 5-minute
      cache — the static site fetches it cross-origin.
    - `GET /statistics/map/traffic` (dashboard) reads the PRIVATE `map-links.json`, queries Prometheus
      per member interface, sums per cable id, and returns `{generation, links:{id:{…}}}`, cached
@@ -69,7 +69,7 @@ Three planes:
    - `GET /admin/map-build/` (IX-admin only) shows current map, next scheduled run, queue depth,
      recent successes/failures, and a **Rebuild now** button.
 
-Data flow: **NetBox + committed geometry → qcluster build (portal) → db volume → portal serves
+Data flow: **NetBox + committed geometry → qcluster build (portal) → public map dir → nginx serves
 map.json (CORS) + traffic → static site fetch**. The map "changes" as the scheduled build re-runs
 and the traffic endpoint refreshes; the static shell is rebuilt only when page/JS/basemap change.
 

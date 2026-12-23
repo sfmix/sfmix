@@ -1,4 +1,6 @@
-# 004 - Multi-Purpose Looking Glass Service
+# 004 — Multi-Purpose Looking Glass Service
+
+Status: implemented. Config format, project layout and MCP transport have changed since; `looking-glass/README.md` is current.
 
 ## Overview
 
@@ -38,61 +40,9 @@ A new open-source looking glass service for IXPs, designed to be generally appli
 
 The existing bgplg provides BGP route lookups, ping, and traceroute — and will continue to do so. The new looking glass complements both bgplg and Alice LG by providing operational queries against the peering switches and core routers that neither covers today — interface stats, MAC tables, ARP/ND tables, LLDP, VXLAN state, etc.
 
-## Architecture
-
-### Deployment Model
-
-The looking glass is a single compact Rust binary that can run anywhere with
-management network reachability to the target devices. Two deployment modes:
-
-**Central instance (`lg.sfmix.org`)** — the primary, user-facing deployment.
-This is the service that participants, the public, and LLM agents connect to. It
-is configured with devices across *all* sites, reaching them over the
-management network (see design doc 001).
-
-**Site-local instances (optional)** — lightweight instances deployed directly on
-OOB management routers at individual sites. These are primarily for IX
-administrators doing site-level debugging, configured with only the local
-devices at that site. Same binary, smaller config.
-
-```
-  Users (Telnet :23, SSH :2222, MCP via HTTPS :443)
-        │
-        ▼
-  ┌─── lg.sfmix.org ──────────────────────┐
-  │                                        │
-  │  Frontends → Command Router            │
-  │                  │                     │
-  │           Policy Engine                │
-  │                  │                     │
-  │            Rate Limiter                │
-  │                  │                     │
-  │          Device Backend Pool           │
-  └──────────────────┼─────────────────────┘
-                     │ SSH
-                     ▼
-            Management Network
-          ┌─────┬──────┬──────┐
-          ▼     ▼      ▼      ▼
-      switch01  switch02   cr1     ...
-       (EOS)    (EOS)    (SR-OS)
-```
-
-### Instance Configuration
-
-Both the central and site-local instances use the same binary and config format.
-The difference is just scope:
-
-|                         | Central (`lg.sfmix.org`)         | Site-local (admin)       |
-|-------------------------|----------------------------------|--------------------------|
-| **Audience**            | Public, participants, LLM agents | IX administrators        |
-| **Devices**             | All devices across all sites     | Only devices at one site |
-| **Network path**        | Management network               | Local OOB mgmt LAN       |
-| **Frontends**           | Telnet, SSH, MCP                 | SSH, MCP                 |
-| **DNS**                 | `lg.sfmix.org`                   | N/A (mgmt network IP)    |
-| **Participant mapping** | All sites                        | Local site only          |
-
 ## Components
+
+Architecture, command set and access tiers as built: `looking-glass/README.md`.
 
 ### 1. Frontend Interfaces
 
@@ -100,42 +50,13 @@ The difference is just scope:
 
 Classic IXP looking glass experience. Binds on port 23 (or configurable). Presents a simple text menu or accepts direct commands. No authentication — all queries are restricted to the public command set.
 
-Supported public commands:
-- `show interfaces status` (summary only: port name, status, speed — no counters)
-- `show interface <port>` — detailed counters/errors for **core/infrastructure ports** (uplinks, inter-switch links, etc.)
-- `show optics <port>` — detailed DOM for core/infrastructure ports
-- `show ip bgp summary` / `show bgp ipv6 unicast summary`
-- `show lldp neighbors`
-- `ping <destination>` / `traceroute <destination>` (from the LG host, not from devices)
-- `show arp` / `show ipv6 neighbors` (aggregated, without per-port attribution)
-- `show optics` — DOM (digital optical monitoring): Tx/Rx power, laser bias, temperature, voltage
-- `show participants` (IXF member list)
-- `help`
+Command set: `looking-glass/config/grammar.yml`.
 
 Core/infrastructure ports (uplinks, fabric links, router-facing ports) are always visible to all users. Participant-facing ports are restricted to the owning ASN unless the user is an admin.
 
 #### 1b. SSH Server (Authenticated)
 
-Binds on port 2222 (or configurable). The looking glass is its own SSH Certificate Authority and OIDC client, using the **OIDC device authorization flow** (RFC 8628):
-
-- User connects with `ssh -A -p 2222 lg.sfmix.org` (agent forwarding recommended)
-- Anonymous session starts with public-tier access
-- User types `login` to initiate authentication
-- LG starts OIDC device authorization flow with Authentik, displays verification URL and user code
-- User opens URL in browser, enters code, authenticates via PeeringDB or GitHub
-- LG polls token endpoint, verifies JWT signature against Authentik JWKS
-- On success: generates ephemeral Ed25519 keypair, signs an SSH user certificate embedding OIDC claims (email, groups) as extensions, with 12-hour lifetime
-- If SSH agent is forwarded: injects the certificate into the user's agent for fast re-authentication on subsequent connections
-- If no agent: session-only authentication (must re-login next session)
-- On reconnection with a valid certificate: LG verifies cert against its own CA key, extracts identity from extensions, grants authenticated access immediately
-
-Authenticated users get the full public command set **plus**:
-- `show interface <port>` — detailed counters/errors for **their own participant ports** (matched by ASN ↔ port mapping from NetBox or config)
-- `show mac address-table interface <port>` — MAC table for their own ports
-- `show arp interface <port>` / `show ipv6 neighbors interface <port>`
-- `show ip bgp neighbor <addr> ...` — BGP neighbor detail for their own sessions
-- `show optics <port>` — detailed DOM for their own participant ports
-- `show vxlan vtep` and tunnel state for their own cross-connects (if applicable)
+Binds on port 2222 (or configurable). The looking glass is its own SSH Certificate Authority and OIDC client, using the **OIDC device authorization flow** (RFC 8628): see §6 below.
 
 IX Administrators (`IX Administrators` group) get unrestricted read-only access to all show commands.
 
@@ -143,28 +64,7 @@ IX Administrators (`IX Administrators` group) get unrestricted read-only access 
 
 Exposes the looking glass as an MCP server, enabling LLM agents (e.g. Claude, Cursor, custom tools) to query IXP state programmatically.
 
-**Transport**: SSE (Server-Sent Events) over HTTP, or stdio for local use.
-
-**Two modes:**
-- **Public (unauthenticated)**: same command set as telnet
-- **Authenticated**: Bearer token (OIDC access token from `login.sfmix.org`), same enriched command set as SSH
-
-**MCP Tools exposed:**
-- `show_interfaces` — list interfaces with status
-- `show_bgp_summary` — BGP peer summary (address family selectable)
-- `show_participants` — IXF member list
-- `show_interface_detail` — detailed counters (authenticated, own ports only)
-- `show_bgp_neighbor` — BGP neighbor detail (authenticated, own sessions only)
-- `show_arp_table` / `show_nd_table` — ARP/ND entries
-- `show_mac_table` — MAC address table (scoped by auth)
-- `ping` / `traceroute` — network reachability test
-- `show_lldp` — LLDP neighbor information
-- `show_optics` — DOM / transceiver optical levels
-
-**MCP Resources exposed:**
-- `ixp://participants` — IXF-format participant list
-- `ixp://prefixes` — peering LAN prefixes
-- `ixp://status` — IXP operational status summary
+Transport, authentication and tools: `looking-glass/README.md` (MCP Interface).
 
 ### 2. Command Router
 
@@ -193,58 +93,13 @@ A declarative policy system that maps `(command, identity) → allow | deny`.
 
 Policy rules are defined in a configuration file (YAML or TOML). The engine is evaluated top-to-bottom, first match wins.
 
-Example policy structure:
-
-```yaml
-policies:
-  # IX Administrators: full read-only access
-  - name: admin-full-access
-    match:
-      groups: ["IX Administrators"]
-    allow:
-      - "show *"
-
-  # Authenticated participants: own ports + public
-  - name: participant-own-ports
-    match:
-      authenticated: true
-    allow:
-      - "show interface {own_ports}"
-      - "show mac address-table interface {own_ports}"
-      - "show arp interface {own_ports}"
-      - "show ipv6 neighbors interface {own_ports}"
-      - "show ip bgp neighbor {own_sessions}"
-
-  # Public: limited set
-  - name: public
-    match:
-      authenticated: false
-    allow:
-      - "show interfaces status"
-      - "show ip bgp summary"
-      - "show bgp ipv6 unicast summary"
-      - "show lldp neighbors"
-      - "show participants"
-      - "ping"
-      - "traceroute"
-
-  # Default deny
-  - name: default-deny
-    deny: true
-```
-
-**Port-to-ASN mapping** is loaded from configuration (sourced from NetBox or a static YAML file) and provides the `{own_ports}` and `{own_sessions}` expansions used by the policy engine.
+Rules: `looking-glass/config/policies.example.yml`.
 
 ### 4. Rate Limiter
 
 Protects network devices from excessive queries.
 
-- **Global rate limit**: max N concurrent device sessions, M commands per minute across all users
-- **Per-device rate limit**: max concurrent sessions and commands/minute per device
-- **Per-user rate limit**: max commands/minute per authenticated user (or per source IP for anonymous)
-- **Queue with timeout**: commands that can't be dispatched immediately are queued with a configurable timeout (e.g. 10s)
-
-Implementation: token bucket per dimension (global, per-device, per-user), with a bounded async queue.
+Limits: `rate_limits` in `looking-glass/config/lg-server.example.yml`.
 
 ### 5. Device Backend
 
@@ -276,20 +131,7 @@ Each platform driver translates structured `Command` objects into the platform's
 - Pluggable driver interface for other platforms (Juniper, Cisco, etc.)
 - Contributed by the community or other IXPs
 
-#### Command Translation Table (examples)
-
-| Structured Command             | Arista EOS                           | Nokia SR-OS (classic)                 |
-|--------------------------------|--------------------------------------|---------------------------------------|
-| `show interfaces status`       | `show interfaces status`             | `show port`                           |
-| `show interface <intf> detail` | `show interfaces <intf>`             | `show port <port> detail`             |
-| `show bgp summary (ipv4)`      | `show ip bgp summary`                | `show router bgp summary`             |
-| `show bgp summary (ipv6)`      | `show bgp ipv6 unicast summary`      | `show router bgp summary family ipv6` |
-| `show mac address-table`       | `show mac address-table`             | `show service fdb-mac`                |
-| `show arp`                     | `show arp`                           | `show router arp`                     |
-| `show ipv6 neighbors`          | `show ipv6 neighbors`                | `show router neighbor`                |
-| `show lldp neighbors`          | `show lldp neighbors`                | `show system lldp neighbor`           |
-| `show optics`                  | `show interfaces transceiver`        | `show port detail` (DOM section)      |
-| `show optics <intf>`           | `show interfaces <intf> transceiver` | `show port <port> optical`            |
+Command translation: `looking-glass/src/backend/arista_eos.rs`, `looking-glass/src/backend/nokia_sros.rs`.
 
 ### 6. Authentication
 
@@ -298,7 +140,7 @@ Each platform driver translates structured `Command` objects into the platform's
 The looking glass is its own SSH Certificate Authority and OIDC client. No external tools (opkssh, etc.) are required on the client side — users need only a standard SSH client.
 
 **First-time authentication flow:**
-1. User connects: `ssh -A -p 2222 lg.sfmix.org` (agent forwarding recommended)
+1. User connects: `ssh -A lg.sfmix.org` (agent forwarding recommended)
 2. Anonymous session starts with public-tier access
 3. User types `login`
 4. LG initiates OIDC device authorization flow (RFC 8628) with Authentik
@@ -316,7 +158,7 @@ The looking glass is its own SSH Certificate Authority and OIDC client. No exter
 12. Session identity is upgraded to authenticated
 
 **Subsequent connections (within 12 hours):**
-1. User connects: `ssh -A -p 2222 lg.sfmix.org`
+1. User connects: `ssh -A lg.sfmix.org`
 2. SSH client offers the certificate from the agent
 3. LG verifies certificate signature against its own CA key and checks validity period
 4. LG extracts identity from certificate extensions
@@ -325,130 +167,14 @@ The looking glass is its own SSH Certificate Authority and OIDC client. No exter
 **Telnet login:**
 The `login` command is also available on telnet. It performs the same OIDC device flow but cannot inject certificates (no SSH agent). Authentication is session-only.
 
-**Authentik OIDC provider configuration:**
-
-| Parameter              | Value                                                    |
-|------------------------|----------------------------------------------------------|
-| Client ID              | `looking-glass`                                          |
-| Authorization flow     | Device code (RFC 8628)                                   |
-| Device auth endpoint   | `https://login.sfmix.org/application/o/device/`          |
-| Token endpoint         | `https://login.sfmix.org/application/o/token/`           |
-| JWKS URI               | `https://login.sfmix.org/application/o/looking-glass/jwks/` |
-| Scopes                 | `openid profile email groups`                            |
-| Policy                 | None (all authenticated users allowed)                   |
-
-The `groups` scope returns all Authentik group memberships, including `as{ASN}` groups from PeeringDB federation (see design doc 003).
+Authentik provider: `terraform/authentik/providers.tf`.
 
 **CA key management:**
 - CA private key stored at `/etc/looking-glass/ca_ed25519_key`
 - Generated once, deployed via Ansible Vault
 - Public key fingerprint logged at startup for verification
 
-#### OIDC Bearer Token for MCP Access
-
-The MCP HTTP/SSE endpoint accepts an `Authorization: Bearer <token>` header. The token is an OIDC access token issued by `login.sfmix.org`. The looking glass validates the token by verifying the JWT signature against the Authentik JWKS.
-
-### 7. Configuration
-
-The service is configured via a single YAML (or TOML) file. Example:
-
-```yaml
-# looking-glass.yml
-
-service:
-  name: "SFMIX Looking Glass"
-  operator: "SFMIX"
-  operator_url: "https://sfmix.org"
-  peeringdb_ix_id: 60
-
-site:
-  name: "sfo02"               # site identifier, used in banners and MCP responses
-  display_name: "200 Paul, San Francisco"  # human-readable
-
-listen:
-  telnet:
-    enabled: true
-    bind: "[::]:23"
-  ssh:
-    enabled: true
-    bind: "[::]:2222"
-    host_key: "/etc/looking-glass/ssh_host_ed25519_key"
-    ca_key: "/etc/looking-glass/ca_ed25519_key"
-  mcp:
-    enabled: true
-    bind: "127.0.0.1:8080"   # behind nginx reverse proxy
-    transport: "sse"          # "sse" or "stdio"
-
-auth:
-  oidc:
-    issuer: "https://login.sfmix.org/application/o/looking-glass/"
-    client_id: "looking-glass"
-    device_auth_endpoint: "https://login.sfmix.org/application/o/device/"
-    token_endpoint: "https://login.sfmix.org/application/o/token/"
-    jwks_uri: "https://login.sfmix.org/application/o/looking-glass/jwks/"
-    cert_lifetime_secs: 43200   # 12 hours
-    scopes: ["openid", "profile", "email", "groups"]
-    group_prefix: "as"   # groups matching "as{number}" are treated as ASN claims
-    admin_group: "IX Administrators"
-
-devices:
-  - name: "switch01.sfo02.sfmix.org"
-    platform: "arista_eos"
-    host: "switch01.sfo02.sfmix.org"
-    port: 22
-    username: "looking-glass"
-    # password or key from environment or vault
-    auth_method: "ssh_key"
-    ssh_key: "/etc/looking-glass/device_key"
-
-  - name: "cr1.sjc01.transit.sfmix.org"
-    platform: "nokia_sros"
-    host: "cr1.sjc01.transit.sfmix.org"
-    port: 22
-    username: "looking-glass"
-    auth_method: "ssh_key"
-    ssh_key: "/etc/looking-glass/device_key"
-
-rate_limits:
-  global:
-    max_concurrent: 10
-    commands_per_minute: 60
-  per_device:
-    max_concurrent: 2
-    commands_per_minute: 20
-  per_user:
-    commands_per_minute: 10
-
-# Port-to-ASN mapping (can also be loaded from NetBox API)
-participants:
-  source: "file"            # "file" or "netbox"
-  file: "/etc/looking-glass/participants.yml"
-  # netbox:
-  #   url: "https://netbox.sfmix.org"
-  #   token_env: "LG_NETBOX_TOKEN"
-
-policies:
-  # Inline or file reference
-  file: "/etc/looking-glass/policies.yml"
-```
-
-Participant port mapping file example:
-
-```yaml
-# participants.yml
-participants:
-  - asn: 64500
-    name: "Example Network"
-    ports:
-      - device: "switch01.sfo02.sfmix.org"
-        interface: "Ethernet3/1"
-      - device: "switch02.fmt01.sfmix.org"
-        interface: "Ethernet3/1"
-    sessions:
-      - device: "switch01.sfo02.sfmix.org"    # or route server
-        neighbor: "206.197.187.10"
-        neighbor_v6: "2001:504:30::ba01:6450:0"
-```
+MCP bearer-token auth: `looking-glass/README.md` (MCP Interface).
 
 ## Technology Choices
 
@@ -466,39 +192,7 @@ participants:
 
 Target: **< 10 MB** stripped static binary. Rust with musl + LTO + `opt-level = "s"` + `strip = true` should achieve this comfortably. This is important since the binary will live on management routers which may have limited disk.
 
-## Project Structure
-
-```
-looking-glass/                    # standalone crate, potentially its own repo later
-├── Cargo.toml
-├── LICENSE                       # BSD-2-Clause (consistent with btest-rs)
-├── README.md
-├── src/
-│   ├── main.rs                   # CLI entry point, config loading, server startup
-│   ├── config.rs                 # Configuration types and parsing
-│   ├── identity.rs               # Identity/auth types (anonymous, authenticated, admin)
-│   ├── policy.rs                 # Policy engine
-│   ├── command.rs                # Structured command types and routing
-│   ├── oidc.rs                  # OIDC device authorization flow + JWT verification
-│   ├── ratelimit.rs              # Rate limiter (token bucket)
-│   ├── frontend/
-│   │   ├── mod.rs
-│   │   ├── telnet.rs             # Telnet server
-│   │   ├── ssh.rs                # SSH server (built-in CA + OIDC device flow)
-│   │   └── mcp.rs                # MCP server (SSE transport)
-│   ├── backend/
-│   │   ├── mod.rs                # Device backend pool
-│   │   ├── driver.rs             # Driver trait
-│   │   ├── arista_eos.rs         # Arista EOS driver
-│   │   ├── nokia_sros.rs         # Nokia SR-OS driver
-│   │   └── pool.rs               # Connection pool management
-│   └── participants.rs           # Participant/port mapping loader
-├── config/
-│   └── example.yml               # Example configuration
-└── tests/
-    ├── policy_test.rs
-    └── command_test.rs
-```
+Workspace layout: `looking-glass/Cargo.toml`.
 
 ## Deployment (SFMIX-specific)
 
@@ -507,18 +201,7 @@ looking-glass/                    # standalone crate, potentially its own repo l
 The primary user-facing instance. Configured with all devices across all sites,
 reached over the site-spanning management network.
 
-| Item                | Value                                                |
-|---------------------|------------------------------------------------------|
-| **DNS**             | `lg.sfmix.org` (alias `lg-ng.sfmix.org`)             |
-| **Deployment host** | `lg-web.sfmix.org` (Linux, sfo02) — see design doc 009 |
-| **Ansible roles**   | `looking_glass` (daemons), `looking_glass_web` (nginx) |
-| **Playbooks**       | `deploy_looking_glass_rust.playbook.yml`, `push_servers.playbook.yml --tags looking_glass_web` |
-| **Binaries**        | `/usr/local/bin/{lg-server,lg-cli,lg-http}`          |
-| **Config path**     | `/etc/looking-glass/{lg-server,lg-cli,lg-http}.yml`  |
-| **systemd units**   | `lg-server.service`, `lg-cli.service`, `lg-http.service` |
-| **Listening**       | Telnet :2023 / SSH :2222 on the mgmt address, REST + MCP via nginx :443 |
-| **Devices**         | All peering switches + core routers across all sites |
-| **Network**         | Management network (see design doc 001)              |
+Hosts, ports and roles: `ansible/inventory/servers.yml`, `ansible/inventory/group_vars/looking_glass_rust.yml`.
 
 **Deployment target** — originally `alice.sfmix.org`, where lg-ng ran next to
 Alice-LG from 2026-03 until the split in [design doc 009](009-looking-glass-public-service-split.md).
@@ -527,23 +210,6 @@ It now lives on its own VM, `lg-web.sfmix.org`, whose nginx (role
 legacy bgplg/bgplgd paths to the OpenBSD route collector over the management
 network. The main requirement is unchanged: management-network reachability to
 all device management IPs.
-
-### Site-Local Instances (Optional)
-
-For IX administrators doing direct site-level debugging. Deployed on VyOS OOB
-management routers, configured with only local devices.
-
-| Item              | Value                                           |
-|-------------------|-------------------------------------------------|
-| **Hosts**         | `mgmt-rtr.sfo02`, `mgmt-rtr.fmt01`, etc.        |
-| **Access**        | SSH + MCP, mgmt network IPs (not public-facing) |
-| **Ansible group** | `management_router` (existing)                  |
-| **Frontends**     | SSH :2222, MCP :8080 (local)                    |
-| **Devices**       | Local site devices only                         |
-
-These are optional and can be deployed later. The same Ansible role handles
-both modes — the config template just scopes the device list and frontend
-config based on a `looking_glass_mode: central | site_local` variable.
 
 ### Coexistence with bgplg
 
@@ -577,56 +243,7 @@ configure system security user-params local-user user "looking-glass" console me
 Device credentials are managed via Ansible Vault and deployed to
 `/etc/looking-glass/device_key` on the LG host(s).
 
-### Build & Cross-Compilation
-
-```bash
-# Build static musl binary (from dev machine or CI)
-rustup target add x86_64-unknown-linux-musl
-cargo build --release --target x86_64-unknown-linux-musl
-strip target/x86_64-unknown-linux-musl/release/looking-glass
-
-# Result: single static binary, ~5-10 MB, zero runtime deps
-# Deploy via Ansible copy module
-```
-
-## Development Phases
-
-### Phase 1: Core + Telnet (MVP)
-
-- [ ] Project skeleton (Cargo.toml, module structure)
-- [ ] Config parsing
-- [ ] Structured command types
-- [ ] Policy engine (public tier only)
-- [ ] Rate limiter
-- [ ] Arista EOS driver (SSH CLI)
-- [ ] Telnet frontend
-- [ ] Basic integration test with containerlab (Arista cEOS)
-
-### Phase 2: SSH + Authentication
-
-- [x] SSH server with built-in CA and OIDC device authorization flow
-- [x] OIDC JWT verification against Authentik JWKS
-- [x] SSH certificate generation and agent injection
-- [x] Certificate-based fast re-authentication
-- [x] `login` command for SSH and telnet sessions
-- [ ] Participant port mapping (file-based)
-- [ ] Policy engine (authenticated tier)
-- [ ] Nokia SR-OS driver
-
-### Phase 3: MCP Interface
-
-- [ ] MCP server (SSE transport)
-- [ ] Tool definitions matching command set
-- [ ] Resource definitions (participants, prefixes, status)
-- [ ] Authenticated MCP mode (Bearer token)
-
-### Phase 4: Polish + Deploy
-
-- [ ] NetBox participant source (API integration)
-- [ ] Ansible role for deployment
-- [ ] Monitoring integration (Prometheus metrics endpoint)
-- [ ] Documentation and README
-- [ ] Publish as open-source
+Build: `looking-glass/README.md` (Quick Start).
 
 ## Security Considerations
 
@@ -641,7 +258,7 @@ strip target/x86_64-unknown-linux-musl/release/looking-glass
 
 ## Open Questions
 
-- [x] ~~**Central instance deployment target**~~ — `alice.sfmix.org` (Linux)
+- [x] ~~**Central instance deployment target**~~ — `alice.sfmix.org` (Linux), since moved to `lg-web.sfmix.org` (design doc 009)
 - [ ] Should we support a web UI as well, or is SSH + MCP sufficient? (A simple web UI could be added later as another frontend)
 - [ ] Should the ping/traceroute commands execute from the LG host or from the network devices?
 - [x] ~~What is the preferred opkssh deployment model?~~ — Built-in: LG is its own SSH CA and OIDC client, no external tools needed

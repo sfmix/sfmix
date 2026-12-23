@@ -1,4 +1,6 @@
-# Management Network: IP Renumbering
+# 001 — Management Network: IP Renumbering
+
+Status: partly implemented. Sites use 10.<site_id>.0.0/16; some 100.64.0.0/10 LANs remain. "Current State" below is historical.
 
 ## Background
 
@@ -79,6 +81,8 @@ The site location numerical identifiers will be encoded in a decimalized form in
 | scl01 | 4                  | 2620:11a:b00f:0401::/64          | 2620:11a:b00f:0400::/64                 |
 | scl02 | 5                  | 2620:11a:b00f:0501::/64          | 2620:11a:b00f:0500::/64                 |
 | scl04 | 6                  | 2620:11a:b00f:0601::/64          | 2620:11a:b00f:0600::/64                 |
+
+Later sites (sjc02 = 7, scl05 = 8, nuq01 = 9) follow the same rule in both families; as built: `ansible/roles/sfmix_dns/templates/zones/sfmix.org.j2`.
 
 2620:11a:b00f:ff00::/56 will be used for the non-site-specific management network service IPs and peering LANs.
 

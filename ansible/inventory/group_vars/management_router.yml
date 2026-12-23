@@ -5,7 +5,7 @@ ansible_python_interpreter: auto_silent # don't issue warning about auto-detecte
 
 # Uplink (internet / OOB transit) interface per mgmt-gw: the only untrusted
 # interface. vyos/firewall.j2 puts it in the WAN interface-group; everything
-# else (mgmt LAN, WireGuard, transport VLAN) stays trusted. See doc 010.
+# else (mgmt LAN, WireGuard, transport VLAN) stays trusted. See design doc 011.
 mgmt_gw_wan_interface:
   mgmt-gw.sfo01: eth0.50
   mgmt-gw.sfo02: eth2.31

@@ -2,7 +2,7 @@
 """Reconcile inter-site transport circuits between the switch fabric and NetBox.
 
 NetBox is the intended source-of-truth for the map's transport links (see
-network-map/CIRCUITS_PLAN.md). Device *link state* is authoritative for delivery: a
+network-map/ARCHITECTURE.md). Device *link state* is authoritative for delivery: a
 transport port that is `connected` (light) means its dark-fibre circuit is delivered and
 its NetBox termination must be cabled to that interface. Signals fused:
 

@@ -17,9 +17,9 @@ laptop (offline):  provider KMZ  --map_kmz_mine.py (Tier 1, NetBox-hinted)-->  a
                                                                                         | git commit + ansible deploy_portal
 portal.sfmix.org:  mapbuild + Django-Q2 (qcluster)   daily schedule + on-demand
                      joins NetBox (devices, circuits, cabling, speeds) + committed geometry
-                     -> map.json        (PUBLIC: opaque ids, no circuit/provider)  written to the db volume
+                     -> map.json        (PUBLIC: opaque ids, no circuit/provider)  written to the public map dir
                      -> map-links.json  (PRIVATE: opaque id -> ports/circuit)      written to the db volume
-                   GET /statistics/map/map.json   (mapbuild view, CORS + cache)
+                   GET /statistics/map/map.json   (nginx from disk, CORS + cache)
                    GET /statistics/map/traffic     (Django, Prometheus per-id sums, cached ~45s)
 browser (static sfmix.org page):  load structure once  ->  poll traffic  ->  recolour
 ```
@@ -169,27 +169,6 @@ node network-map/dev/screenshot.mjs http://localhost:8765/network-map/ /tmp/map.
   `network-map.js` — deployed by the GitHub Pages workflow on `main`. Its
   `data-structure-url` points at `<portal>/statistics/map/map.json`. No build-time
   data step.
-
-## Directory map
-
-```
-network-map/
-  README.md                  this file
-  ARCHITECTURE.md            offline pipeline ↔ in-portal builder boundary
-  DEPLOY.md                  deploy runbook
-  atlas_precise/             GITIGNORED  full-res mined geometry (NDA)
-  basemap/                   fetch_basemap.py / fetch_dem.py / gen_sutro_tower.py / fetch_rights_of_way.py + README
-  sprites-src/               vector sprite art (shipped as SVG, rasterized in-browser)
-  fixtures/map.json          synthetic structure for dev (generated)
-  dev/make_fixture.py        regenerates fixtures/map.json
-  dev/serve.py               offline dev harness
-  dev/screenshot.mjs         headless-Chrome map screenshot (visual verification)
-  dev/deploy_demo.sh         publish frontend → demo.sfmix.org (points at live portal)
-portal/mapbuild/data/
-  atlas/<NetBox id>.geojson  committed coarsened circuit shapes (+ _TEMPLATE)
-  basemap-*.json             water rings + road corridors (build inputs, image-baked)
-  rights-of-way.json         rail/pipeline corridors for KMZ-less routing
-```
 
 Related code: `portal/mapbuild/` (builder/geometry/routing/circuits/tasks/views),
 `portal/circuits/kmz.py` + `mining.py` (KMZ library, shared with the portal's route upload),

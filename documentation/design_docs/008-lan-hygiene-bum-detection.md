@@ -1,6 +1,6 @@
-# 008 - LAN Hygiene: BUM-Traffic Misbehavior Detection
+# 008 — LAN Hygiene: BUM-Traffic Misbehavior Detection
 
-## Status: Implemented, rollout pending (2026-09-02)
+Status: Implemented & deployed; event recording enabled 2026-09-02 (b5e4368). Peering-port ingress-filter rollout: see below.
 
 ## Overview
 
@@ -65,7 +65,7 @@ with BIRD, so it must stay receive-only, bounded, and cheap under a flood.
                │ GET /bum (each poll, 60 s)          ▲ GET /bum/{mac}/{proto}/pcap (new event)
                ▼                                     │
 ┌────────────────────────────────────────────────────┴───────────┐
-│ lg-server (alice)                                              │
+│ lg-server (lg-web)                                             │
 │  discovered.rs  attribute_mac: mac_table → PortMap → ASN,      │
 │                 else owner_of_mac (ND sightings); infra → skip │
 │  anomaly.rs     record_bum (kind bum_protocol, 2 h window),    │
@@ -75,7 +75,7 @@ with BIRD, so it must stay receive-only, bounded, and cheap under a flood.
                │ RPC (X-RPC-Secret)
                ▼
 ┌────────────────────────────────────────────────────────────────┐
-│ lg-http (alice)  /api/v1/lan-events[/{id}[/pcap]]              │
+│ lg-http (lg-web) /api/v1/lan-events[/{id}[/pcap]]              │
 └──────────────┬─────────────────────────────────────────────────┘
                │ HTTPS (OIDC bearer; listing is also anonymous-safe)
                ▼
@@ -179,46 +179,7 @@ Severity: **critical** protocols can redirect other members' traffic, merge rout
 disrupt the port and page to Slack; **warning** is information leakage / misconfiguration shown on
 the portal; **info** is chatter worth telling the participant about.
 
-| key | match | sev | what to tell the participant |
-|---|---|---|---|
-| `ipv6_ra` | ICMPv6 134 (detail: lifetime, M/O flags, first PIO prefix) | critical | Arista `ipv6 nd ra disabled all`; Cisco `ipv6 nd ra suppress all`; Junos delete `protocols router-advertisement interface`; RouterOS `/ipv6 nd set [find] disabled=yes`; Linux stop radvd |
-| `dhcpv4` | UDP dst 67 (client) / 68 (server) (detail: hostname opt 12) | critical | `no ip address dhcp`, no DHCP server on the IX interface |
-| `dhcpv6` | UDP dst 546 / 547 | critical | `no ipv6 dhcp client|server` |
-| `ospf` | IP proto 89 (detail: version, router-id, area) | critical | `passive-interface` / `ip ospf passive` |
-| `isis` | LLC DSAP/SSAP 0xfe | critical | `isis passive` |
-| `eigrp` | IP proto 88 | critical | `passive-interface` |
-| `rip` | UDP 520 / 521 | critical | `no router rip` / passive |
-| `ldp` | UDP 646 | critical | `no mpls ldp` on the interface |
-| `pim` | IP proto 103 | critical | `no ip pim` / `no ipv6 pim` |
-| `vrrp` | IP proto 112 (detail: vrid, prio) | critical | remove the VRRP group from the IX interface |
-| `hsrp` | UDP 1985 / 2029 (detail: group, prio) | critical | `no standby <grp>` |
-| `glbp` | UDP 3222 | critical | `no glbp <grp>` |
-| `stp` | LLC 0x42 to 01:80:c2:00:00:00, or PVST+ SNAP PID 0x010b (detail: BPDU type, root id) | critical | `spanning-tree bpdufilter enable` / disable STP on the port |
-| `cdp` | SNAP OUI 00000c PID 0x2000 (detail: device id) | warning | `no cdp enable` |
-| `cisco_l2` | SNAP OUI 00000c PID 0x2003 VTP / 0x2004 DTP / 0x0104 PAgP / 0x0111 UDLD | warning | `switchport nonegotiate`, no VTP/UDLD/channel-group towards the IX |
-| `lldp` | EtherType 0x88cc (detail: system name) | warning | `no lldp transmit` |
-| `mndp` | UDP dst 5678 (detail: identity, platform, version) | warning | RouterOS `/ip neighbor discovery-settings set discover-interface-list=none` |
-| `romon` | EtherType 0x88bf | warning | RouterOS `/tool romon set enabled=no` |
-| `mac_telnet` | UDP dst 20561 | warning | RouterOS `/tool mac-server set allowed-interface-list=none` (+ mac-winbox) |
-| `mdns` | UDP 5353 | warning | disable avahi/Bonjour on the IX interface |
-| `llmnr` | UDP 5355 | warning | Windows GPO "Turn off multicast name resolution" |
-| `ssdp` | UDP 1900 | warning | disable UPnP/SSDP |
-| `netbios` | UDP 137 / 138 | warning | disable NetBIOS over TCP/IP |
-| `igmp_query` | IP proto 2, IGMP type 0x11 (reports are normal) | warning | `no ip igmp`, no snooping querier towards the IX |
-| `mld_query` | ICMPv6 130 (reports are normal; hop-by-hop header handled) | warning | `no ipv6 mld` |
-| `ntp_broadcast` | UDP 123 to a broadcast/multicast destination | warning | `no ntp broadcast` |
-| `dot1q_tagged` | EtherType 0x8100 / 0x88a8 on the untagged port (detail: VID) | warning | fix the VLAN/subinterface facing the IX |
-| `foreign_arp` | ARP sender IP outside the IX prefixes and ≠ 0.0.0.0 (detail: sender) | warning | VLAN leak / wrong subnet on the IX interface |
-| `foreign_ipv4_broadcast` | IPv4 to ff:ff:… with source outside the IX prefixes, otherwise unmatched (detail: source) | warning | same |
-| `bum_flood` | synthetic: one source > `bum_flood_pps` broadcast/multicast frames/s over 60 s | warning | loop / storm / misbehaving host; storm-control |
-| `ipv6_rs` | ICMPv6 133 | info | `accept_ra=0`, no autoconf on the IX interface |
-| `lacp` | EtherType 0x8809 from a non-infrastructure MAC | info | no channel-group towards the IX unless agreed |
-| `dns_broadcast` | UDP 53 to a broadcast/multicast destination | info | fix the resolver configuration |
-| `icmpv6_echo_allnodes` | ICMPv6 128 to ff02::1 | info | known SONiC neighbor-refresh behaviour |
-| `dec_mop` | EtherType 0x6001 / 0x6002 | info | Cisco `no mop enabled` |
-| `loop_detect` | EtherType 0x9000 / 0x8899 | info | `no keepalive` / `loop-detect disable` |
-| `unknown_ethertype` | any other EtherType / LLC / SNAP to a broadcast/multicast MAC (detail: hex) | info | identify + disable vendor L2 chatter |
-| `unknown_unicast_flood` | synthetic (promiscuous only): unicast to ≠ own MAC > `bum_flood_pps` from one source | info | destination MAC aged out / flapping; informational |
+Catalog (key, match, severity, remediation): `looking-glass/lg-types/src/structured.rs` (`BUM_CATALOG`), classifier `looking-glass/lg-neighborhood-watch/src/bum.rs`.
 
 Adding a protocol = one `BUM_CATALOG` row (lg-types), one match arm in `bum::classify`, one
 hand-built-frame test in `bum.rs`, and the key in the portal's `_BUM_PROTOCOLS` dropdown list.
@@ -236,14 +197,6 @@ reseller's `.998` encapsulated sub-interface. They do not go on LAG members, whe
 `access-group` line but ignores it: `show ip access-lists … summary` lists it as "Configured", not
 "Active". They do not go on a reseller's encapsulating parent either, which carries more than the
 peering LAN.
-
-**What they do.**
-
-| ACL | drops | passes |
-|---|---|---|
-| `DROP_DISCOVERY_PROTOCOLS_V4` | MNDP (UDP 5678 to 255.255.255.255), logged | everything else |
-| `DROP_DISCOVERY_PROTOCOLS_V6` | Router Solicitation, Router Advertisement (counters, not logged) | everything else |
-| `DROP_L2_DISCOVERY_PROTOCOLS` | CDP, STP, PVST+, DEC MOP (logged), then all other broadcast/multicast (counters) | ARP, IPv6 solicited-node multicast (NS), LLDP, all unicast |
 
 LLDP is permitted on purpose: it tells us what is on the far end of each port. It is link-local and never forwarded, so passing it
 costs the other members nothing. It reaches the CPU whether or not the ACL passes it, and on
@@ -307,71 +260,13 @@ filtered, its RAs stop appearing as new LAN events, even though the participant 
 misconfigured. From then on, the per-entry ACL counters are the record of who is still sending
 them.
 
-## Data model
+## Data model, API, configuration
 
-`nd_events` (SQLite, WAL) — doc 005's table plus additive columns; a `bum_protocol` row uses
-`ip = ''`, `family = ''`, `old_macs = '[]'`, `new_mac = <source MAC, lowercase>` and
-`flap_count = <sensor's cumulative count>`.
+- Schema: `looking-glass/src/anomaly.rs`; event type: `looking-glass/lg-types/src/structured.rs` (`AnomalyEvent`).
+- Endpoints: `looking-glass/lg-neighborhood-watch/src/http.rs`, `looking-glass/lg-server/src/rpc_server.rs`, `looking-glass/lg-http/src/rest.rs`.
+- Config: `looking-glass/lg-neighborhood-watch/src/config.rs`, `looking-glass/src/config.rs`; Ansible vars in `ansible/inventory/group_vars/{rs_linux,looking_glass_rust}.yml`; alerts in `ansible/roles/prometheus/templates/rules/lan-hygiene.rules.yml.j2`.
 
-```sql
-ALTER TABLE nd_events ADD COLUMN protocol TEXT;        -- BUM_CATALOG key
-ALTER TABLE nd_events ADD COLUMN severity TEXT;        -- critical | warning | info
-ALTER TABLE nd_events ADD COLUMN detail TEXT;          -- JSON array of sanitized strings (≤ 8)
-ALTER TABLE nd_events ADD COLUMN evidence_pcap BLOB;   -- ≤ 16 KiB classic pcap, write-once
-CREATE INDEX IF NOT EXISTS idx_nd_events_last_seen ON nd_events(last_seen);
-CREATE INDEX IF NOT EXISTS idx_nd_events_mac_proto ON nd_events(new_mac, protocol);
-```
-
-`AnomalyEvent` (lg-types) gains `protocol`, `severity`, `detail`, `has_evidence`, and the
-read-time `label` / `why` / `remediation`; all `#[serde(default)]` so existing rows and payloads
-deserialize unchanged. Example:
-
-```json
-{"id":"7e1c…","kind":"bum_protocol","protocol":"ipv6_ra","severity":"critical",
- "label":"IPv6 Router Advertisement","ip":"","family":"","asn":64496,"tenant":"Example Net",
- "old_macs":[],"new_mac":"00:11:22:33:44:55","claimed_ips":[],
- "detail":["lifetime 1800s M prefix 2001:db8:beef::/64"],
- "why":"Advertises this router as a default gateway …","remediation":"Arista: ipv6 nd ra disabled all; …",
- "opened_at":"2026-09-02T18:00:00Z","last_seen":"2026-09-02T19:12:00Z","flap_count":437,
- "evidence_id":null,"has_evidence":true,"closed":false,"classification":null}
-```
-
-## API surface
-
-| Endpoint | Auth | Purpose |
-|---|---|---|
-| sensor `GET /bum` | internal | current `(src_mac, protocol)` rows |
-| sensor `GET /bum/{mac}/{protocol}/pcap` | internal | stored frames as a tiny pcap |
-| sensor `GET /metrics` | internal (scraped) | `neighwatch_bum_frames_total{protocol,severity,src_mac}`, `neighwatch_bum_frames_by_protocol_total{protocol,severity}`, `neighwatch_bum_sources{protocol,severity}`, `neighwatch_bum_observations_total`, `neighwatch_bum_dropped_observations_total`, `neighwatch_capture_frames_total`, `neighwatch_capture_kernel_drops_total` |
-| lg-server `GET /rpc/v1/lan-events` | X-RPC-Secret | list; `?asn ?ip ?mac ?kind ?protocol ?active=1 ?limit ?offset` |
-| lg-server `GET /rpc/v1/lan-events/{id}[/pcap]` | X-RPC-Secret | one event / its pcap |
-| lg-http `GET /api/v1/lan-events[/{id}[/pcap]]` | OIDC bearer | portal-facing proxy |
-| portal `/lan-events/` | public | UI; `/lan-events/{id}/pcap/` download is IX-admin only |
-| portal `/participants/<asn>/`, `/participants/` | public | hygiene banners / badges |
-
-## Configuration reference
-
-Sensor (`lg-neighborhood-watch`, in addition to doc 005):
-
-| Key | Default | Notes |
-|---|---|---|
-| `capture_mode` | `promisc` | `promisc` \| `allmulti` \| `unicast`; the cBPF prefilter applies in every mode |
-| `bum_ttl_secs` | 7200 | row expiry after last heard |
-| `bum_flood_pps` | 50 | per-source rate (60 s average) for the two synthetic flood rows |
-| `ignore_src_macs` | `[]` | infrastructure MACs; the interface's own MAC is always ignored |
-
-lg-server (`discovered:`):
-
-| Key | Default | Notes |
-|---|---|---|
-| `bum_enabled` | true | poll `/bum` into durable events (false = sensor dry-run) |
-| `bum_active_secs` | 7200 | hygiene rollup / read-time `closed` window |
-
-Ansible: `sfmix_route_server_linux_lg_neighborhood_watch_{capture_mode,bum_ttl_secs,bum_flood_pps,ignore_src_macs}`
-(role defaults + `group_vars/rs_linux.yml`), `looking_glass_discovered_{bum_enabled,bum_active_secs}`
-(`group_vars/looking_glass_rust.yml`, **currently `bum_enabled: false`** for the dry run),
-Prometheus job `lg-neighborhood-watch` + `rules/lan-hygiene.rules.yml.j2`. The per-detection
-alert (`IxLanCriticalProtocolSeen`) is **commented out**: with a dozen-plus RA senders at any time
+The per-detection alert (`IxLanCriticalProtocolSeen`) is **commented out**: with a dozen-plus RA senders at any time
 it is a standing condition, not an incident, and paged too much; only the sensor-health alerts
 (`NeighwatchCaptureDrops`, `NeighwatchDown`) are active.
 

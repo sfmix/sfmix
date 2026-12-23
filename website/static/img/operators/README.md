@@ -15,7 +15,7 @@ Drop a file named `<operator-slug>.svg` here, where the slug is the operator
 name lowercased with non-alphanumerics collapsed to `-` (see `slug()` in
 `website/static/js/network-map.js`). Examples:
 
-| Operator (in `portal/mapbuild/data/sites.json`) | File |
+| Operator (NetBox `facility_operator`) | File |
 | --- | --- |
 | Digital Realty | `digital-realty.svg` |
 | Hurricane Electric | `hurricane-electric.svg` |

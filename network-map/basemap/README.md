@@ -3,7 +3,7 @@
 The map renders **entirely from vector GeoJSON** on the client — no tile server,
 no raster tiles, no PMTiles. MapLibre internally tiles and simplifies each
 `geojson` source by zoom (via geojson-vt), so a single moderately-detailed file
-per layer gives correct zoom-dependent detail. Three files live in
+per layer gives correct zoom-dependent detail. Four files live in
 `website/static/map/`:
 
 - `basemap-water.json` — SF/San Pablo Bay + Pacific, assembled coastline→water
@@ -19,14 +19,13 @@ per layer gives correct zoom-dependent detail. Three files live in
   `class: motorway`, plus major `trunk` state routes as `class: trunk`. The
   renderer shows motorways at all zooms and fades trunks in above z≈9.5.
 
-Target bbox (SF Bay Area): `[-122.75, 37.15, -121.6, 38.05]`.
-Current sizes: ~1.5 MB raw total, ~200 KB gzipped on the wire. Committed to the
-repo and served by GitHub Pages (which gzips automatically). Keep raw under
-~3 MB; if you need much more, move these to portal.sfmix.org instead.
+Target bbox (SF Bay Area): `BBOX` in `fetch_basemap.py`.
+Committed to the repo and served by GitHub Pages (which gzips automatically).
+Keep raw under ~3 MB; if you need much more, move these to portal.sfmix.org instead.
 
 ## Regenerating (rare — coastlines don't move)
 
-`fetch_basemap.py` reproduces all three files. It needs internet and GDAL
+`fetch_basemap.py` reproduces all four files. It needs internet and GDAL
 (`ogr2ogr`), both present on a dev laptop; it downloads nothing permanent.
 
 ```

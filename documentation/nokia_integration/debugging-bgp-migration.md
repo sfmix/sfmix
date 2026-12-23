@@ -35,26 +35,7 @@ ssh router.example.com "show configuration interfaces | display set"
 
 ### Nokia SR-OS Configuration Extraction
 
-**Show full configuration with context:**
-```bash
-echo 'admin show configuration full-context | no-more' | ssh -tt management.router.example.com
-```
-
-**Show specific service VPRN:**
-```bash
-echo 'admin show configuration full-context | match "vprn \"PAID\"" | no-more' | ssh -tt management.router.example.com
-echo 'admin show configuration full-context | match "vprn \"FREE\"" | no-more' | ssh -tt management.router.example.com
-```
-
-**Show BGP configuration:**
-```bash
-echo 'admin show configuration full-context | match bgp | no-more' | ssh -tt management.router.example.com
-```
-
-**Show policy configuration:**
-```bash
-echo 'admin show configuration full-context | match policy-options | no-more' | ssh -tt management.router.example.com
-```
+See [nokia-sros-cheatsheet.md](../nokia-sros-cheatsheet.md) (Viewing Configuration).
 
 **Important:** Nokia SR-OS commands via SSH require the `echo 'command' | ssh -tt` pattern to work properly.
 
@@ -90,36 +71,7 @@ ssh router.example.com "show route advertising-protocol bgp 149.112.115.16"
 
 ### Nokia SR-OS BGP Status
 
-**Show BGP summary for VPRN:**
-```bash
-echo 'show router 100 bgp summary | no-more' | ssh -tt management.router.example.com
-echo 'show router 200 bgp summary | no-more' | ssh -tt management.router.example.com
-```
-
-**Show specific neighbor:**
-```bash
-echo 'show router 100 bgp neighbor 149.112.115.16 | no-more' | ssh -tt management.router.example.com
-```
-
-**Show neighbor detail (includes rejected routes count):**
-```bash
-echo 'show router 100 bgp neighbor 149.112.115.16 detail | no-more' | ssh -tt management.router.example.com
-```
-
-**Show received routes:**
-```bash
-echo 'show router 100 bgp neighbor 149.112.115.16 received-routes | no-more' | ssh -tt management.router.example.com
-```
-
-**Show advertised routes:**
-```bash
-echo 'show router 100 bgp neighbor 149.112.115.16 advertised-routes | no-more' | ssh -tt management.router.example.com
-```
-
-**Filter output with match:**
-```bash
-echo 'show router 100 bgp summary | match 31128 | no-more' | ssh -tt management.router.example.com
-```
+See [nokia-sros-cheatsheet.md](../nokia-sros-cheatsheet.md) (BGP Operations).
 
 ## Layer 2 Connectivity Verification
 
@@ -179,15 +131,7 @@ ssh router.example.com "show route table PAID.inet.0 149.112.115.160/27 detail"
 
 ### Nokia SR-OS
 
-**Show route table:**
-```bash
-echo 'show router 100 route-table 149.112.115.160/27 | no-more' | ssh -tt management.router.example.com
-```
-
-**Show BGP routes:**
-```bash
-echo 'show router 100 bgp routes 149.112.115.160/27 hunt | no-more' | ssh -tt management.router.example.com
-```
+See [nokia-sros-cheatsheet.md](../nokia-sros-cheatsheet.md) (Route Detail, Routing Table & Reachability).
 
 ## Authentication Issues
 
@@ -341,29 +285,7 @@ echo 'show router 100 interface "as31128-peering" | no-more' | ssh -tt managemen
 
 ### Nokia SR-OS Configuration Mode
 
-**Enter configuration mode:**
-```bash
-# Via SSH session:
-ssh management.router.example.com
-# Then:
-configure
-```
-
-**Apply changes:**
-```
-commit
-admin save
-```
-
-**View pending changes:**
-```
-info diff
-```
-
-**Discard changes:**
-```
-discard
-```
+See [nokia-sros-cheatsheet.md](../nokia-sros-cheatsheet.md) (Making Configuration Changes, Saving to Persistent Storage).
 
 ### Deleting and Recreating BGP Configuration
 
@@ -388,11 +310,6 @@ delete group "AS31128"
 ### Using grep with context:
 ```bash
 ssh router.example.com "show configuration | display set | grep -A 5 -B 5 'AS31128'"
-```
-
-### Using match in Nokia:
-```bash
-echo 'show router 100 bgp summary | match 31128 | no-more' | ssh -tt management.router.example.com
 ```
 
 ### Counting routes:
@@ -439,10 +356,3 @@ echo 'show router 100 bgp neighbor 149.112.115.16 advertised-routes | match "Rou
 5. **Route leaking not configured** - Cache prefixes won't reach free peers without proper vrf-import/export
 6. **Prefix-list ranges too restrictive** - e.g., /24 exact won't match /27 cache prefixes
 7. **Missing VALID-INTERNET prefix-lists** - Required for accepting general internet routes
-
-## Performance Notes
-
-- Nokia SR-OS can handle large route tables efficiently
-- MP-BGP route leaking adds minimal overhead
-- Use `| no-more` to prevent pagination in automated scripts
-- Use `| match` to filter output instead of piping to grep when possible

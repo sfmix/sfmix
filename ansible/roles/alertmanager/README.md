@@ -15,7 +15,7 @@ The Prometheus rules already carry the labels/annotations this role routes and
 renders on:
 
 - `severity` label — `critical` | `warning` | `info` → per-channel routing + colour
-- `component` label — `traffic` | `optics` | `power` → shown in the title, used for grouping
+- `component` label → shown in the title, used for grouping
 - `summary` / `description` annotations → Slack message body
 - `dashboard` annotation → the "Dashboard" button link (falls back to Grafana home)
 
@@ -29,11 +29,6 @@ Already done:
   `inventory/group_vars/all.yml`.
 - All severities currently route to a single channel, `#networkalerts`
   (`alertmanager_slack_channels`).
-
-Still required before the first deploy:
-
-- **Invite the bot to `#networkalerts`** — it can only post to channels it is a
-  member of: `/invite @SFMIX Alertmanager` in that channel.
 
 To split severities onto separate channels later, edit
 `alertmanager_slack_channels` and invite the bot to each. To rotate the token,
@@ -57,7 +52,7 @@ SIGHUP — no metrics gap.
 
 ## Verify
 
-- Alertmanager UI: `http://metrics.sfo02.sfmix.org:9093`
+- Alertmanager UI: `https://alertmanager.sfmix.org` (`alertmanager_external_url`)
 - Prometheus → Status → Runtime should list the Alertmanager as a discovered peer.
 - Fire a test: `IXPTrafficAllTimeHigh` (severity `info`) is the easiest real one,
   or push a synthetic alert with `amtool`:

@@ -7,14 +7,10 @@ A brainstorm of feature ideas and enhancements for the SFMIX Looking Glass. Thes
 ## Visual & UX
 
 ### ANSI Color Indicators
-- **Red/green status** — link up/down, session state, threshold violations
-- **Orange for warnings** — distinguish warning vs critical thresholds
 - **Blinking red for link down** — attention-grabbing for critical states
-- Color-coded optics: green (good), orange (warning), red (alarm/critical)
 
 ### Terminal Handling
 - **psql `\X` mode** — expanded/vertical display when terminal width is narrow
-- **Command history** — up-arrow to recall previous commands
 - **Prompt with context** — show username, authenticated ASNs, or timestamp
 
 ### Topology Visualization
@@ -80,12 +76,6 @@ Some commands are more "behind the scenes" — e.g., `show arp` for the full tab
 
 ### EOS API vs SSH
 Currently using SSH CLI. Consider eAPI (JSON-RPC) for structured output where beneficial, but SSH keeps the codebase simpler and more portable.
-
-### NetBox Plugin
-Replace the Ansible dict/list participant inventory with a proper NetBox plugin — cleaner data model, single source of truth.
-
-### Additional Targets
-- AS 40271 as a looking glass target
 
 ---
 

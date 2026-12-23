@@ -9,7 +9,7 @@ See it in action at [portal.sfmix.org](https://portal.sfmix.org/)
 - **Host:** `portal.sfmix.org` (Ansible group `ixp_portal`)
 - **Runtime:** Django + Gunicorn in Docker, port 8000, behind Nginx with Let's Encrypt TLS
 - **Auth:** `mozilla-django-oidc` → Authentik OIDC at `login.sfmix.org`
-- **Data:** NetBox API with proactive in-process cache (background thread per Gunicorn worker, 4-hour refresh cycle with exponential backoff on failure)
+- **Data:** NetBox API with a proactive cache shared by all Gunicorn workers (Django `FileBasedCache`; one worker refreshes at a time under a file lock, 4-hour refresh cycle with exponential backoff on failure)
 - **Monitoring:** Prometheus metrics at `/metrics/` (restricted to trusted networks), admin health dashboard at `/admin/netbox-status/`
 - **ASN gating:** Authentik groups like `as64500` (sourced from PeeringDB federation) are extracted from the OIDC `groups` claim and stored in the Django session. Each user sees only their own networks.
 - **Operator pages:** `/admin/circuits/` (design doc 020) is open to IX Administrators and IX Volunteers; its access policy lives in `circuits/policy.py`. Other `/admin/` pages are IX Administrators only. Every operator page is listed once in `dashboard/adminnav.py`, which drives the Admin menu, the `/admin/` index, and the breadcrumbs and section tabs above each page (e.g. Circuits › Shared risk, Failure model, Route files); add new pages there. A test fails if an `/admin/` page is missing from it.
@@ -17,19 +17,7 @@ See it in action at [portal.sfmix.org](https://portal.sfmix.org/)
 
 ## Authentik Setup
 
-Create an OIDC provider + application in Authentik for the portal:
-
-| Parameter          | Value                                             |
-|--------------------|---------------------------------------------------|
-| Client ID          | `portal`                                          |
-| Client type        | Confidential                                      |
-| Redirect URI       | `https://portal.sfmix.org/oidc/callback/`         |
-| Scopes             | `openid profile email groups`                     |
-| Authorization flow | `default-provider-authorization-implicit-consent` |
-
-The `groups` scope must use the existing `SFMIX: OpenID 'groups'` ScopeMapping (same one Grafana uses).
-
-Set the resulting client secret as `OIDC_RP_CLIENT_SECRET` in the portal's environment.
+The OIDC provider and application are managed in Terraform (`terraform/authentik/providers.tf`). Set the client secret as `OIDC_RP_CLIENT_SECRET` in the portal's environment.
 
 ## Local Development
 
@@ -76,15 +64,8 @@ LG_USE_FIXTURES=true python manage.py runserver
   if the env var is set.
 
 To run against **live data** instead, omit `LG_USE_FIXTURES` and set real OIDC +
-`IXP_LOOKING_GLASS_URL` (see below). The dev login still works for the session
+`IXP_LOOKING_GLASS_URL` (see `ixp_portal/settings.py`). The dev login still works for the session
 seed; live endpoints need a real OIDC `id_token`.
-
-### Quickstart with real OIDC + superuser (legacy)
-
-```bash
-python manage.py migrate
-python manage.py runserver
-```
 
 ### CSS / Tailwind
 
@@ -142,8 +123,8 @@ For full OIDC testing against `login.sfmix.org`, set these env vars:
 export OIDC_RP_CLIENT_ID=portal
 export OIDC_RP_CLIENT_SECRET=<from-authentik>
 export OIDC_PROVIDER_URL=https://login.sfmix.org/application/o/portal
-export IXP_NETBOX_URL=https://netbox.sfmix.org
-export IXP_NETBOX_TOKEN=<read-only-netbox-token>
+export NETBOX_API_ENDPOINT=https://netbox.sfmix.org
+export NETBOX_API_TOKEN=<read-only-netbox-token>
 ```
 
 ## Production Deployment
@@ -160,28 +141,7 @@ Or as part of the full push:
 pipenv run ansible-playbook push_servers.playbook.yml --tags ixp_portal --vault-password-file ~/.sfmix_ansible_vault
 ```
 
-### What the Ansible Role Does
-
-The `ixp_portal` role (`ansible/roles/ixp_portal/`) performs these steps:
-
-1. Installs Docker and docker-compose
-2. Rsyncs `portal/` source to `/opt/ixp_portal/` (excludes `.venv`, `__pycache__`, `db.sqlite3`, `staticfiles`, `.env`)
-3. Templates `.env` from vault-encrypted secrets (`ansible/roles/ixp_portal/templates/dotenv.j2`)
-4. Builds and starts the Docker container (`docker-compose up -d --build`)
-5. Runs Django migrations
-6. Prunes portal images older than a day and caps the Docker build cache at 3 GB
-7. Ensures Let's Encrypt cert for `portal.sfmix.org` via certbot
-8. Deploys and enables Nginx reverse proxy vhost
-
-### Secrets
-
-Stored vault-encrypted in `ansible/inventory/host_vars/portal.sfmix.org.yml`:
-
-| Variable                        | Description                  |
-|---------------------------------|------------------------------|
-| `ixp_portal_django_secret_key`  | Django secret key            |
-| `ixp_portal_oidc_client_secret` | Authentik OIDC client secret |
-| `ixp_portal_netbox_token`       | NetBox API read-only token   |
+The `ixp_portal` role (`ansible/roles/ixp_portal/tasks/main.yml`) is the deploy procedure; secrets are vault-encrypted in `ansible/inventory/host_vars/portal.sfmix.org.yml` and templated into `.env` by `templates/dotenv.j2`.
 
 ### Verification
 
@@ -191,7 +151,7 @@ After deploying, check the container logs for a successful NetBox cache refresh:
 ssh portal.sfmix.org "sudo docker-compose -f /opt/ixp_portal/docker-compose.yml logs --tail 20 2>&1 | grep -iE 'netbox|error'"
 ```
 
-Expected output: `NetBox cache refreshed in N.Ns: NN tenants, NN IPs, NN ports` from each Gunicorn worker.
+Expected output: `NetBox cache refreshed in N.Ns: NN tenants, NN IPs, NN ports` from the worker that took the refresh lock.
 
 IX Administrators can also check health in the browser at `https://portal.sfmix.org/admin/netbox-status/` after logging in.
 
@@ -207,38 +167,13 @@ ssh portal.sfmix.org "curl -s -o /dev/null -w '%{http_code}' -H 'Host: portal.sf
 `portal.sfmix.org` has `PerSourceMaxStartups 10` in sshd. Ansible rsync opens extra SSH connections which can trip this. Admin IPs should be in `PerSourcePenaltyExemptList` (managed by `ansible/roles/sfmix_server/tasks/sshd.yml`).
 
 **NetBox cache empty (0 tenants, 0 IPs):**
-Check that `IXP_NETBOX_TOKEN` in `/opt/ixp_portal/.env` is a valid NetBox API token. Look for HTTP 403 errors in the container logs. The background cache thread starts when the first HTTP request hits each Gunicorn worker (via `dashboard.middleware.NetBoxCacheMiddleware`). On failure, the refresh loop retries with exponential backoff (30s → 60s → ... → 1h cap). IX Administrators can view the current error and clear/force-refresh from `/admin/netbox-status/`.
+Check that `NETBOX_API_TOKEN` in `/opt/ixp_portal/.env` is a valid NetBox API token. Look for HTTP 403 errors in the container logs. The background cache thread starts when each Gunicorn worker loads the app (via `dashboard.middleware.NetBoxCacheMiddleware`). On failure, the refresh loop retries with exponential backoff (30s → 60s → ... → 1h cap). IX Administrators can view the current error and clear/force-refresh from `/admin/netbox-status/`.
 
 **500 errors on network detail pages:**
 Check container logs for tracebacks. Common cause: NetBox objects with `null` nested fields (e.g. `custom_fields.participant` is null on some peering ports).
 
 **Health check DisallowedHost warnings:**
 The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HOSTS`. These log warnings are harmless.
-
-## Key Files
-
-| File                                                      | Purpose                                                                    |
-|-----------------------------------------------------------|----------------------------------------------------------------------------|
-| `ansible/deploy_portal.playbook.yml`                      | Deployment playbook                                                        |
-| `ansible/roles/ixp_portal/tasks/main.yml`                 | Ansible tasks (rsync, docker, nginx, certbot)                              |
-| `ansible/roles/ixp_portal/defaults/main.yml`              | Default variables (domain, ports, OIDC, NetBox URL)                        |
-| `ansible/roles/ixp_portal/templates/dotenv.j2`            | Environment variable template                                              |
-| `ansible/roles/ixp_portal/templates/nginx-portal.conf.j2` | Nginx vhost template                                                       |
-| `ansible/inventory/host_vars/portal.sfmix.org.yml`        | Host secrets (vault-encrypted)                                             |
-| `portal/dashboard/services.py`                            | NetBox data fetching, proactive cache, health tracking, Prometheus metrics |
-| `portal/dashboard/middleware.py`                          | Starts background refresh thread per Gunicorn worker                       |
-| `portal/ixp_portal/settings.py`                           | Django settings (OIDC, logging, middleware)                                |
-| `portal/circuits/policy.py`                               | Who may see circuits and carrier routes (doc 020); every circuits view uses it |
-| `portal/circuits/snapshot.py`                             | Circuits page snapshot: NetBox circuits, traced links, 30-day utilization  |
-| `portal/circuits/routes.py`                               | Carrier route store (NDA): upload checks, private files, mining, accept    |
-| `portal/circuits/kmz.py`, `mining.py`                     | KMZ parsing and route mining, shared with the laptop atlas scripts         |
-| `portal/circuits/failure.py`                              | Backbone failure model (doc 021): demand routed with pyNTM, every 5 min    |
-| `portal/static/VENDOR.md`                                 | Vendored third-party JS/CSS (pinned; no CDN hotlinks)                      |
-| `portal/Dockerfile`                                       | Container image (Python 3.12 + Gunicorn); rebuilds Tailwind CSS at build time |
-| `portal/docker-compose.yml`                               | Docker Compose config                                                         |
-| `portal/static/css/tailwind.input.css`                    | Tailwind entry point (`@import "tailwindcss"`)                                |
-| `portal/static/css/tailwind.css`                          | Compiled, minified Tailwind output — commit after running `build-css.sh`      |
-| `portal/scripts/build-css.sh`                             | Regenerates `tailwind.css` from templates; run after adding new utility classes |
 
 ## Work Tracker
 
@@ -250,41 +185,11 @@ turns on the hourly operator directory sync; without it, people appear once they
 Part types, spares and places are in NetBox (`work/stock.py`), written with `NETBOX_STOCK_TOKEN`. With
 `LG_USE_FIXTURES=true` an in-memory stand-in is used (`work/devmock/netbox.py`).
 
-## Environment Variables
-
-| Variable                      | Default                                        | Description                                         |
-|-------------------------------|------------------------------------------------|-----------------------------------------------------|
-| `DJANGO_SECRET_KEY`           | `insecure-dev-key-change-me`                   | Django secret key                                   |
-| `DJANGO_DEBUG`                | `true`                                         | Debug mode                                          |
-| `DJANGO_ALLOWED_HOSTS`        | `*`                                            | Comma-separated allowed hosts                       |
-| `OIDC_RP_CLIENT_ID`           | `portal`                                       | Authentik OIDC client ID                            |
-| `OIDC_RP_CLIENT_SECRET`       | (empty)                                        | Authentik OIDC client secret                        |
-| `OIDC_PROVIDER_URL`           | `https://login.sfmix.org/application/o/portal` | OIDC provider base URL                              |
-| `IXP_NETBOX_URL`              | `https://netbox.sfmix.org`                     | NetBox API base URL                                 |
-| `IXP_NETBOX_TOKEN`            | (empty)                                        | NetBox API read-only token                          |
-| `PROMETHEUS_TRUSTED_NETWORKS` | `127.0.0.0/8,::1/128`                          | Comma-separated CIDRs allowed to scrape `/metrics/` |
-| `CIRCUITS_SNAPSHOT_PATH`      | `db/circuits/snapshot.json`                    | Circuits page snapshot, on the private `db` volume  |
-| `CIRCUITS_ROUTES_DIR`         | `db/circuits/routes`                           | Carrier route files (NDA), on the private `db` volume |
-| `CIRCUITS_FAILURES_PATH`      | `db/circuits/failures.json`                    | Failure model results (doc 021)                     |
-
 ## NetBox Cache
 
-The portal maintains an in-process cache of participant data from NetBox, refreshed by a background thread in each Gunicorn worker.
-
-- **Refresh interval:** 4 hours after a successful fetch
-- **On failure:** exponential backoff starting at 30s, doubling each attempt, capped at 1 hour. Once backoff reaches the cap it waits until the next normal 4-hour cycle. Stale data continues to be served.
-- **Startup:** the cache starts empty; the first refresh fires immediately when the background thread starts (triggered by the first HTTP request via `NetBoxCacheMiddleware`)
-- **Per-worker isolation:** each Gunicorn worker has its own independent cache and refresh thread (no shared Redis/memcached)
+How the cache works (shared Django cache, cross-worker file lock, eager first fetch, backoff): the module docstring and `_refresh_loop` in `dashboard/services.py`. Environment variables and defaults: `ixp_portal/settings.py`.
 
 ### Health & Observability
 
 - **Admin dashboard:** IX Administrators reach `/admin/netbox-status/` from the Admin menu (Systems › NetBox). Shows health badge (Healthy / Degraded / No data), cache age, item counts, refresh duration, success/failure counts, and last error message. Includes a "Clear Cache & Refresh Now" button.
-- **Prometheus metrics** at `/metrics/`, restricted to `PROMETHEUS_TRUSTED_NETWORKS`:
-
-| Metric                            | Type      | Description                                                 |
-|-----------------------------------|-----------|-------------------------------------------------------------|
-| `netbox_refresh_duration_seconds` | Histogram | Time spent fetching data from NetBox                        |
-| `netbox_refresh_success_total`    | Counter   | Successful cache refreshes                                  |
-| `netbox_refresh_failure_total`    | Counter   | Failed cache refreshes                                      |
-| `netbox_cache_age_seconds`        | Gauge     | Seconds since last successful refresh                       |
-| `netbox_cache_items{type}`        | Gauge     | Cached items by type (tenants, ip_addresses, peering_ports) |
+- **Prometheus metrics** at `/metrics/`, restricted to `PROMETHEUS_TRUSTED_NETWORKS`; the metric definitions are in `dashboard/services.py`.

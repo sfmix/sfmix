@@ -294,25 +294,19 @@ traceroute router-instance "FREE" <PEER-IP>
 
 ## Common Gotchas
 
-1. **`| match` with regex OR:** Nokia `| match` does not support `\|` for alternation. Pipe through SSH and use `grep` on the local side instead.
+1. **`| head` doesn't exist:** There is no `head` command in the Nokia CLI pipe. Use `| count` for counting or just `| no-more` and let it scroll.
 
-2. **`| head` doesn't exist:** There is no `head` command in the Nokia CLI pipe. Use `| count` for counting or just `| no-more` and let it scroll.
+2. **`hunt` keyword:** `hunt` is supported on `show router X bgp routes ... hunt` but **not** on `received-routes` or `advertised-routes`.
 
-3. **`hunt` keyword:** `hunt` is supported on `show router X bgp routes ... hunt` but **not** on `received-routes` or `advertised-routes`.
+3. **`longest-match` not available:** Unlike Junos `show route ... longest-match`, Nokia doesn't support this on all commands. Use the covering prefix directly.
 
-4. **`longest-match` not available:** Unlike Junos `show route ... longest-match`, Nokia doesn't support this on all commands. Use the covering prefix directly.
+4. **`quit-config` context:** You must be at the top level (`/`) or in operational mode to run `quit-config`. If you're deep in a config subtree after a commit, the CLI stays in that subtree — navigate up with `/` or `exit all` first.
 
-5. **`quit-config` context:** You must be at the top level (`/`) or in operational mode to run `quit-config`. If you're deep in a config subtree after a commit, the CLI stays in that subtree — navigate up with `/` or `exit all` first.
+5. **`enforce-first-as`:** Cannot be set at the BGP group level on some SR-OS versions. Set it globally or omit it.
 
-6. **`enforce-first-as`:** Cannot be set at the BGP group level on some SR-OS versions. Set it globally or omit it.
+6. **`soft-inbound` doesn't send ROUTE-REFRESH** (RIB-In is kept): it only re-runs import policy over stored routes. Check `Output RtRefresh` stays 0. Routes rejected by import policy *are* kept and counted in `received`, so `received 0` means nothing arrived.
 
-7. **`soft-inbound` doesn't send ROUTE-REFRESH** (RIB-In is kept): it only re-runs import policy over stored routes. Check `Output RtRefresh` stays 0. Routes rejected by import policy *are* kept and counted in `received`, so `received 0` means nothing arrived.
-
-8. **BGP debug is classic-CLI only:** `//` then `debug router <svc> bgp update` (per-instance, not per-neighbor). Needs a log with `source debug true`; add a log filter dropping `.*Send BGP UPDATE.*` to keep only inbound. **Debug is cleared when the SSH session ends**, so keep the session open while capturing. Remove the log afterwards. A peer dropping on its own shows in `show log log-id 99` ("remote end closed connection").
-
-9. **Rejected ≠ filtered:** The `rejected` counter in BGP neighbor output includes routes that passed policy but lost best-path selection. Don't assume a high rejected count means your import policy is wrong — check `active` count and route detail.
-
-10. **Service-id vs. name:** Show commands use the numeric service-id (`show router 200 ...`). Config and some operational commands use the name (`router-instance "FREE"`).
+7. **BGP debug is classic-CLI only:** `//` then `debug router <svc> bgp update` (per-instance, not per-neighbor). Needs a log with `source debug true`; add a log filter dropping `.*Send BGP UPDATE.*` to keep only inbound. **Debug is cleared when the SSH session ends**, so keep the session open while capturing. Remove the log afterwards. A peer dropping on its own shows in `show log log-id 99` ("remote end closed connection").
 
 ## Quick Debugging Workflow
 

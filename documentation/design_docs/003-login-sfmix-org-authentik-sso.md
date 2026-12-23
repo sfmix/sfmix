@@ -1,4 +1,6 @@
-# 003 - login.sfmix.org: Authentik SSO Platform
+# 003 — login.sfmix.org: Authentik SSO Platform
+
+Status: deployed (login.sfmix.org is live). Where this doc and `terraform/authentik/` differ, Terraform is current.
 
 ## Overview
 
@@ -11,48 +13,13 @@ Deploy [Authentik](https://goauthentik.io/) as the centralized SSO/identity plat
 
 | Item              | Value                       |
 |-------------------|-----------------------------|
-| **Hostname**      | `login.sfmix.org`           |
 | **VM ID**         | 105                         |
 | **Hypervisor**    | `pve01.scl04.sfmix.org`     |
 | **OS**            | Debian Trixie (13)          |
-| **Ansible group** | `login`                     |
-| **Ansible role**  | `authentik`                 |
-| **Playbook**      | `deploy_login.playbook.yml` |
 
-### Networking
+Deploy: `ansible/deploy_login.playbook.yml`, `ansible/roles/authentik/`. Addresses: `ansible/roles/sfmix_dns/templates/zones/sfmix.org.j2`.
 
-- **IPv4:** `192.33.255.71` (VLAN 110 — Public Site-spanning Access LAN)
-- **IPv6:** `2620:11a:b000:110::71`
-- **Gateway:** `192.33.255.65` / `2620:11a:b000:110::1`
-- **DNS:** `login.sfmix.org` A/AAAA records
-- **Subnet:** `192.33.255.64/27` / `2620:11a:b000:110::/64`
-
-## Architecture
-
-```
-                    ┌─────────────────────────────────┐
-                    │        login.sfmix.org          │
-                    │                                 │
-  HTTPS :443 ──────▶  nginx (TLS termination)        │
-                    │    │                            │
-                    │    ▼                            │
-                    │  Authentik Server (:9000)       │
-                    │  Authentik Worker               │
-                    │  PostgreSQL 16                  │
-                    │  Redis                          │
-                    │                                 │
-                    │  (all via docker-compose)       │
-                    └─────────────────────────────────┘
-```
-
-### Components (docker-compose)
-
-- **authentik server** — Web UI + API (port 9000/9443)
-- **authentik worker** — Background tasks, outpost management
-- **postgresql 16-alpine** — Authentik database
-- **pgbouncer** (edoburu/pgbouncer) — transaction-mode pool between authentik and Postgres (see Load Protection)
-- **redis alpine** — Cache/message broker
-- **nginx** — TLS termination, reverse proxy to authentik (host-level, not containerized)
+Containers: `ansible/roles/authentik/templates/authentik.docker-compose.yml.j2`.
 
 ## Authentication Flows
 
@@ -80,18 +47,6 @@ There are two ways a user can become an IX Administrator:
 
 Users who are members of the `sfmix/ix-administrators` team on GitHub are
 automatically added to the `IX Administrators` group on first login.
-
-| Parameter         | Value                                                   |
-|-------------------|---------------------------------------------------------|
-| Client ID         | `Ov23liaNukEQ6zEzsem9`                                  |
-| Callback URL      | `https://login.sfmix.org/source/oauth/callback/github/` |
-| Additional Scopes | `read:org` (for team membership check)                  |
-| Provider type     | `github` (built-in)                                     |
-
-The user property mapping (`GitHub Admin User Mapping`) fetches `/user/teams`
-from the GitHub API using the OAuth token. If the user is a member of
-`sfmix/ix-administrators`, the mapping returns `IX Administrators` in the
-`groups` list.
 
 **Path 2: PeeringDB AS12276 admin**
 
@@ -160,19 +115,7 @@ at least every 8 hours.
 Authentik OIDC provider with `default-provider-authorization-implicit-consent`
 flow (no user prompt). Grafana uses Generic OAuth with env vars.
 
-| Parameter    | Value                                              |
-|--------------|----------------------------------------------------|
-| Client ID    | `grafana`                                          |
-| Redirect URI | `https://grafana.sfmix.org/login/generic_oauth`    |
-| Scopes       | `openid profile email groups`                      |
-| Auth URL     | `https://login.sfmix.org/application/o/authorize/` |
-| Token URL    | `https://login.sfmix.org/application/o/token/`     |
-| Userinfo URL | `https://login.sfmix.org/application/o/userinfo/`  |
-
-**Role mapping** (via `GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH`):
-- `IX Administrators` + `authentik Admins` → `GrafanaAdmin`
-- `IX Administrators` only → `Admin`
-- No matching group → empty string (denied by `role_attribute_strict`)
+Provider: `terraform/authentik/providers.tf`. Role mapping: `ansible/roles/grafana/tasks/main.yml`.
 
 **Defense in depth (two layers of access control):**
 
@@ -189,24 +132,13 @@ flow (no user prompt). Grafana uses Generic OAuth with env vars.
    `IX Administrators`. This ensures Grafana enforces its own access control
    even if the Authentik policy is misconfigured or removed.
 
-The `groups` OIDC scope is served by a custom `ScopeMapping`
-(`SFMIX: OpenID 'groups'`) that returns all Authentik group memberships in
-the token claims.
+The `groups` scope mapping: `terraform/authentik/property_mappings.tf`.
 
 ##### IXP Participant Portal (`portal.sfmix.org`) — DONE
 
 Authentik OIDC provider with `default-provider-authorization-implicit-consent` flow.
 
-| Parameter    | Value                                     |
-|--------------|-------------------------------------------|
-| Client ID    | `portal`                                  |
-| Redirect URI | `https://portal.sfmix.org/oidc/callback/` |
-| Scopes       | `openid profile email groups`             |
-
-##### Future downstream apps
-- NetBox (`netbox.sfmix.org`) — has OIDC/SAML support
-- LibreNMS (`librenms.sfmix.org`)
-- Any future admin tools
+Provider: `terraform/authentik/providers.tf`.
 
 **Authorization summary:**
 - `IX Administrators` → access to downstream admin apps (Grafana, etc.)
@@ -226,21 +158,7 @@ no custom Python code — only DB-stored property mappings for ASN logic.
 > **Note:** `authorization_code_auth_method` must be `post_body` (not `basic_auth`)
 > because PeeringDB's token endpoint requires `client_secret_post`.
 
-**PeeringDB OAuth2 Configuration:**
-
-| Parameter            | Value                                                         |
-|----------------------|---------------------------------------------------------------|
-| Authorization URL    | `https://auth.peeringdb.com/oauth2/authorize/`                |
-| Access Token URL     | `https://auth.peeringdb.com/oauth2/token/`                    |
-| Profile/Userinfo URL | `https://auth.peeringdb.com/oauth2/userinfo/`                 |
-| OIDC Well-Known URL  | `https://auth.peeringdb.com/.well-known/openid-configuration` |
-| JWKS URL             | `https://auth.peeringdb.com/oauth2/.well-known/jwks.json`     |
-| Scopes               | `openid profile email networks` (openid added by OIDC type)   |
-| Additional Scopes    | `networks`                                                    |
-| Client type          | Confidential                                                  |
-| Grant type           | Authorization code                                            |
-| Auth method          | `post_body` (`client_secret_post`)                            |
-| Redirect URI         | `https://login.sfmix.org/source/oauth/callback/peeringdb/`    |
+Source configuration: `terraform/authentik/sources.tf`.
 
 **PeeringDB profile response** (with `networks` scope):
 ```json
@@ -273,45 +191,7 @@ user's email address (role holders choose one, see "Usernames" above). All admin
 - Source `user_path_template`: `users` (creates internal users, not external)
 - `SFMIX Source Enrollment Write` stage: `user_type=internal`
 
-**Property mappings (two custom `OAuthSourcePropertyMapping` objects):**
-
-1. **PeeringDB User Mapping** — Username is email, attributes store full
-   PeeringDB profile including all administered networks. Simplified here; the
-   live version is in `terraform/authentik/property_mappings.tf`.
-
-   ```python
-   pdb_name = info.get("name", "")
-   pdb_email = info.get("email", "")
-   pdb_sub = info.get("sub", str(info.get("id", "")))
-   networks = info.get("networks", [])
-
-   return {
-       "username": pdb_email,
-       "name": pdb_name,
-       "email": pdb_email,
-       "attributes": {
-           "peeringdb_id": pdb_sub,
-           "peeringdb_name": pdb_name,
-           "peeringdb_networks": [
-               {"asn": n["asn"], "name": n["name"]}
-               for n in networks if "asn" in n
-           ],
-       },
-   }
-   ```
-
-2. **PeeringDB ASN Group Mapping** — Creates an Authentik group for each ASN
-   the PeeringDB user administers (e.g. `as12276`, `as63055`).
-
-   ```python
-   networks = info.get("networks", [])
-   result = []
-   for n in networks:
-       asn = n.get("asn")
-       if asn:
-           result.append("as" + str(asn))
-   return result
-   ```
+Property mappings: `terraform/authentik/property_mappings.tf`.
 
 **Group sync on login:** Authentik's `GroupUpdateStage` performs a full sync
 on each login: it removes all PeeringDB-sourced groups from the user, then
@@ -332,7 +212,7 @@ to restrict enrollment to actual IX participants.
 
 **Authorization:**
 - Participants see only resources related to their own ASN(s)
-- Grafana remains admin-only (authentik Admins group)
+- Grafana remains admin-only (IX Administrators group)
 
 ## Deployment Steps
 
@@ -355,7 +235,6 @@ to restrict enrollment to actual IX participants.
 ### Phase 3: PeeringDB Participant Federation — DONE
 
 1. [x] OAuth2 app registered at PeeringDB under SFMIX org (id 340)
-   - Client ID: `1yl8JKUEMKL6JQ8sYRwiVUzi4CsjoBUUCzXei84K`
    - Client type: Confidential, Authorization code grant
    - Redirect URI: `https://login.sfmix.org/source/oauth/callback/peeringdb/`
 2. [x] PeeringDB configured as OAuth Source in Authentik
@@ -372,7 +251,6 @@ to restrict enrollment to actual IX participants.
 ### Phase 4: Admin SSO — DONE
 
 1. [x] GitHub OAuth App created under sfmix org
-   - Client ID: `Ov23liaNukEQ6zEzsem9`
    - Callback URL: `https://login.sfmix.org/source/oauth/callback/github/`
 2. [x] GitHub configured as OAuth Source in Authentik
    - Provider type: `github` (built-in)
@@ -421,27 +299,7 @@ That happened on 2026-09-21 (a login-chain walker), 2026-11-10, 2026-11-24
 and 2026-11-30. The last one was a vulnerability scanner sending about
 1,000 requests in a minute by bare IP, and abandoning 707 of them.
 
-There are two layers of protection, both in `ansible/roles/authentik`:
-
-1. **nginx per-client limits** (`templates/authentik-limits.conf.j2`,
-   values in `defaults/main.yml`). These cap concurrent requests per IP and
-   per /24 (or /48), and the request rate on the login endpoints and on
-   everything else. Our own subnets are exempt. `/static/` and `/media/` are
-   keyed out of every zone. That carve-out is what keeps the per-IP cap of 40
-   safe: a cold-cache load of the login page makes 93 requests, 89 of them
-   static, with 84 in flight at once. Real logged-in sessions peaked at 11–12
-   concurrent non-static requests over a 7-day sample, while bots reached
-   16–176.
-2. **PgBouncer**, in transaction mode. ORM traffic goes through it, so a
-   request holds a server connection only for the length of a transaction.
-   Requests beyond the pool (20 + 5 reserve) wait in PgBouncer instead of
-   failing. authentik's own `USE_POOL` is hard-disabled upstream in 2026.x
-   (goauthentik/authentik#14320), so it is not an option. With
-   `USE_PGBOUNCER` and `postgresql.direct.host`, authentik sends everything
-   that needs one stable backend straight to Postgres: the task broker's
-   LISTEN and advisory locks, the channel layer's LISTEN, and the LDAP and
-   outgoing-sync locks. `CONN_MAX_AGE=0`, because Django under ASGI must not
-   keep persistent connections.
+Mechanism (nginx per-client limits, PgBouncer): `ansible/roles/authentik/templates/authentik.docker-compose.yml.j2`, `ansible/roles/authentik/defaults/main.yml`, `ansible/roles/authentik/templates/authentik-limits.conf.j2`.
 
 **Validation (2026-11-30).**
 

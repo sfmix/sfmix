@@ -15,15 +15,13 @@ Hugo static site for [sfmix.org](https://sfmix.org/). Built and deployed to GitH
 Ansible roles and playbooks that keep the lights on — network devices, servers, and services. Highlights include:
 
 - **`sfmix_arouteserver`** / **`sfmix_route_server_linux`** — route server config generation ([ARouteServer](https://arouteserver.readthedocs.io/)) and BIRD deployment
-- **`sfmix_looking_glass`** — looking glass and participant data publishing
-- **`sfmix_network_devices`** — peering switch configuration management
 - **`sfmix_dns`** — authoritative DNS zone management
-- **`snappy`** — the speed test stack (LibreSpeed, OpenSpeedTest, TAUC TR-143, iperf3)
+- **`snappy`** — the speed test stack
 - …and more (monitoring, flow collection, RPKI, etc.)
 
 ## 🔭 `looking-glass/`
 
-A multi-frontend looking glass for IXP operations, written in Rust. Provides telnet (public), SSH (authenticated via OIDC), REST API, and MCP interfaces. Queries Arista EOS and Nokia SR-OS devices. Deployed on `alice.sfmix.org` as split-mode services (`lg-server`, `lg-cli`, `lg-http`).
+A multi-frontend looking glass for IXP operations, written in Rust. Provides telnet (public), SSH (authenticated via OIDC), REST API, and MCP interfaces. Queries Arista EOS and Nokia SR-OS devices. Deployed on `lg-web.sfmix.org` as split-mode services (`lg-server`, `lg-cli`, `lg-http`).
 
 ## 🖥️ `portal/`
 

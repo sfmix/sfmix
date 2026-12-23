@@ -109,64 +109,17 @@ sfo02's "Suite 303" moves into the first segment of its NetBox
 that for the facility link unless we want a `peeringdb_campus` field (not
 proposed).
 
-### 2. lg-server: sites in the existing NetBox refresh job (built)
+### 2–3. lg-server and lg-http (built)
 
-- One refresh job, two GraphQL lookups. `fetch_port_map`
-  (`looking-glass/src/netbox.rs`) runs the existing port-map query and a
-  separate `SITES_QUERY` (`site_list { slug status description facility
-  physical_address latitude longitude custom_fields region group }`)
-  concurrently (`tokio::try_join!`) through a shared `graphql_query` helper.
-  Both results land in the same `NetboxFetchResult`, so every consumer sees
-  one consistent snapshot. Only sites with a `site_id` are kept, and status
-  is filtered in Rust because of the NetBox 4.5 enum-filter change.
-- `NetboxIxpData.sites: Vec<IxpSite>`, sorted by `site_id`. Fields NetBox
-  doesn't have yet (`metro` = site group, `facility_operator`,
-  `mmr_portal_url`) are `null` until filled in. `street` is
-  the first line of `physical_address` (NetBox separates lines with `\r\n`).
-- The port-map query now selects only `site { slug }` for peering switches
-  and peering-port devices. `IxpSwitch` and `EnrichedPort` carry the site code,
-  and the IX-F switch's colo/city/PeeringDB id are looked up from `sites`.
-- Tenants carry `ixp_membership` (from the `ixp_participant` /
-  `ixp_infrastructure` tags). The LG keeps every tenant with an ASN for port
-  classification, which includes AS40271 transit customers. The public exports
-  filter to IXP members, matching the Ansible `netbox_participants` lookup.
-- RPC `GET /rpc/v1/sites` → `{"sites": [...]}`. All three NetBox exports
-  (`participants.json`, `participants-table`, `sites`) return **503 until the
-  first NetBox fetch has succeeded**. A freshly restarted lg-server never hands
-  PeeringDB an empty member list, or the website an empty page.
-
-### 3. lg-http: public `GET /api/v1/sites` (built)
+As built: `looking-glass/src/netbox.rs` (`SITES_QUERY`), `looking-glass/README.md` (Public NetBox exports).
 
 A plain proxy like `get_ixf_member_export`, anonymous. All of it is already
 public (PeeringDB / IX-F / the website itself), so per-ASN isolation doesn't
-apply. `Cache-Control: public, max-age=300` matches the refresh interval
-(shared helper with the other two exports). It sits under the existing lg-web `/api/v1/` nginx location and
-rate limit; one request per website build is nothing. Optionally add an MCP
-tool `show_sites` / lg-cli `show sites`, which costs little with the data in
-hand. Fixtures for tests stay synthetic.
+apply.
 
 ### 4. Consumers
 
-**Website (Hugo).**
-- CI: add a `curl -fsSL -o data/sites.json https://lg.sfmix.org/api/v1/sites`
-  step. Also switch the participants curl to `-f`. Today an HTTP error page
-  would be written into `participants_table.json`. With `-f` a failed fetch
-  (including the 503 above) fails the build and the previous Pages deploy
-  stays up. The template also `errorf`s if there are zero active sites.
-  The existing 6-hourly scheduled build picks up NetBox changes without a
-  commit.
-- `/locations/`: move the table into a `locations` layout (like
-  `participants.html`), driven by `.Site.Data.sites`. Locale content files
-  keep only the prose. Headers go through `T`, rows are data.
-- Hero/footer/llms.txt/about: replace the literal sentence with a format
-  string, e.g. `T "Peer with nearly %d networks at %d locations across %s."`,
-  filled with the active-site count and the city list (joined with a
-  translated `T "and"`). The about pages use a small `{{< site-count >}}`
-  shortcode. The "nearly 100 networks" figure can come from the participants
-  data in the same change. The i18n tomls lose the number-bearing key, so
-  translations stop going stale on every site add.
-- `llms.txt` is static. Either template it as a Hugo output or drop the
-  count from it.
+As built: `.github/workflows/website.yml`, `website/layouts/_default/locations.html`, `portal/mapbuild/builder.py` (`load_sites`).
 
 **Network map (`portal/mapbuild`).** It already queries NetBox for
 devices, cables and circuits, and joins them to sites by slug. It keeps
@@ -178,18 +131,11 @@ nudges (`label_anchor`) are ever needed, they're presentation and can come
 back as a map-only file keyed by code. The daily Q2 build then follows NetBox
 without a portal deploy.
 
-**Weathermap lab.** Either read `/api/v1/sites`, or delete
-`weathermap_layouts.py` with the pending Grafana weathermap retirement (the
-portal `/weathermap/` already groups by map metro).
-
 ### 5. Guardrail
 
-Add a check to `scripts/netbox_ix_lint.py`. Every site with a `site_id` (or
-status `active`) must have a region, site group, description,
-`facility_operator`, `mmr_portal_url`, `peeringdb_facility`
-and lat/lon. `site_id` must be unique. A half-filled new site then fails lint
-before it renders as a blank row or a stray metro. lg-server should also log
-a warning for a `site_id` site with missing fields rather than skipping it.
+As built: `scripts/netbox_ix_lint.py` (`site_metadata_problems`), `scripts/test_netbox_ix_lint.py`.
+
+lg-server should also log a warning for a `site_id` site with missing fields rather than skipping it.
 
 ## Alternatives considered
 
@@ -208,13 +154,7 @@ There were two IX-F exports built from the same NetBox data: the static
 Ansible one (`participants_json` role, Jinja, `lg.sfmix.org/participants.json`)
 and lg-server's live `/api/v1/participants.json`. `participants_table.json`
 existed only on the Ansible side. Both are now served by lg-server, and the
-role is deleted:
-
-| Public URL | Served by | Notes |
-|---|---|---|
-| `/api/v1/participants.json` | lg-server IX-F builder | Canonical, give this to PeeringDB |
-| `/api/v1/participants-table` | `participants_table.rs` (new) | Same shape as the old file, so the website template is unchanged |
-| `/participants.json`, `/participants.min.json`, `/participants_table.json` | nginx `rewrite` → the routes above | Legacy aliases for external scrapers; nothing in-repo uses them |
+role is deleted. Endpoints and legacy aliases: `looking-glass/README.md` (Public NetBox exports).
 
 In-repo consumers moved to the `/api/v1/` URLs: website CI (`curl -f`), the
 participants page footer link, the sflow-rt member/MAC import cron (now

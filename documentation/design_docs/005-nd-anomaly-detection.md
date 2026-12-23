@@ -1,6 +1,6 @@
-# 005 - Neighbor-Discovery Anomaly Detection & Evidence Capture
+# 005 — Neighbor-Discovery Anomaly Detection & Evidence Capture
 
-## Status: Implemented & deployed (2026-06-24)
+Status: Implemented & deployed (2026-06-24)
 
 > **See also** [Design Doc 008](008-lan-hygiene-bum-detection.md), which extends
 > this sensor and event store with LAN-hygiene (BUM-traffic) detection and
@@ -84,7 +84,7 @@ the ad-hoc tooling.
                 │                                   │ GET /evidence/{id}        (pcap stream)
                 ▼                                   │
 ┌─────────────────────────────────────────────┐    │
-│ lg-server (alice)                            │────┘
+│ lg-server (lg-web)                           │────┘
 │  discovered.rs  fold polls vs NetBox assigns │
 │    • detect new_mac_on_ip / mac_claims_many  │
 │    • mac_ttl staleness in snapshot()         │
@@ -95,7 +95,7 @@ the ad-hoc tooling.
                 │ RPC (X-RPC-Secret)
                 ▼
 ┌─────────────────────────────────────────────┐
-│ lg-http (alice, 127.0.0.1:8080)              │   /api/v1/lan-events[/{id}[/pcap]]
+│ lg-http (lg-web, 127.0.0.1:8080)             │   /api/v1/lan-events[/{id}[/pcap]]
 └───────────────┬──────────────────────────────┘   (streams pcap, never buffers)
                 │ HTTPS (OIDC bearer)
                 ▼
@@ -146,7 +146,7 @@ Data flow for one anomaly:
 - **`http.rs`** — `/neighbors`, `/healthz`, `/metrics`, and the evidence
   endpoints. Bound internally (mgmt IP).
 
-### lg-server (alice)
+### lg-server (lg-web)
 
 - **`discovered.rs`** — `DiscoveredNeighborStore` folds each `/neighbors` poll
   against NetBox assignments (`ip → {asn, tenant, mac → first/last seen}`). A
@@ -167,7 +167,7 @@ Data flow for one anomaly:
   `evidence_id`. Serializing matches the sensor's one-at-a-time extraction and
   avoids a 503 storm on bursts.
 
-### lg-http (alice) & portal
+### lg-http (lg-web) & portal
 
 - **lg-http** proxies `/api/v1/lan-events[/{id}[/pcap]]` to lg-server. The pcap
   path streams (via `lg-client::get_raw` → `Body::from_stream`), never buffering.
@@ -304,28 +304,7 @@ Wireshark/tshark.
 
 ## Data model
 
-`nd_events` (SQLite, WAL), one row per event:
-
-```sql
-CREATE TABLE nd_events (
-    id          TEXT PRIMARY KEY,   -- UUID v4
-    ip          TEXT NOT NULL,      -- conflicted IP; "" for sweeps
-    family      TEXT NOT NULL,      -- IPv4 / IPv6
-    asn         INTEGER,
-    tenant      TEXT,
-    old_macs    TEXT NOT NULL,      -- JSON array
-    new_mac     TEXT NOT NULL,      -- new / offending MAC
-    opened_at   TEXT NOT NULL,      -- RFC3339, window start (immutable)
-    last_seen   TEXT NOT NULL,      -- RFC3339, window end (advances)
-    flap_count  INTEGER NOT NULL DEFAULT 1,
-    evidence_id TEXT,               -- links to sensor pcap
-    closed      INTEGER NOT NULL DEFAULT 0,
-    kind        TEXT NOT NULL DEFAULT 'new_mac_on_ip',  -- | 'mac_claims_many_ips'
-    claimed_ips TEXT,               -- JSON array (sweeps), capped 256
-    classification TEXT             -- NULL (plain) | 'reflection'
-);
--- indexes: ip, asn, opened_at, kind
-```
+Schema: `looking-glass/src/anomaly.rs`.
 
 `closed` is recomputed at read time. The serialized `AnomalyEvent`
 (`lg-types/structured.rs`) mirrors these fields; `classification` is
@@ -334,42 +313,10 @@ and `AnomalyStore::from_conn` runs an idempotent `ALTER TABLE … ADD COLUMN
 classification` (tolerating "duplicate column name") so on-disk stores gain it on
 the next startup. `DiscoveredMac` gained `stale: bool` similarly.
 
-## API surface
+## API surface and configuration
 
-| Endpoint | Auth | Purpose |
-|----------|------|---------|
-| sensor `GET /neighbors` | internal | current heard `(ip, mac)` rows |
-| sensor `POST /evidence/snapshot` | internal | extract filtered pcap → `{evidence_id, frame_count, size_bytes}` |
-| sensor `GET /evidence/{id}` | internal | stream pcap (`application/vnd.tcpdump.pcap`) |
-| sensor `GET /evidence` | internal | list snapshots |
-| lg-server `GET /rpc/v1/lan-events` | X-RPC-Secret | list (`?asn`, `?ip`, `?mac`, `?kind`, `?protocol`, `?active`, `?limit`, `?offset`) |
-| lg-server `GET /rpc/v1/lan-events/{id}[/pcap]` | X-RPC-Secret | one event / its pcap (inline BLOB or streamed from the sensor) |
-| lg-http `GET /api/v1/lan-events[/{id}[/pcap]]` | OIDC bearer | portal-facing proxy |
-| portal `/lan-events/` | public | UI (pcap download `/lan-events/{id}/pcap/` is IX-admin only) |
-
-## Configuration reference
-
-`DiscoveredNeighborsConfig` (lg-server, under `discovered:`):
-
-| Key | Default | Notes |
-|-----|---------|-------|
-| `sensor_url` | — | sensor base URL |
-| `poll_interval_secs` | 60 | 0 disables |
-| `state_file` | — | discovered-neighbor persistence |
-| `anomaly_db` | — (unset = off) | SQLite path; enables recording |
-| `anomaly_cooldown_secs` | 600 | rollup / close window |
-| `mac_ttl_secs` | — (unset = no aging) | staleness + liveness window |
-| `max_ips_per_mac` | 8 | sweep cardinality threshold |
-
-Sensor (`lg-neighborhood-watch`):
-
-| Key | Default | Notes |
-|-----|---------|-------|
-| `sensor_ttl_secs` | — (unset = no decay) | `(ip,mac)` decay; must be ≫ poll interval |
-| `evidence_dir` | — (unset = off) | enables ring buffer + `/evidence*` |
-| `ring_buffer_secs` | 1800 | ring retention |
-| `ring_buffer_max_bytes` | 100 MiB | ring byte cap |
-| `evidence_max_bytes` | 500 MiB | saved-pcap byte cap |
+- Endpoints: `looking-glass/lg-neighborhood-watch/src/http.rs`, `looking-glass/lg-server/src/rpc_server.rs`, `looking-glass/lg-http/src/rest.rs`.
+- Config: `looking-glass/src/config.rs` (`DiscoveredNeighborsConfig`), `looking-glass/lg-neighborhood-watch/src/config.rs`.
 
 Code defaults keep both aging and evidence **off** (opt-in); the deployed config
 turns them on (see below).
@@ -378,12 +325,6 @@ turns them on (see below).
 
 Binaries are built **off-host** as static musl artifacts and copied — never built
 on rs-linux (a sensitive route server). See design doc 004 and the deploy roles.
-
-| Component | Host | Role | Notes |
-|-----------|------|------|-------|
-| sensor | rs-linux | `sfmix_route_server_linux` (`lg_neighborhood_watch` tag) | captures `ens19`; HTTP bound to mgmt `10.1.1.18:29185`; `CAP_NET_RAW` only; evidence under systemd `StateDirectory=/var/lib/lg-neighborhood-watch`; `sensor_ttl_secs=1800` |
-| lg-server/lg-http/lg-cli | alice | `looking_glass` | RPC `10.2.1.26:9090`; lg-http `127.0.0.1:8080` behind nginx; `anomaly_db=/var/lib/looking-glass/nd-anomalies.sqlite`, `mac_ttl_secs=1800`, `max_ips_per_mac=8` |
-| portal | portal.sfmix.org | `ixp_portal` | rsync + docker rebuild (regenerates Tailwind) |
 
 Deployed values live in `ansible/inventory/group_vars/rs_linux.yml` and
 `looking_glass_rust.yml` so deploys stay idempotent.

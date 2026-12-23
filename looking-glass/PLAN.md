@@ -6,10 +6,6 @@
 - Commands in telnet/SSH fan out to every device unconditionally
 - Should default to a single device (or current context), with an explicit `--all` / `all` option to fan out
 
-### Nokia SR-OS: enable `| as-json` for `looking-glass` user
-- The `| as-json` pipe and `environment` command are not permitted for the `looking-glass` user
-- Likely fix: `configure system management-interface cli md-cli environment output-format json` in user profile
-
 ---
 
 ## Future Work

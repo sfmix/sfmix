@@ -1,6 +1,6 @@
-# 009 - NetBox Services: a service layer over the physical model
+# 009 — NetBox Services: a service layer over the physical model
 
-## Status: Experiment, rehearsed against a prod copy (2026-10-25)
+Status: Experiment, rehearsed against a prod copy (2026-10-25)
 
 ## Overview
 

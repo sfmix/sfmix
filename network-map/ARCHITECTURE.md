@@ -45,7 +45,7 @@ consumes committed geometry + NetBox; it needs nothing but a public network.
   │     views.py         admin-gated build-status viewer                           │
   │                                                                                │
   │  NetBox (public) ─────▶ builder.py ─────▶ map.json        (PUBLIC, served)     │
-  │  Prometheus (optional)             └────▶ map-links.json  (PRIVATE, traffic)   │
+  │                                    └────▶ map-links.json  (PRIVATE, traffic)   │
   │                                                                                │
   └────────────────────────────────────────────────────────────────────────────-─┘
                                         │
@@ -84,12 +84,10 @@ Lives in `portal/mapbuild/`, a **self-contained Django app kept separate from
 the portal's own models/views** (`dashboard`) — the map shares the portal's
 application server and nothing else. It consumes only:
 
-- **Committed geometry** in `portal/mapbuild/data/` (atlas, sites overrides,
+- **Committed geometry** in `portal/mapbuild/data/` (atlas,
   basemap water rings + roads, rights-of-way) — baked into the Docker image.
 - **NetBox** (`netbox.sfmix.org`, world-reachable) — the source of truth for
   sites, devices, transport circuits, and cabling.
-- **Prometheus** (optional) — for authoritative per-port link speeds; falls
-  back to NetBox `interface.speed` when unreachable.
 
 It emits two files (atomic write):
 
@@ -110,17 +108,17 @@ builder therefore must not depend on anything internal:
 | Which links exist | sflow-rt `/topology/json` (LLDP) | NetBox cable traces between `peering_switch`/transit-router interfaces |
 | Devices per site | sflow nodes + Arista eAPI | NetBox `peering_switch` (+ transit-router) devices |
 | Intra-site LAGs | sflow topology | NetBox intra-site inter-switch cabling |
-| Link speed / capacity | sflow `ifspeed` series | NetBox `interface.speed` (Prometheus preferred if reachable) |
+| Link speed / capacity | sflow `ifspeed` series | NetBox `interface.speed` |
 | Cable geometry | committed atlas | committed atlas (unchanged) |
 
 NetBox becoming authoritative for **cabling** (not just circuits) is what makes
 this possible. The reconcilers in §3 keep NetBox's cabling matching ground truth
 so the builder can trust NetBox instead of live LLDP.
 
-## 3. Keeping NetBox trustworthy (repo, laptop/CI ops tools)
+## 3. Keeping NetBox trustworthy (repo, laptop ops tools)
 
 Because the builder trusts NetBox, NetBox must match the wire. Two tools, run by
-operators (and lintable in CI), enforce that:
+operators, enforce that:
 
 - **Portal circuit checks** (`portal/circuits/checks.py`, design doc 020) — cross-check live LLDP
   (from the looking glass) against NetBox on a 30-minute schedule; results on `/admin/circuits/`.
@@ -137,6 +135,49 @@ operators (and lintable in CI), enforce that:
 The rule: the offline pipeline provides *geometry*, NetBox provides *topology*,
 and the lint keeps the two in agreement. If the lint is clean, the portal build
 reflects reality.
+
+### Transport circuits: data model
+
+**Device *link state* is authoritative for delivery.** A transport port whose
+`show interfaces status` is **`connected`** (light present) means the dark-fibre circuit is
+**delivered** → the NetBox circuit must be **Active** and its near-side termination **cabled**
+to that interface. `notconnect` (no light) or `disabled` (shut) = **not delivered** → the
+circuit is legitimately Planned / Deprovisioning / Decommissioned.
+
+**Fibre model — draw per LOGICAL LINK, don't collapse cores.** The unit the map draws
+is a **logical link = a transceiver / switch interface with its own traffic counter**,
+NOT a core and NOT a circuit. The physical fibre (cores) and NetBox circuits are the
+*substrate* that supplies geometry and validates the path.
+- **BiDi** transceiver = one core = **one** logical link = one drawn strand.
+- **Duplex** = two cores, used as **one** bidirectional link → **one** drawn strand, or
+  lit with **two BiDi transceivers, one per core** → **two** links, **two** strands (in
+  NetBox: one core-circuit per BiDi link, e.g. `FID-2025-0740-1/-2`).
+- **LAG** = N logical links bonded on one port-channel → N strands, grouped, spaced.
+- **Passive-site spans:** a logical A↔Z can be two spliced dark spans through a
+  passive site (e.g. sfo01↔fmt01 via 720 2nd, oak01); the builder chains them into one
+  drawn corridor.
+
+**Boldyn id convention (SFMIX = Boldyn customer `00000231`):** `SO-00000231-<order>` is
+the service **order**; `DF-00000231-<order>[-<core>]` is the dark-fibre **circuit** it
+turns up as (a duplex order yields cores `-0001`/`-0002`). Planned circuits keep their
+`SO-` CID until their ports come up `connected`, then are renamed to `DF-`. The atlas keys
+on the `DF-` id and carries the `SO-` + bare-order forms in `match`, so it resolves
+whichever NetBox holds. `map_circuits.py --audit` flags `SO-`-named dark-fibre circuits.
+
+**Runtime `!!` interface comments** on Arista transport interfaces are the
+authoritative device→circuit link, richer than the `{token}` in the `description`:
+
+```
+interface Ethernet24/1
+   !! PP ODP.A.SHELF.1.SLOT.A Ports 1 & 2 (1st cable bundle - cable id 7 & 8)
+   !! SO:CAS-02800032 CID:FID-2022-0145
+   description Core: Transport ... {FID-2022-0145} [100Gbps]
+```
+
+- **`!! SO:<so> CID:<cid>`** — canonical service-order + **circuit id**. Match on this,
+  not the `{token}`, which is decorative and sometimes wrong.
+- **`!! PP <panel> Port(s) N …`** — the patch-panel/ODF landing: the switch→ODF hop
+  that completes the trace to the circuit termination.
 
 ## 4. Running the build (Django-Q2)
 
@@ -162,32 +203,3 @@ at demo.sfmix.org).
 per-link traffic feed (keyed by opaque cable id) for utilisation colouring. The
 basemap (`website/static/map/basemap-*.json`) and sprites are served by the
 website; only `map.json` + the traffic feed come from the portal.
-
-## File map (quick reference)
-
-```
-scripts/
-  map_kmz.py, map_kmz_mine.py, map_coarsen.py      offline KMZ pipeline (laptop)
-  map_trace_path.py, map_boldyn_route.py           mining route helpers (laptop)
-  map_circuits.py, map_intra_cabling.py            NetBox reconcilers (laptop/CI)
-network-map/
-  atlas_precise/          GITIGNORED  precise mined geometry
-  basemap/                fetch_basemap.py, fetch_rights_of_way.py (laptop)
-  dev/                    deploy_demo.sh + local preview helpers
-  fixtures/               offline build fixtures (no network)
-  ARCHITECTURE.md         this file
-  DEPLOY.md               production deploy runbook
-portal/mapbuild/          self-contained builder app (production)
-  data/atlas/*.geojson    COMMITTED  coarse cable geometry (image-baked)
-  data/rights-of-way.json COMMITTED  rail/pipeline routing corridors
-  data/basemap-*.json     COMMITTED  water rings + road corridors (build inputs)
-  geometry.py             render-geometry engine (was scripts/map_geometry.py)
-  routing.py              infra-following Dijkstra over rights-of-way
-  circuits.py             NetBox circuit geometry-hints (own copy; see miner)
-  builder.py              NetBox + geometry → map.json / map-links.json
-  tasks.py, views.py      Django-Q2 task + admin status + public map.json
-  management/commands/build_map.py   standalone/manual build runner
-website/static/
-  js/network-map.js       frontend (consumes map.json v2)
-  map/basemap-*.json       COMMITTED  basemap water/roads (served + build input)
-```

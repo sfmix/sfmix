@@ -1,6 +1,6 @@
-# Underlay IP Fabric Addressing and Flow Export
+# 002 — Underlay IP Fabric Addressing and Flow Export
 
-## Status: Draft / Request for Comment
+Status: Draft / Request for Comment
 
 **2026-12-20:** [Doc 018](018-evpn-fabric.md) settles the Arista fabric: 10.128.0.0/16 and 2620:11a:b001::/48, neither
 announced. Its underlay only carries VXLAN, so no customer traceroute ever shows it. The choices below still stand for the
@@ -77,14 +77,7 @@ This is what the loopbacks and peering LAN already use today.
 | Clear separation from the 192.33.255.0/24 "admin" identity                                                              | Requires carving out a well-defined infrastructure sub-allocation within the /24            |
 | Naturally associated with AS 40271                                                                                      |                                                                                             |
 
-Current allocations within 149.112.115.0/24:
-
-| Range     | Use                 |
-|-----------|---------------------|
-| .22-.23   | Valve cache         |
-| .160/27   | Apple cache         |
-| .208/27   | Transit peering LAN |
-| .244-.247 | Router loopbacks    |
+Current allocations: NetBox IPAM.
 
 #### Option B: 192.33.255.0/24 (SFMIX administrative PI space)
 
@@ -97,16 +90,7 @@ The classic SFMIX identity block, currently used for public services (web, DNS, 
 | Single block for all SFMIX-operated infrastructure simplifies policy and filtering                  | Mixing backbone underlay with public services in the same /24 could be confusing |
 |                                                                                                     | No room for growth if the backbone expands significantly                         |
 
-Current allocations within 192.33.255.0/24:
-
-| Range  | Use                                            |
-|--------|------------------------------------------------|
-| .0/28  | SFMIX services (web, mailing list, monitoring) |
-| .13    | OpenBSD route server                           |
-| .20/30 | Unused (formerly PCH)                          |
-| .24/30 | RIPE Atlas                                     |
-| .28/30 | RouteViews                                     |
-| .32/29 | Verisign DNS                                   |
+Current allocations: NetBox IPAM.
 
 Several addresses in the .0/28 services block are deprecated and reclaimable, but the total free space is still limited.
 
