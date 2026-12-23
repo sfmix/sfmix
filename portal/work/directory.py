@@ -18,6 +18,7 @@ from .models import Operator, Place
 log = logging.getLogger("work")
 
 ADMINS, VOLUNTEERS = "IX Administrators", "IX Volunteers"
+BUILT_IN = "akadmin"  # authentik's own first account, not a person
 
 
 def _members(client, group):
@@ -57,6 +58,8 @@ def sync():
         found = {}
         for group, flag in ((ADMINS, "is_admin"), (VOLUNTEERS, "is_volunteer")):
             for u in _members(client, group):
+                if u["username"] == BUILT_IN:
+                    continue
                 found.setdefault(u["pk"], {"user": u})[flag] = True
     if not any(f.get("is_admin") for f in found.values()):
         raise RuntimeError("authentik lists no IX Administrators; keeping the last directory")

@@ -375,6 +375,10 @@ class DirectoryTests(TestCase):
         self.assertEqual((op.authentik_id, op.name), (1, "Ada Example"))
         self.assertEqual(Operator.objects.count(), 1)
 
+    def test_the_built_in_account_is_not_a_person(self):
+        self.sync([_user(1, "ada@example.org", "Ada"), _user(2, "root@example.org", "Default Admin") | {"username": "akadmin"}], [])
+        self.assertEqual(Operator.objects.get().name, "Ada")
+
     def test_no_token_does_nothing(self):
         with override_settings(AUTHENTIK_DIRECTORY_TOKEN=""):
             self.assertIn("skipped", directory.sync())
