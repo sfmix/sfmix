@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Ballot – {{ vote }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-2">Ballot for {{ voter }}</h1>
+<p class="text-sm text-gray-500 mb-4">{{ vote }}. Vote by {{ vote.closes_at|date:"l, F j, Y, g:i A" }} Pacific.</p>
+{% include "voting/_flash.html" %}
+{% if errors %}<div class="nd-alert crit mb-4" role="alert"><div class="nd-alert-body">{% for e in errors %}<p>{{ e }}</p>{% endfor %}</div></div>{% endif %}
+<div class="nd-alert warn mb-4"><div class="nd-alert-body"><b>{{ voter }} has one vote, and it is final.</b> Once cast, neither you nor a colleague can change it. Others in your organization can see this vote. SFMIX administrators can see that you voted, but the portal does not show them your choices.</div></div>
+{% if vote.election %}{% include "voting/_win.html" %}{% endif %}
+<form method="post">{% csrf_token %}
+{% for r in questions %}
+<fieldset class="bg-white border border-gray-200 rounded-lg p-4 mb-4 text-sm">
+  <legend class="sr-only">{{ r.q.text }}</legend>
+  <h2 class="font-semibold text-base mb-1">{{ r.q.text }}</h2>
+  {% if r.q.detail %}<div class="space-y-2 mb-2">{{ r.q.detail|urlize|linebreaks }}</div>{% endif %}
+  {% if r.q.is_election %}<p class="text-gray-500 mb-2">Choose up to {{ r.q.seats }}. You can choose fewer, or none. The order is random.</p>
+  {% for c in r.candidates %}<div class="border-t border-gray-200 py-3"><label class="flex items-center gap-2"><input type="checkbox" name="q{{ r.q.pk }}" value="{{ c.pk }}"{% if c in r.chosen %} checked{% endif %}> <b>{{ c }}</b>{% if c.affiliation %} <span class="text-gray-500">{{ c.affiliation }}</span>{% endif %}</label>{% if c.statement %}<div class="mt-1 pl-6 space-y-2">{{ c.statement|urlize|linebreaks }}</div>{% endif %}</div>{% endfor %}
+  {% else %}<p class="text-gray-500 mb-2">To pass, it needs {{ r.q.get_rule_display|lower }}{% if r.q.rule == "all_members" %}: {{ majority }} votes{% endif %}.</p>
+  <div class="flex flex-wrap gap-4">{% for k, l in r.answers %}<label class="inline-flex items-center gap-1.5"><input type="radio" name="q{{ r.q.pk }}" value="{{ k }}"{% if r.choice == k %} checked{% endif %}> {{ l }}</label>{% endfor %}</div>{% endif %}
+</fieldset>
+{% endfor %}
+<div class="bg-white border border-gray-200 rounded-lg p-4 mb-4 text-sm space-y-3">
+  {% if mine|length > 1 %}<label class="block"><span class="block text-xs text-gray-500">You represent several networks here. Record this vote under</span><select name="asn" class="border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% for n in mine %}<option value="{{ n.asn }}"{% if n.asn == asn %} selected{% endif %}>AS{{ n.asn }} {{ n.name }}</option>{% endfor %}</select></label>
+  {% else %}<input type="hidden" name="asn" value="{{ mine.0.asn }}">{% endif %}
+  <label class="flex items-center gap-2"><input type="checkbox" name="authorized" value="yes" required{% if authorized %} checked{% endif %}> I am authorized to vote for {{ voter }}</label>
+  <div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary" name="step" value="review">Review your vote</button><a class="back-link" href="{% url 'voting:vote' vote.pk %}">Cancel</a></div>
+</div>
+</form>
+{% endblock %}

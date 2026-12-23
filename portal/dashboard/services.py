@@ -368,9 +368,10 @@ def refresh_cache():
     Blocks until the fresh data is written to the shared cache so the
     subsequent redirect shows up-to-date information immediately.
     The full dataset is overwritten atomically, removing any stale entries.
+    Returns False if NetBox could not be read; the old data then stays.
     """
     logger.info("NetBox cache refresh requested manually (pid=%d)", os.getpid())
-    _refresh_cache()
+    return _refresh_cache()
 
 
 # ── Participant port attribution for Prometheus ─────────────────────

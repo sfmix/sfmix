@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Votes – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">You can't see this vote</h1>
+<div class="bg-white border border-gray-200 rounded-lg p-4 space-y-3 text-sm">
+{% if asns %}<p>This page is for people who represent one of the voting members in this vote. PeeringDB lists you for {% for a in asns %}AS{{ a }}{% if not forloop.last %}, {% endif %}{% endfor %}, and none of them is on its voter list.</p>
+{% else %}<p>You are signed in without any networks. Members vote with their PeeringDB sign-in: <a class="underline" href="{% url 'logout' %}?next={{ request.path|urlencode }}">sign out</a>, then sign in again and choose PeeringDB.</p>{% endif %}
+<p>If you think this is wrong, write to <a class="underline" href="mailto:tech-c@sfmix.org">tech-c@sfmix.org</a>.</p>
+</div>
+{% endblock %}

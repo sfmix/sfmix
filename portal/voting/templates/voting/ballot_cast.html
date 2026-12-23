@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Ballot – {{ vote }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">Ballot for {{ voter }}</h1>
+{% include "voting/_flash.html" %}
+<div class="nd-alert info mb-4"><div class="nd-alert-body"><b>A vote has already been cast for {{ voter }}.</b> {{ ballot.name }} voted for AS{{ ballot.asn }} on {{ ballot.cast_at|date:"F j, Y" }} at {{ ballot.cast_at|date:"g:i A" }}. Votes are final and cannot be changed.</div></div>
+<div class="bg-white border border-gray-200 rounded-lg p-4 text-sm space-y-3">{% include "voting/_choices.html" %}
+<p class="text-gray-500">If {{ ballot.name }} was not authorized to vote for {{ voter }}, write to <a class="underline" href="mailto:tech-c@sfmix.org">tech-c@sfmix.org</a>.</p></div>
+<p class="mt-4 text-sm"><a class="back-link" href="{% url 'voting:vote' vote.pk %}">Back to {{ vote }}</a></p>
+{% endblock %}

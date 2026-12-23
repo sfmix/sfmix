@@ -2,7 +2,7 @@
 
 import json
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from dashboard.views import (
     _build_logical_ports,
@@ -518,7 +518,7 @@ def _admin_request(path="/lan-events/", admin=True):
 
 
 @_PLAIN_STATIC
-class LanEventsViewTests(SimpleTestCase):
+class LanEventsViewTests(TestCase):
     @mock.patch("dashboard.views.LookingGlassClient")
     def test_renders_all_event_kinds(self, MockLG):
         inst = MockLG.return_value
@@ -789,7 +789,7 @@ _OPTICS_PROBLEMS_FIXTURE = [
 
 
 @_PLAIN_STATIC
-class OpticsProblemsViewTests(SimpleTestCase):
+class OpticsProblemsViewTests(TestCase):
     @mock.patch("dashboard.views.LookingGlassClient")
     def test_flags_only_up_out_of_range_lanes(self, MockLG):
         inst = MockLG.return_value
@@ -837,7 +837,7 @@ class ParticipantsIxfViewTests(SimpleTestCase):
 
 
 @_PLAIN_STATIC
-class NetworkMacTableAccessTests(SimpleTestCase):
+class NetworkMacTableAccessTests(TestCase):
     """IX Administrators may view any network's MAC table; other users only their own."""
 
     def _request(self, asn_path, admin, asns):

@@ -1,0 +1,24 @@
+{% autoescape off %}Subject: Please vote: {{ vote }}
+
+Voting is open for SFMIX members until {{ vote.closes_at|date:"l, F j, Y, g:i A" }} Pacific.
+{% if vote.intro %}
+{{ vote.intro }}
+{% endif %}
+Vote here, signing in with your PeeringDB account:
+
+{{ link }}
+
+On the ballot:
+{% for q in questions %}
+- {{ q.text }}{% if not q.is_election %}
+  To pass, it needs {{ q.get_rule_display|lower }}{% if q.rule == "all_members" %} ({{ majority }} of {{ voters }}){% endif %}.{% endif %}{% endfor %}
+
+- Each member organization has one vote. Anyone listed for it on PeeringDB can cast it, so please agree within your organization first.
+- A vote is final once cast.
+- At least {{ vote.quorum }} of our {{ voters }} voting members must take part for the vote to count.{% if vote.election %}
+- Under our bylaws (4.3), a candidate needs the votes of a majority of all voting members, not just of those who vote. That is {{ majority }} of {{ voters }}, so every vote matters.{% endif %}
+- Ballots must be cast by the deadline above.
+
+Bylaws: https://sfmix.org/docs/SFMIX_Bylaws_20150525.pdf
+Questions, or trouble signing in: tech-c@sfmix.org
+{% endautoescape %}

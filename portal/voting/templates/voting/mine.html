@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Votes – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">Votes</h1>
+{% include "voting/_flash.html" %}
+{% for r in rows %}
+<a href="{% url 'voting:vote' r.vote.pk %}" class="dash-card block bg-white border border-gray-200 rounded-lg p-5 mb-3">
+  <span class="flex flex-wrap items-center gap-2"><span class="color-primary-light text-lg font-semibold">{{ r.vote }}</span><span class="st-badge {% if r.vote.is_open or r.vote.seeking %}st-active{% else %}st-inact{% endif %}">{% if r.vote.is_closed %}Closed{% else %}{{ r.vote.phase }}{% endif %}</span>{% if r.vote.rehearsal %}<span class="st-badge st-prov">Rehearsal</span>{% endif %}</span>
+  <span class="block text-sm text-gray-500 mt-1">{% if r.vote.seeking %}Candidates can come forward until {{ r.vote.nominations_close|date:"F j, g:i A" }} Pacific{% elif r.vote.is_open %}Vote by {{ r.vote.closes_at|date:"F j, g:i A" }} Pacific{% elif r.vote.is_closed %}Closed {{ r.vote.closes_at|date:"F j, Y" }}{% endif %}</span>
+  {% for v in r.voters %}<span class="block text-sm mt-1">{{ v }}: {% if v.cast %}voted{% elif r.vote.is_open %}<b>not voted yet</b>{% else %}did not vote{% endif %}</span>{% endfor %}
+</a>
+{% empty %}
+<p class="text-sm text-gray-500">There are no votes for you to take part in.</p>
+{% if not has_asns %}<p class="text-sm text-gray-500 mt-2">You are signed in without any networks. To vote for a member, <a class="underline" href="{% url 'logout' %}?next=/votes/">sign out</a> and sign in again through PeeringDB.</p>{% endif %}
+{% endfor %}
+{% endblock %}

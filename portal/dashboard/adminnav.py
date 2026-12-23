@@ -7,12 +7,13 @@ under it (detail pages, uploads). A section's children show as tabs on every
 page of the section.
 
 Showing a link grants nothing: each view still checks access itself
-(circuits/policy.py and work/policy.py, the IX Administrators flag for the rest).
+(circuits/policy.py, work/policy.py and voting/policy.py, the IX Administrators flag for the rest).
 """
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from circuits import policy
+from voting import policy as voting_policy
 from work import policy as work_policy
 
 
@@ -26,6 +27,7 @@ CAN = {
     "circuits": policy.can_view_circuits,
     "routes": policy.can_view_routes,
     "work": work_policy.can_view_work,
+    "votes": voting_policy.is_vote_admin,
 }
 
 
@@ -63,6 +65,11 @@ TREE = [
                  Page("work:parts", _("Parts and spares"), "work", also={"work:part"},
                       blurb=_("The part and tool names used on work items.")),
              ]),
+    ]),
+    (_("Members"), [
+        Page("voting:admin", _("Votes"), "votes",
+             blurb=_("Elections of directors and motions: candidates, voter list, turnout and results."),
+             also={"voting:vote_new", "voting:manage", "voting:vote_edit", "voting:voters", "voting:candidate_add"}),
     ]),
     (_("Backbone"), [
         Page("circuits:circuits", _("Circuits"), "circuits", tab=_("All circuits"),

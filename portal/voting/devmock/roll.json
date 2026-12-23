@@ -1,0 +1,20 @@
+{
+  "participants": [
+    {"asn": 64496, "name": "Example Networks", "type": "Member", "voting": true},
+    {"asn": 64497, "name": "Example Networks West", "type": "Member", "voting": true},
+    {"asn": 64498, "name": "Sunny Peering Co-op", "type": "Member", "voting": true},
+    {"asn": 64499, "name": "Good Neighbor Fiber", "type": "Member", "voting": true},
+    {"asn": 64500, "name": "Bright Harbor Internet", "type": "Exempt", "voting": true},
+    {"asn": 64501, "name": "Friendly Root DNS", "type": "Exempt", "voting": false},
+    {"asn": 64502, "name": "Example IX", "type": "Infrastructure", "voting": false}
+  ],
+  "organizations": {
+    "64496": [1, "Example Networks, Inc."],
+    "64497": [1, "Example Networks, Inc."],
+    "64498": [2, "Sunny Peering Co-op"],
+    "64499": [3, "Good Neighbor Fiber"],
+    "64500": [4, "Bright Harbor Internet"],
+    "64501": [5, "Friendly Root DNS"],
+    "64502": [6, "Example IX"]
+  }
+}

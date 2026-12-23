@@ -1,0 +1,2 @@
+{% for level, text in flash %}<div class="nd-alert {% if level == 'ok' %}info{% else %}crit{% endif %} mb-3" role="status">{{ text }}</div>{% endfor %}
+{% if vote.rehearsal %}<div class="nd-alert warn mb-3"><span><b>This is a rehearsal.</b> Nothing decided here counts.</span></div>{% endif %}

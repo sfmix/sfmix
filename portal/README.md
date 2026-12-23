@@ -13,6 +13,7 @@ See it in action at [portal.sfmix.org](https://portal.sfmix.org/)
 - **Monitoring:** Prometheus metrics at `/metrics/` (restricted to trusted networks), admin health dashboard at `/admin/netbox-status/`
 - **ASN gating:** Authentik groups like `as64500` (sourced from PeeringDB federation) are extracted from the OIDC `groups` claim and stored in the Django session. Each user sees only their own networks.
 - **Operator pages:** `/admin/circuits/` (design doc 020) is open to IX Administrators and IX Volunteers; its access policy lives in `circuits/policy.py`. Other `/admin/` pages are IX Administrators only. Every operator page is listed once in `dashboard/adminnav.py`, which drives the Admin menu, the `/admin/` index, and the breadcrumbs and section tabs above each page (e.g. Circuits › Shared risk, Failure model, Route files); add new pages there. A test fails if an `/admin/` page is missing from it.
+- **Member votes:** `/votes/` for members and `/admin/votes/` for IX Administrators (design doc 023, `voting/`). Access policy is in `voting/policy.py`. A cast ballot is final, and its choices must never be logged or shown to administrators.
 - **Install dir:** `/opt/ixp_portal/`
 
 ## Authentik Setup

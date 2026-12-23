@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Candidate – {{ vote }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">{% if for_other %}Add a candidate{% elif have %}Your candidacy{% else %}Become a candidate{% endif %}</h1>
+{% include "voting/_flash.html" %}
+<form method="post" class="bg-white border border-gray-200 rounded-lg p-4 space-y-4 text-sm">{% csrf_token %}
+  {% if for_other %}<p>For someone who cannot sign in to the portal. Use their own words.</p>{% endif %}
+  <label class="block"><span class="block text-xs text-gray-500">Name</span><input name="name" required maxlength="120" value="{{ form.name.value|default:'' }}" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% include "voting/_error.html" with field=form.name %}</label>
+  <label class="block"><span class="block text-xs text-gray-500">Affiliation, such as your employer (optional)</span><input name="affiliation" maxlength="160" value="{{ form.affiliation.value|default:'' }}" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% include "voting/_error.html" with field=form.affiliation %}</label>
+  <label class="block"><span class="block text-xs text-gray-500">Email. Only SFMIX administrators see this</span><input type="email" name="email" required value="{{ form.email.value|default:'' }}" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% include "voting/_error.html" with field=form.email %}</label>
+  <label class="block"><span class="block text-xs text-gray-500">Statement to the voters: who you are, and why you would like to serve</span><textarea name="statement" rows="10" maxlength="5000" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ form.statement.value|default:'' }}</textarea>{% include "voting/_error.html" with field=form.statement %}</label>
+  <p class="text-xs text-gray-500">Voters see the name, affiliation and statement.{% if not for_other %} You can change or withdraw this until {{ vote.nominations_close|date:"F j, g:i A" }} Pacific. A changed entry is reviewed again.{% endif %}</p>
+  <div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary">{% if have %}Save{% elif for_other %}Add{% else %}Submit{% endif %}</button>{% if have and have.status != "withdrawn" %}<button class="nd-btn" name="withdraw" value="1" formnovalidate>Withdraw</button>{% endif %}<a class="back-link" href="{% if for_other %}{% url 'voting:manage' vote.pk %}{% else %}{% url 'voting:vote' vote.pk %}{% endif %}">Cancel</a></div>
+</form>
+{% endblock %}

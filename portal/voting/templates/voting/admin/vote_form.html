@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{% if vote %}Edit {{ vote }}{% else %}New vote{% endif %} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">{% if vote %}Edit {{ vote }}{% else %}New vote{% endif %}</h1>
+<form method="post" x-data="{ rehearsal: {{ form.rehearsal.value|yesno:'true,false' }} }" class="bg-white border border-gray-200 rounded-lg p-4 space-y-4 text-sm">{% csrf_token %}
+  <label class="block"><span class="block text-xs text-gray-500">Title</span><input name="title" required maxlength="120" value="{{ form.title.value|default:'' }}" placeholder="2027 board election" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% include "voting/_error.html" with field=form.title %}</label>
+  <label class="block"><span class="block text-xs text-gray-500">Introduction, shown to candidates and voters (optional)</span><textarea name="intro" rows="5" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ form.intro.value|default:'' }}</textarea></label>
+  <label class="block"><span class="block text-xs text-gray-500">Board seats to elect. Leave empty if there are only motions</span><input type="number" name="seats" min="1" max="7" value="{{ form.seats.value|default:'' }}" class="w-24 border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% include "voting/_error.html" with field=form.seats %}</label>
+  <label class="flex items-center gap-2"><input type="checkbox" name="rehearsal" x-model="rehearsal"> This is a rehearsal</label>
+  <label class="block" x-show="rehearsal"><span class="block text-xs text-gray-500">AS numbers of the networks that take part. Only they and administrators can see it</span><input name="rehearsal_asns" maxlength="300" value="{{ form.rehearsal_asns.value|default:'' }}" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% include "voting/_error.html" with field=form.rehearsal_asns %}</label>
+  <div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary">Save</button><a class="back-link" href="{% if vote %}{% url 'voting:manage' vote.pk %}{% else %}{% url 'voting:admin' %}{% endif %}">Cancel</a></div>
+</form>
+{% endblock %}

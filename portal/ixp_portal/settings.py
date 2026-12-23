@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     "gear.apps.GearConfig",
     "circuits.apps.CircuitsConfig",
     "work.apps.WorkConfig",
+    "voting.apps.VotingConfig",
 ]
 
 MIDDLEWARE = [
@@ -114,6 +115,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.template.context_processors.i18n",
                 "dashboard.adminnav.context",
+                "voting.nav.context",
             ],
         },
     },
@@ -301,6 +303,7 @@ LOGGING = {
         "gear": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "circuits": {"handlers": ["console"], "level": "INFO", "propagate": False},
         "work": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "voting": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
 

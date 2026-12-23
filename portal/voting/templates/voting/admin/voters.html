@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Voter list – {{ vote }} – SFMIX Portal{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-1">Voter list</h1>
+<p class="text-sm mb-4"><a class="back-link" href="{% url 'voting:manage' vote.pk %}">{{ vote }}</a></p>
+{% include "voting/_flash.html" %}
+{% if vote.settable %}<form method="post" action="{% url 'voting:roll_build' vote.pk %}" class="flex flex-wrap items-center gap-3 mb-4 text-sm">{% csrf_token %}<button class="nd-btn{% if not vote.roll_built_at %} nd-btn-primary{% endif %}">{% if vote.roll_built_at %}Build again{% else %}Build the list{% endif %}</button><span class="text-gray-500">{% if vote.roll_built_at %}Built {{ vote.roll_built_at|date:"Y-m-d H:i" }}. Building again undoes merges and splits.{% else %}Reads the voting members from NetBox and their organizations from PeeringDB.{% endif %}</span></form>{% endif %}
+{% if vote.undecided %}<div class="nd-alert crit mb-4"><div class="nd-alert-body"><b>Not decided:</b> {% for p in vote.undecided %}AS{{ p.asn }} {{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %}. Set “Voting member” on their tenants in NetBox, then build the list again.</div></div>{% endif %}
+{% if voters %}
+<p class="text-sm mb-2"><b>{{ voters|length }}</b> voter{{ voters|length|pluralize }}, a quorum of <b>{{ quorum }}</b>, and <b>{{ majority }}</b> votes to win a seat.</p>
+<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white mb-6"><table class="w-full text-sm">
+<thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">Organization</th><th class="px-3 py-2">Networks</th>{% if vote.settable %}<th class="px-3 py-2"></th>{% endif %}</tr></thead>
+<tbody class="wf-tbody">{% for v in voters %}<tr class="align-top"><td class="px-3 py-2">{{ v }}{% if v.note %}<span class="block text-xs text-gray-500">{{ v.note }}</span>{% endif %}</td>
+<td class="px-3 py-2">{% for n in v.networks.all %}<span class="block">AS{{ n.asn }} {{ n.name }}</span>{% endfor %}</td>
+{% if vote.settable %}<td class="px-3 py-2"><details><summary class="cursor-pointer text-xs text-gray-500">Change</summary>
+  <form method="post" action="{% url 'voting:voter_merge' v.pk %}" class="flex flex-wrap gap-2 mt-2">{% csrf_token %}<select name="into" required class="border border-gray-300 rounded-md px-2 py-1 bg-white"><option value="">Merge into…</option>{% for o in voters %}{% if o.pk != v.pk %}<option value="{{ o.pk }}">{{ o }}</option>{% endif %}{% endfor %}</select><input name="reason" required maxlength="200" placeholder="Reason" class="border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Merge</button></form>
+  {% if v.networks.all|length > 1 %}{% for n in v.networks.all %}<form method="post" action="{% url 'voting:network_split' n.pk %}" class="flex flex-wrap gap-2 mt-2">{% csrf_token %}<input name="reason" required maxlength="200" placeholder="Reason" class="border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Give AS{{ n.asn }} its own vote</button></form>{% endfor %}{% endif %}
+</details></td>{% endif %}</tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if left_out %}<h2 class="font-semibold mb-2">Connected, but not voting members</h2>
+<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white"><table class="w-full text-sm"><tbody class="wf-tbody">{% for p in left_out %}<tr><td class="px-3 py-2">AS{{ p.asn }} {{ p.name }}</td><td class="px-3 py-2">{{ p.why }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

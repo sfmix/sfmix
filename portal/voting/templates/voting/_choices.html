@@ -1,0 +1,5 @@
+{% for r in questions %}
+<div class="border-b border-gray-200 pb-3"><p class="font-semibold">{{ r.q.text }}</p>
+{% if r.q.is_election %}{% if r.chosen %}<ul class="list-disc pl-5">{% for c in r.chosen %}<li>{{ c }}{% if c.affiliation %} <span class="text-gray-500">{{ c.affiliation }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p>No candidate chosen</p>{% endif %}
+{% else %}<p>{{ r.answer }}</p>{% endif %}</div>
+{% endfor %}

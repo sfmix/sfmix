@@ -61,6 +61,12 @@
         choice_set: "participant_type Choices"
         required: true
         default: "Member"
+      # The portal builds the voter list for elections from this (design doc 023).
+      - name: voting_member
+        label: "Voting Member"
+        type: boolean
+        object_types: ["tenancy.tenant"]
+        description: "Has a vote as a member of SFMIX. Nonprofits on a free port do not. Empty: not decided, which blocks opening a vote"
 
       # dcim.interface: peering/backbone ports
       - name: dot1q_encapsulation_tag

@@ -1,0 +1,26 @@
+{% autoescape off %}{% if vote.rehearsal %}REHEARSAL: nothing here counts
+{% endif %}{{ vote }}
+
+Voting opened: {{ vote.opened_at|date:"Y-m-d H:i" }} Pacific
+Voting closed: {{ vote.closes_at|date:"Y-m-d H:i" }} Pacific
+Notice sent: {% if vote.notice_sent_on %}{{ vote.notice_sent_on|date:"Y-m-d" }}, {{ vote.notice_how }}{% else %}not recorded{% endif %}
+Certified: {% if vote.certified_at %}{{ vote.certified_at|date:"Y-m-d H:i" }} Pacific by {{ vote.certified_by.get_full_name|default:vote.certified_by.email }}{% else %}NOT YET CERTIFIED{% endif %}
+
+Voting members: {{ r.voters }}
+Ballots cast: {{ r.cast }}
+Quorum: {{ r.quorum }}, {% if r.quorate %}met{% else %}NOT MET{% endif %}
+{% for q in r.questions %}
+== {{ q.question.text }}
+{% if q.question.detail %}{{ q.question.detail }}
+{% endif %}Votes needed: {{ q.needed }} ({{ q.question.get_rule_display|lower }})
+{% if q.question.is_election %}{% for c in q.rows %}  {{ c.votes }}  {{ c.candidate }}{% if c.elected %}  ELECTED{% elif c.tied %}  TIED{% endif %}
+{% endfor %}Seats not won: {{ q.unfilled }}
+{% else %}For {{ q.yes }}, against {{ q.no }}, abstain {{ q.abstain }}: {% if q.passed %}PASSED{% else %}DID NOT PASS{% endif %}
+{% endif %}{% endfor %}
+== Voting members
+{% for v in voters %}{% if v.cast %}[voted] {% else %}[  -  ] {% endif %}{{ v }} ({% for n in v.networks.all %}AS{{ n.asn }}{% if not forloop.last %}, {% endif %}{% endfor %}){% if v.note %} {{ v.note }}{% endif %}
+{% endfor %}
+== Connected, but not voting members
+{% for p in vote.left_out %}AS{{ p.asn }} {{ p.name }}: {{ p.why }}
+{% empty %}None
+{% endfor %}{% endautoescape %}

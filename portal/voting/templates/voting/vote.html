@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ vote }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-2">{{ vote }}</h1>
+<p class="text-sm text-gray-500 mb-4">{% if vote.is_open %}Vote by {{ vote.closes_at|date:"l, F j, Y, g:i A" }} Pacific{% else %}Voting closed on {{ vote.closes_at|date:"F j, Y, g:i A" }} Pacific{% if not vote.certified_at %}. Results appear here once they are certified{% endif %}{% endif %}.</p>
+{% include "voting/_flash.html" %}
+{% for v in my_voters %}
+<div class="bg-white border border-gray-200 rounded-lg p-4 mb-3 text-sm flex flex-wrap items-center justify-between gap-3">
+  <div><b>{{ v }}</b> <span class="text-gray-500">{% for n in v.networks.all %}AS{{ n.asn }}{% if not forloop.last %}, {% endif %}{% endfor %}</span><br>
+  {% if v.cast %}{{ v.cast.name }} voted for AS{{ v.cast.asn }} on {{ v.cast.cast_at|date:"F j, g:i A" }}. Votes are final.{% elif vote.is_open %}Not voted yet. One vote for the whole organization.{% else %}Did not vote.{% endif %}</div>
+  {% if v.cast %}<a class="nd-btn" href="{% url 'voting:ballot' vote.pk v.pk %}">See the ballot</a>{% elif vote.is_open %}<a class="nd-btn nd-btn-primary" href="{% url 'voting:ballot' vote.pk v.pk %}">Vote</a>{% endif %}
+</div>
+{% endfor %}
+{% if results %}{% include "voting/_results.html" %}{% endif %}
+{% if vote.intro %}<div class="text-sm space-y-2 mb-4">{{ vote.intro|urlize|linebreaks }}</div>{% endif %}
+{% if vote.election and vote.is_open %}{% include "voting/_win.html" %}{% endif %}
+{% if vote.is_open %}<p class="text-sm mb-4">The vote counts if at least {{ vote.quorum }} of the {{ voter_count }} voting members take part.</p>{% endif %}
+{% include "voting/_questions.html" %}
+{% if is_vote_admin %}<p class="text-sm"><a class="back-link" href="{% url 'voting:manage' vote.pk %}">Manage this vote</a></p>{% endif %}
+{% endblock %}

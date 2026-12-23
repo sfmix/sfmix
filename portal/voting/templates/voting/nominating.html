@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ vote }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-2">{{ vote }}</h1>
+{% include "voting/_flash.html" %}
+{% if vote.intro %}<div class="text-sm space-y-2 mb-4">{{ vote.intro|urlize|linebreaks }}</div>{% endif %}
+<div class="bg-white border border-gray-200 rounded-lg p-4 space-y-3 text-sm">
+{% with e=vote.election %}
+{% if vote.seeking %}
+  <p>We are looking for candidates for <b>{{ e.seats }} seat{{ e.seats|pluralize }}</b> on the SFMIX board. You can come forward until <b>{{ vote.nominations_close|date:"F j, Y, g:i A" }} Pacific</b>.</p>
+  <p>Directors serve for four years. Please read the <a class="underline" href="https://sfmix.org/docs/SFMIX-Board-Member-Job-Description.pdf">board member job description</a> first.</p>
+{% else %}<p>The time for candidates to come forward has passed. Voting for {{ e.seats }} board seat{{ e.seats|pluralize }} has not opened yet.</p>{% endif %}
+{% endwith %}
+{% if mine and mine.status != "withdrawn" %}
+  <p><b>You are down as a candidate</b> ({{ mine.get_status_display|lower }}){% if mine.reason %}: {{ mine.reason }}{% endif %}.</p>
+  {% if vote.seeking %}<a class="nd-btn" href="{% url 'voting:candidacy' vote.pk %}">Change or withdraw</a>{% endif %}
+{% elif vote.seeking %}<a class="nd-btn nd-btn-primary" href="{% url 'voting:candidacy' vote.pk %}">Become a candidate</a>{% endif %}
+</div>
+{% if is_vote_admin %}<p class="mt-4 text-sm"><a class="back-link" href="{% url 'voting:manage' vote.pk %}">Manage this vote</a></p>{% endif %}
+{% endblock %}

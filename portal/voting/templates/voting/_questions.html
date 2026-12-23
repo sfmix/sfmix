@@ -1,0 +1,9 @@
+{% for r in questions %}
+<section class="bg-white border border-gray-200 rounded-lg p-4 mb-4 text-sm">
+  <h2 class="font-semibold text-base mb-1">{{ r.q.text }}</h2>
+  {% if r.q.detail %}<div class="space-y-2 mb-2">{{ r.q.detail|urlize|linebreaks }}</div>{% endif %}
+  {% if r.q.is_election %}<p class="text-gray-500 mb-2">{{ r.candidates|length }} candidate{{ r.candidates|length|pluralize }} for {{ r.q.seats }} seat{{ r.q.seats|pluralize }}.</p>
+  {% for c in r.candidates %}<div class="border-t border-gray-200 py-2"><b>{{ c }}</b>{% if c.affiliation %} <span class="text-gray-500">{{ c.affiliation }}</span>{% endif %}{% if c.statement %}<div class="mt-1 space-y-2">{{ c.statement|urlize|linebreaks }}</div>{% endif %}</div>{% endfor %}
+  {% else %}<p class="text-gray-500">To pass, it needs {{ r.q.get_rule_display|lower }}{% if r.q.rule == "all_members" %}: {{ majority }} votes{% endif %}.</p>{% endif %}
+</section>
+{% endfor %}

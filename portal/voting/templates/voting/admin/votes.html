@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Votes – SFMIX Portal{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3 mb-4"><h1 class="page-title text-2xl font-bold">Votes</h1><a href="{% url 'voting:vote_new' %}" class="nd-btn nd-btn-primary">New vote</a></div>
+{% include "voting/_flash.html" %}
+{% if votes %}<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white"><table class="w-full text-sm">
+<thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">Vote</th><th class="px-3 py-2">State</th><th class="px-3 py-2">Until</th><th class="px-3 py-2">Candidates to review</th></tr></thead>
+<tbody class="wf-tbody">{% for v in votes %}<tr><td class="px-3 py-2"><a class="lnk-name" href="{% url 'voting:manage' v.pk %}">{{ v }}</a>{% if v.rehearsal %} <span class="st-badge st-prov">Rehearsal</span>{% endif %}</td><td class="px-3 py-2">{{ v.phase }}</td><td class="px-3 py-2">{% if v.seeking %}{{ v.nominations_close|date:"Y-m-d H:i" }}{% elif v.closes_at %}{{ v.closes_at|date:"Y-m-d H:i" }}{% endif %}</td><td class="px-3 py-2">{{ v.to_review|default:"" }}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="text-sm text-gray-500">No votes yet.</p>{% endif %}
+{% endblock %}

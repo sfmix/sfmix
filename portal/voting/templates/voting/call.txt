@@ -1,0 +1,14 @@
+{% autoescape off %}Subject: Call for candidates: {{ vote }}
+
+SFMIX is looking for candidates for {{ election.seats }} seat{{ election.seats|pluralize }} on its board of directors.
+{% if vote.intro %}
+{{ vote.intro }}
+{% endif %}
+To become a candidate, sign in with your PeeringDB account and tell the voters about yourself:
+
+{{ link }}
+
+You can come forward, or change or withdraw your entry, until {{ vote.nominations_close|date:"l, F j, Y, g:i A" }} Pacific. If you cannot sign in, write to tech-c@sfmix.org and we will enter it for you.
+
+What directors do: https://sfmix.org/docs/SFMIX-Board-Member-Job-Description.pdf
+{% endautoescape %}

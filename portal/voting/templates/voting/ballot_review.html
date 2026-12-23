@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Review – {{ vote }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-3xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-4">Review the vote for {{ voter }}</h1>
+{% include "voting/_flash.html" %}
+<div class="nd-alert warn mb-4"><div class="nd-alert-body"><b>Not cast yet.</b> This is the one vote for {{ voter }}. Once you cast it, nobody can change it.</div></div>
+<form method="post" class="bg-white border border-gray-200 rounded-lg p-4 text-sm space-y-3">{% csrf_token %}
+  {% include "voting/_choices.html" %}
+  <p>Recorded as: {{ request.user.get_full_name|default:request.user.email }}, for AS{{ asn }}.</p>
+  {% for r in questions %}{% if r.q.is_election %}{% for c in r.chosen %}<input type="hidden" name="q{{ r.q.pk }}" value="{{ c.pk }}">{% endfor %}{% else %}<input type="hidden" name="q{{ r.q.pk }}" value="{{ r.choice }}">{% endif %}{% endfor %}
+  <input type="hidden" name="asn" value="{{ asn }}"><input type="hidden" name="authorized" value="yes">
+  <div class="flex items-center gap-3"><button class="nd-btn nd-btn-primary" name="step" value="cast">Cast this vote</button><button class="nd-btn" name="step" value="edit">Go back and change</button></div>
+</form>
+{% endblock %}

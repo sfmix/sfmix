@@ -1,0 +1,15 @@
+<section class="bg-white border border-gray-200 rounded-lg p-4 mb-4 text-sm">
+  <h2 class="font-semibold text-base mb-1">Results</h2>
+  <p class="mb-3">{{ results.cast }} of {{ results.voters }} voting members voted. The quorum is {{ results.quorum }}, so it was {% if results.quorate %}<b>met</b>{% else %}<b>not met</b>, and nothing passes{% endif %}.</p>
+  {% for r in results.questions %}
+  <h3 class="font-semibold mt-3 mb-1">{{ r.question.text }}</h3>
+  {% if r.question.is_election %}
+  <p class="text-gray-500 mb-1">{{ r.needed }} votes needed: a majority of all voting members.</p>
+  <table class="w-full"><thead class="text-left text-xs text-gray-500"><tr><th class="py-1">Candidate</th><th class="py-1">Votes</th><th class="py-1">Of ballots cast</th><th class="py-1">Of all members</th><th class="py-1"></th></tr></thead><tbody>
+  {% for c in r.rows %}<tr class="border-t border-gray-200"><td class="py-1">{{ c.candidate }}</td><td class="py-1 tabular-nums">{{ c.votes }}</td><td class="py-1 tabular-nums">{% if results.cast %}{% widthratio c.votes results.cast 100 %}%{% endif %}</td><td class="py-1 tabular-nums">{% widthratio c.votes results.voters 100 %}%</td><td class="py-1">{% if c.elected %}<span class="st-badge st-active">Elected</span>{% elif c.tied %}<span class="st-badge st-prov">Tied</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if r.tie %}<p class="mt-2">Candidates are tied for the last seat, which the board has to resolve.</p>{% endif %}
+  {% if r.unfilled and not r.tie %}<p class="mt-2">{{ r.unfilled }} seat{{ r.unfilled|pluralize:" was,s were" }} not won. The sitting director stays until a successor is elected, and the board can fill a vacancy (bylaws §4.18).</p>{% endif %}
+  {% else %}<p>For {{ r.yes }}, against {{ r.no }}, abstain {{ r.abstain }}. It needed {{ r.needed }} and {% if r.passed %}<b>passed</b>{% else %}<b>did not pass</b>{% endif %}.</p>{% endif %}
+  {% endfor %}
+</section>

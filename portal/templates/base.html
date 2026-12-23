@@ -110,6 +110,7 @@
       <a href="{% url 'ix_statistics' %}" class="site-nav-link">{% translate "Statistics" %}</a>
       <a href="{% url 'route_server_parity' %}" class="site-nav-link">{% translate "Route Servers" %}</a>
       <a href="{% url 'lan_events' %}" class="site-nav-link">{% translate "LAN Events" %}</a>
+      {% if show_votes %}<a href="{% url 'voting:mine' %}" class="site-nav-link">{% translate "Votes" %}</a>{% endif %}
       {% if user.is_authenticated %}
         <span class="text-white/60 hidden sm:flex items-center px-3">{{ user.email }}</span>
         {% if admin_menu %}

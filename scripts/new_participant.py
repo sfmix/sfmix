@@ -212,7 +212,7 @@ def main(
                 slug=f"as{new_participant_asn}",
                 description=peeringdb_asn_name,
                 tags=[{"slug": "ixp_participant"}],
-                custom_fields={"participant_type": "Member", "as_number": int(new_participant_asn)},
+                custom_fields={"participant_type": "Member", "voting_member": True, "as_number": int(new_participant_asn)},
             )
             tenant_msg = f"Created new tenant: {netbox_tenant['url']}"
     console.print(tenant_msg)

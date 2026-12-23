@@ -9,5 +9,6 @@ urlpatterns = [
     path("", include("mapbuild.urls")),
     path("", include("circuits.urls")),
     path("", include("work.urls")),
+    path("", include("voting.urls")),
     path("", include("dashboard.urls")),
 ]
