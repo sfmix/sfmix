@@ -1,6 +1,6 @@
 # 023 — Member voting
 
-Status: Design agreed 2026-12-23; being built. Portal work item 46 (was Jira WEB-5). The first use is the election of
+Status: Live since 2026-12-23; not rehearsed yet, and no vote created. Portal work item 46 (was Jira WEB-5). The first use is the election of
 directors for three seats, for which candidates are being sought now.
 
 ## Problem
@@ -251,6 +251,9 @@ things:
    form would refuse to save over a vote cast since it was loaded.
 
 ## Rollout
+
+Steps 1 to 3 were done on 2026-12-23. The live data gives 88 voters from 97 connected participants (89 voting
+networks), nobody undecided, a quorum of 9 and 45 votes to win a seat. The board has not reviewed the list yet.
 
 | Step | What | Done when |
 |---|---|---|
