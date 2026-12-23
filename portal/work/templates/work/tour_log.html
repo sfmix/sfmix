@@ -11,7 +11,7 @@
   <div class="flex items-center gap-3 mt-3">{% if tour.log_published_at %}<button class="nd-btn nd-btn-primary">Save</button><a class="back-link" href="{% url 'work:tour_log' tour.pk %}">Cancel</a>{% else %}<button name="publish" value="1" class="nd-btn nd-btn-primary">Publish</button><button class="nd-btn">Save the draft</button>{% endif %}</div></form>
 {% else %}<div class="bg-white border border-gray-200 rounded-lg p-4 text-sm break-words mb-3">{{ tour.log|urlize|linebreaksbr }}</div>
 {% if can_run_tour %}<p class="text-sm mb-6"><a class="back-link" href="?edit=1">Edit</a></p>{% endif %}{% endif %}
-{% if edit and can_run_tour and summary_on %}<section class="bg-white border border-gray-200 rounded-lg p-4 text-sm mb-6"><h2 class="text-sm font-semibold mb-1">Summary of the conversation</h2>
+{% if edit and can_run_tour and summary_on %}<section id="conversation" class="deep-link bg-white border border-gray-200 rounded-lg p-4 text-sm mb-6"><h2 class="flex items-center gap-2 text-sm font-semibold mb-1">Summary of the conversation {% include "dashboard/_section_link.html" with id="conversation" %}</h2>
 <p class="text-xs text-gray-500 mb-2">Written by a language model from the messages below. Check it before you use it.</p>
 {% if tour.summary %}<div id="summary" class="whitespace-pre-wrap break-words mb-3">{{ tour.summary }}</div>{% endif %}
 {% if writing %}<p class="mb-3">It is being written. Save what you typed, then reload in a minute.</p>{% elif tour.summary_note %}<p class="text-amber-700 mb-3">{{ tour.summary_note }}</p>{% elif not tour.summary %}<p class="text-gray-500 mb-3">None yet. After a tour closes it takes a minute or two.</p>{% endif %}
@@ -30,7 +30,7 @@
 })();
 </script>{% endif %}
 {% if can_edit %}<p class="text-sm mb-6">Found something new? <a class="back-link" href="{% url 'work:split' %}?{% for s in stops %}site={{ s.site }}&amp;{% endfor %}">Add work items from a list</a>.</p>{% endif %}
-{% if messages %}<h2 class="text-sm font-semibold mb-2">From its Slack channel</h2>
+{% if messages %}<section id="slack" class="deep-link"><h2 class="flex items-center gap-2 text-sm font-semibold mb-2">From its Slack channel {% include "dashboard/_section_link.html" with id="slack" %}</h2>
 <ol class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 text-sm">{% for m in messages %}<li class="px-3 py-2 break-words{% if m.thread != m.ts %} pl-8{% endif %}"><b>{{ m.author }}</b> <time class="text-xs text-gray-500" datetime="{{ m.at|date:'c' }}">{{ m.at|date:"Y-m-d H:i" }}</time>{% if m.text %}<div>{{ m.text|urlize|linebreaksbr }}</div>{% endif %}
-{% for f in m.files.all %}{% if f.image_type %}<a href="{% url 'work:tour_file' f.key %}"><img src="{% url 'work:tour_file' f.key %}" alt="{{ f.name }}" loading="lazy" class="max-h-64 rounded-md mt-2"></a>{% else %}<a class="back-link block mt-1" href="{% url 'work:tour_file' f.key %}">{{ f.name }}</a> <span class="text-xs text-gray-500">{{ f.size|filesizeformat }}</span>{% endif %}{% endfor %}</li>{% endfor %}</ol>{% endif %}
+{% for f in m.files.all %}{% if f.image_type %}<a href="{% url 'work:tour_file' f.key %}"><img src="{% url 'work:tour_file' f.key %}" alt="{{ f.name }}" loading="lazy" class="max-h-64 rounded-md mt-2"></a>{% else %}<a class="back-link block mt-1" href="{% url 'work:tour_file' f.key %}">{{ f.name }}</a> <span class="text-xs text-gray-500">{{ f.size|filesizeformat }}</span>{% endif %}{% endfor %}</li>{% endfor %}</ol></section>{% endif %}
 {% endblock %}

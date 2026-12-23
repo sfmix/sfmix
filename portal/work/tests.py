@@ -1,5 +1,6 @@
 """Work tracker tests (design doc 022, step 1). All people and items are synthetic."""
 import datetime
+import re
 import shutil
 import tempfile
 import time
@@ -516,6 +517,17 @@ class TourTests(Base):
         r = self.client.post("/admin/work/items/%d/status/" % i.pk, {"status": "done", "next": url})
         self.assertEqual(r["Location"], url)
         self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_section_links_have_targets(self):
+        t = self.tour([self.item(codes=["scl02"])], note="Bring lunch")
+        stop = "stop-%d" % t.stops.first().pk
+        for path, some in (("", {"notes", "stops", stop, "items", "packing", "history", "people", "schedule"}),
+                           ("day/", {"packing", stop})):
+            html = self.client.get("/admin/work/tours/%d/%s" % (t.pk, path)).content.decode()
+            links = re.findall(r'class="nd-anchor" href="#([^"]*)"', html)
+            self.assertLessEqual(some, set(links))
+            for i in links:
+                self.assertEqual(html.count(' id="%s"' % i), 1, i)
 
     def test_close_returns_what_was_left(self):
         done, left = self.item("done", ["scl02"]), self.item("left", ["scl02"])

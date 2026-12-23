@@ -367,6 +367,9 @@ body {
   to   { box-shadow: 0 0 0 3px transparent; }
 }
 .nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-panel:target { animation: nd-target-flash 2.5s ease-out 1; }
+/* The same for sections of other pages, below the sticky nav. */
+.deep-link { scroll-margin-top: 5rem; }
+.deep-link:target { animation: nd-target-flash 2.5s ease-out 1; }
 /* Trailing sections can't scroll to the top of a short page. While a section is
    targeted, append a viewport-tall spacer *after* the footer: the footer still
    sits right under the content, but there's room to scroll the target up. */
