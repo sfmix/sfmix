@@ -92,13 +92,15 @@ Grafana uses.
 
 `directory.tf` defines the service account the portal reads the operator groups
 with (design doc 022). After the first `terraform apply`, put its key in the
-Ansible vault without printing it, then deploy the portal:
+Ansible vault without printing it (run from the repo root), add `import` blocks for
+the new resources, then deploy the portal:
 
 ```bash
 ssh login.sfmix.org "docker exec authentik-server-1 ak shell -c \
   \"from authentik.core.models import Token; print(Token.objects.get(identifier='portal-directory').key)\"" \
   2>/dev/null | tail -1 | tr -d '\n' \
-  | ansible-vault encrypt_string --stdin-name ixp_portal_authentik_directory_token \
+  | ansible-vault encrypt_string --vault-password-file ~/.sfmix_ansible_vault \
+      --stdin-name ixp_portal_authentik_directory_token \
   >> ansible/inventory/host_vars/portal.sfmix.org.yml
 ```
 
