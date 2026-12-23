@@ -246,6 +246,7 @@ The `work` app (`/admin/work/`, design doc 022) holds work items, the parts they
 IX Administrators and IX Volunteers only (`work/policy.py`). Attachments are on the `db` volume. `AUTHENTIK_DIRECTORY_TOKEN`
 turns on the hourly operator directory sync; without it, people appear once they open the work pages.
 `SLACK_BOT_TOKEN` gives each tour a private Slack channel and saves it daily (`work/slack.py`); without it nothing is sent.
+`WORK_LLM_KEY` turns on summaries of the saved conversation (`work/summary.py`).
 Part types, spares and places are in NetBox (`work/stock.py`), written with `NETBOX_STOCK_TOKEN`. With
 `LG_USE_FIXTURES=true` an in-memory stand-in is used (`work/devmock/netbox.py`).
 

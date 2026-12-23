@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import equipment, policy, sites, slack, stock, visitlog
+from . import equipment, policy, sites, slack, stock, summary, visitlog
 from .directory import me
 from .models import (ItemSite, Operator, PartNeed, Tour, TourAnswer, TourEvent, TourFile, TourPerson, TourStop,
                      WorkItem)
@@ -503,7 +503,8 @@ def visit_log(request, pk):
     t = get_object_or_404(Tour, pk=pk, status=Tour.DONE)
     return _render(request, "work/tour_log.html", {
         "tour": t, "stops": [s for s in t.stops.all() if s.site],
-        "messages": t.messages.prefetch_related("files"), "edit": "edit" in request.GET or not t.log_published_at})
+        "messages": t.messages.prefetch_related("files"), "edit": "edit" in request.GET or not t.log_published_at,
+        "summary_on": summary.on() and t.messages.exists(), "writing": request.session.pop("work_summary", None) == t.pk})
 
 
 @require_POST
@@ -525,6 +526,16 @@ def visit_log_save(request, pk):
             _say(t, request, "log published")
     _flash(request, "ok", "Published." if first else "Saved.")
     return redirect("work:tour_log", pk=pk)
+
+
+@require_POST
+@policy.require_tour_runner
+def summarize(request, pk):
+    """Ask for a summary, or a new one."""
+    t = get_object_or_404(Tour, pk=pk, status=Tour.DONE)
+    summary.queue(t.pk)
+    request.session["work_summary"] = t.pk
+    return redirect(reverse("work:tour_log", args=[pk]) + "?edit=1")
 
 
 @policy.require_viewer

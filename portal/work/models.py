@@ -53,6 +53,8 @@ class Tour(models.Model):
     slack_error = models.CharField(max_length=200, blank=True, help_text="What Slack last refused; empty when all is well")
     copied_at = models.DateTimeField(null=True, blank=True, help_text="When its channel was last saved here")
     log = models.TextField(blank=True, help_text="The visit log: drafted on closing, then edited")
+    summary = models.TextField(blank=True, help_text="Of its conversation, by a language model (summary.py)")
+    summary_note = models.CharField(max_length=200, blank=True, help_text="Why there is no new summary")
     log_published_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -126,6 +128,7 @@ class TourMessage(models.Model):
     ts = models.CharField(max_length=32, help_text="Slack's id for it")
     thread = models.CharField(max_length=32, help_text="ts of the message it answers, or its own")
     author = models.CharField(max_length=200)
+    by_bot = models.BooleanField(default=False)
     at = models.DateTimeField()
     text = models.TextField(blank=True)
 

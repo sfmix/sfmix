@@ -344,6 +344,11 @@ AUTHENTIK_URL = os.environ.get("AUTHENTIK_URL", "https://login.sfmix.org")
 AUTHENTIK_DIRECTORY_TOKEN = os.environ.get("AUTHENTIK_DIRECTORY_TOKEN", "").strip()
 # Busy times on the tour poll (static/js/poll-calendar.js). Public, not a secret. Empty: not offered.
 GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+# Summaries of tour conversations (work/summary.py): any service with OpenAI-style chat
+# completions. On OpenRouter, only hosts that keep no data are used. Empty key: off.
+WORK_LLM_URL = os.environ.get("WORK_LLM_URL", "https://openrouter.ai/api/v1/chat/completions").strip()
+WORK_LLM_MODEL = os.environ.get("WORK_LLM_MODEL", "anthropic/claude-sonnet-5.6").strip()
+WORK_LLM_KEY = os.environ.get("WORK_LLM_KEY", "").strip()
 # Tours in Slack (work/slack.py). Empty token: nothing is ever sent.
 SLACK_BOT_TOKEN = os.environ.get("SLACK_BOT_TOKEN", "").strip()
 WORK_SLACK_CHANNEL = os.environ.get("WORK_SLACK_CHANNEL", "").strip()

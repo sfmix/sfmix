@@ -153,7 +153,9 @@ conversation. SFMIX runs no inference service, so this uses an outside one:
 - It starts on donated OpenRouter credits. If it proves useful, SFMIX may get Google Gemini credits through its existing
   accounts. The endpoint, model and key are settings, so switching is not a code change.
 - On OpenRouter, each request sets `zdr: true`, which limits it to providers that keep no data.
-- Only the text of the tour channel is sent, never photos or files. The channel's pinned message says so.
+- Only the text of the tour channel is sent, with who wrote it and when; never photos or files. The channel's pinned message says so.
+- The summary waits beside the draft until the organizer adds it, so it never overwrites their typing and is never published
+  unread. It can be written again.
 - With no key, no credits, or a failed request, the draft has the facts alone and the organizer writes the rest. Closing a
   tour never waits on the model.
 
@@ -263,7 +265,8 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 **Step 2, so far.** Live 2026-12-22: tours, the poll painted by hand, calendar links, packing list, day page, closing,
 the Slack channel with its daily copy, and the visit log drafted from the facts. Slack is still on the test channel.
 Busy times from Google are on the poll for test users.
-Next: a client in the sfmix.org organization, and the summary of the conversation, which needs an OpenRouter key.
+The conversation is
+summarized by Claude Sonnet 5.6 through OpenRouter. Next: a client in the sfmix.org organization, and one real tour.
 
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused

@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from . import directory, files, sites, slack, stock, tasks
+from . import directory, files, sites, slack, stock, summary, tasks
 from .devmock.netbox import FakeNetBox
 from .models import Attachment, ItemLink, ItemSite, Operator, PartNeed, Tour, TourAnswer, TourFile, TourStop, WorkItem
 from .views import split_lines
@@ -32,7 +32,7 @@ def _views():
 
 
 TOUR_VIEWS = ("tour", "tour_edit", "tour_items", "stop_add", "tour_people", "poll", "tour_schedule", "tour_cancel",
-              "tour_close", "tour_day", "tour_pack", "tour_ics", "tour_log", "tour_log_save", "tour_slack")
+              "tour_close", "tour_day", "tour_pack", "tour_ics", "tour_log", "tour_log_save", "tour_slack", "tour_summary")
 
 
 class Base(TestCase):
@@ -693,6 +693,62 @@ class VisitLogTests(Base):
         self.assertContains(self.client.get(url), "It worked.")
         self.assertContains(self.client.get("/admin/work/sites/"), "ast visit 2027-01-15", count=2)
         self.assertEqual(self.client.get("/admin/work/tours/%d/" % t.pk).status_code, 200)
+
+
+@override_settings(WORK_LLM_KEY="k", WORK_LLM_URL="https://openrouter.ai/api/v1/chat/completions")
+class SummaryTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.login()
+        self.t = Tour.objects.create(name="South Bay", status="done", days=["2027-01-15"], log="What happened:\n\n",
+                                     starts_at=timezone.now(), closed_at=timezone.now(),
+                                     organizer=Operator.objects.create(email="bo@example.org", name="Bo"))
+        for n, (text, bot) in enumerate((("The shelf is in.", False), ("This channel is saved", True), ("", False))):
+            self.t.messages.create(ts="%d.0" % n, thread="0.0", author="Bo", at=timezone.now(), text=text, by_bot=bot)
+        self.sent = []
+
+    def run_with(self, status=200, body=None, **choice):
+        def post(url, **kw):
+            self.sent.append((url, kw))
+            return httpx.Response(status, json=body or {"choices": [{"finish_reason": "stop"} | choice]})
+        with mock.patch("work.summary.httpx.post", post):
+            summary.write(self.t.pk)
+        self.t.refresh_from_db()
+
+    def test_sends_only_peoples_text_and_only_to_hosts_that_keep_nothing(self):
+        self.run_with(message={"content": " Bo fitted the shelf. "})
+        self.assertEqual((self.t.summary, self.t.log), ("Bo fitted the shelf.", "What happened:\n\n"))
+        url, kw = self.sent[0]
+        self.assertEqual(kw["json"]["provider"], {"zdr": True, "data_collection": "deny"})
+        self.assertRegex(kw["json"]["messages"][1]["content"], r"^\[[-0-9 :]+\] Bo: The shelf is in\.$")
+        self.assertContains(self.client.get("/admin/work/tours/%d/log/" % self.t.pk), "Bo fitted the shelf.")
+
+    def test_every_failure_is_a_note_and_keeps_the_last_summary(self):
+        self.run_with(message={"content": "Good."})
+        ok = {"content": "x"}
+        for kw, note in (({"status": 402, "body": {"error": {"code": 402}}}, "credits"), ({"message": ok, "finish_reason": "length"}, "finish"),
+                         ({"message": {"content": None}}, "finish"), ({"body": {"error": {"code": 502}}}, "refused"),
+                         ({"message": ok, "error": {"code": 502}}, "refused")):
+            with self.assertLogs("work"):
+                self.run_with(**kw)
+            self.assertIn(note, self.t.summary_note)
+            self.assertEqual(self.t.summary, "Good.")
+        self.run_with(message={"content": "NOTHING"})
+        self.assertIn("say nothing", self.t.summary_note)
+
+    def test_no_conversation_sends_nothing(self):
+        self.t.messages.filter(by_bot=False).delete()
+        self.run_with()
+        self.assertEqual(self.sent, [])
+
+    def test_queued_on_closing_only_with_a_key(self):
+        for key, n in (("k", 1), ("", 0)):
+            with override_settings(WORK_LLM_KEY=key), mock.patch("django_q.tasks.async_task") as task:
+                self.post("tour_summary", self.t.pk)
+                self.assertEqual(task.call_count, n)
+                with mock.patch("work.slack._client"):
+                    slack.update(self.t.pk, "closed", "https://p.example/")
+                self.assertEqual(task.call_count, 2 * n)
 
 
 class FileTests(Base):

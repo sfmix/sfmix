@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
-from . import files, policy
+from . import files, policy, summary
 from .models import Operator, Tour, TourFile, TourMessage
 
 log = logging.getLogger("work")
@@ -27,6 +27,9 @@ ANNOUNCE = {"proposed": "New tour proposed", "scheduled": "Tour scheduled", "can
 # Slack's own notices about the channel, not conversation.
 NOISE = {"channel_join", "channel_leave", "channel_topic", "channel_purpose", "channel_name", "channel_archive",
          "channel_unarchive", "pinned_item", "unpinned_item"}
+
+LLM_NOTICE = ("When the tour closes, the text of the messages, with names but never photos or files, goes to an outside language "
+              "model that keeps no data, to draft a summary. ")
 
 
 class SlackError(Exception):
@@ -100,6 +103,8 @@ def update(pk, what, link):
             if what in ("closed", "retry"):
                 attempt("Saving the messages", lambda: copy(c, t))
     Tour.objects.filter(pk=pk).update(slack_error=errors[0][:200] if errors else "")
+    if what == "closed":
+        summary.queue(pk)
     return errors or "ok"
 
 
@@ -125,7 +130,7 @@ def _make_channel(client, tour, link):
     tour.save(update_fields=["slack_channel"])
     said = _call(client, "chat.postMessage", channel=tour.slack_channel, text=(
         "This channel is for the tour <%s|%s>. Its messages and photos are saved in the portal every day, and stay with "
-        "the visit log. Never post access codes or ID details here." % (link, _escape(tour.name))))
+        "the visit log. %sNever post access codes or ID details here." % (link, _escape(tour.name), LLM_NOTICE if summary.on() else "")))
     _call(client, "pins.add", channel=tour.slack_channel, timestamp=said["ts"])
 
 
@@ -175,6 +180,7 @@ def copy(client, tour):
         saved, _ = TourMessage.objects.update_or_create(tour=tour, ts=ts, defaults={
             "thread": m.get("thread_ts") or ts, "text": _plain(m.get("text", ""), who),
             "author": (who(m["user"]) if m.get("user") else m.get("username") or "A bot")[:200],
+            "by_bot": bool(m.get("bot_id")),
             "at": datetime.datetime.fromtimestamp(float(ts), datetime.timezone.utc)})
         for f in m.get("files", []):
             _save_file(client, saved, f)

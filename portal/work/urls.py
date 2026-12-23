@@ -41,6 +41,7 @@ urlpatterns = [
     path("admin/work/tours/<int:pk>/tour.ics", tours.ics, name="tour_ics"),
     path("admin/work/tours/<int:pk>/log/", tours.visit_log, name="tour_log"),
     path("admin/work/tours/<int:pk>/log/save/", tours.visit_log_save, name="tour_log_save"),
+    path("admin/work/tours/<int:pk>/summary/", tours.summarize, name="tour_summary"),
     path("admin/work/tours/<int:pk>/slack/", tours.slack_retry, name="tour_slack"),
     path("admin/work/tour-files/<uuid:key>/", tours.tour_file, name="tour_file"),
     path("admin/work/people/<int:pk>/slack/", tours.slack_id, name="slack_id"),

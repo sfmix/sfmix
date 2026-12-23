@@ -7,10 +7,28 @@
 {% include "work/_flash.html" %}
 {% if edit and can_run_tour %}<form method="post" action="{% url 'work:tour_log_save' tour.pk %}" class="bg-white border border-gray-200 rounded-lg p-4 text-sm mb-6">{% csrf_token %}
   {% if not tour.log_published_at %}<p class="text-xs text-gray-500 mb-2">The portal filled in what it knows. Add what happened, then publish it.</p>{% endif %}
-  <textarea name="log" rows="22" required aria-label="Visit log" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ tour.log }}</textarea>
+  <textarea name="log" id="log" rows="22" required aria-label="Visit log" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ tour.log }}</textarea>
   <div class="flex items-center gap-3 mt-3">{% if tour.log_published_at %}<button class="nd-btn nd-btn-primary">Save</button><a class="back-link" href="{% url 'work:tour_log' tour.pk %}">Cancel</a>{% else %}<button name="publish" value="1" class="nd-btn nd-btn-primary">Publish</button><button class="nd-btn">Save the draft</button>{% endif %}</div></form>
 {% else %}<div class="bg-white border border-gray-200 rounded-lg p-4 text-sm break-words mb-3">{{ tour.log|urlize|linebreaksbr }}</div>
 {% if can_run_tour %}<p class="text-sm mb-6"><a class="back-link" href="?edit=1">Edit</a></p>{% endif %}{% endif %}
+{% if edit and can_run_tour and summary_on %}<section class="bg-white border border-gray-200 rounded-lg p-4 text-sm mb-6"><h2 class="text-sm font-semibold mb-1">Summary of the conversation</h2>
+<p class="text-xs text-gray-500 mb-2">Written by a language model from the messages below. Check it before you use it.</p>
+{% if tour.summary %}<div id="summary" class="whitespace-pre-wrap break-words mb-3">{{ tour.summary }}</div>{% endif %}
+{% if writing %}<p class="mb-3">It is being written. Save what you typed, then reload in a minute.</p>{% elif tour.summary_note %}<p class="text-amber-700 mb-3">{{ tour.summary_note }}</p>{% elif not tour.summary %}<p class="text-gray-500 mb-3">None yet. After a tour closes it takes a minute or two.</p>{% endif %}
+<div class="flex flex-wrap items-center gap-3">{% if tour.summary %}<button type="button" id="use-summary" class="nd-btn">Add to the log</button>{% endif %}{% if not writing %}<form method="post" action="{% url 'work:tour_summary' tour.pk %}" onsubmit="return !window.logChanged || confirm('This leaves the page. Lose what you typed?')">{% csrf_token %}<button class="nd-btn">{% if tour.summary %}Write it again{% else %}Write one{% endif %}</button></form>{% endif %}</div></section>
+<script>
+(() => {
+  const box = document.getElementById('log'), use = document.getElementById('use-summary');
+  box.addEventListener('input', () => { window.logChanged = true; });
+  use?.addEventListener('click', () => {
+    const text = document.getElementById('summary').textContent.trim(), head = 'What happened:\n';
+    const at = box.value.indexOf(head);
+    box.value = at < 0 ? box.value.trimEnd() + '\n\n' + text + '\n'
+      : box.value.slice(0, at + head.length) + text + '\n\n' + box.value.slice(at + head.length).trimStart();
+    window.logChanged = true; use.disabled = true; use.textContent = 'Added'; box.focus();
+  });
+})();
+</script>{% endif %}
 {% if can_edit %}<p class="text-sm mb-6">Found something new? <a class="back-link" href="{% url 'work:split' %}?{% for s in stops %}site={{ s.site }}&amp;{% endfor %}">Add work items from a list</a>.</p>{% endif %}
 {% if messages %}<h2 class="text-sm font-semibold mb-2">From its Slack channel</h2>
 <ol class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 text-sm">{% for m in messages %}<li class="px-3 py-2 break-words{% if m.thread != m.ts %} pl-8{% endif %}"><b>{{ m.author }}</b> <time class="text-xs text-gray-500" datetime="{{ m.at|date:'c' }}">{{ m.at|date:"Y-m-d H:i" }}</time>{% if m.text %}<div>{{ m.text|urlize|linebreaksbr }}</div>{% endif %}
