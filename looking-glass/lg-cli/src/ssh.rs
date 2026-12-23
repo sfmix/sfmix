@@ -58,20 +58,18 @@ pub async fn run(
         }
     };
 
-    let config = server::Config {
-        methods: pk_and_kbd(),
-        keys: vec![key],
-        // Transport backstop for dead connections only; user idleness is
-        // enforced by IdleWatch. A minute past the user-idle timeout so the
-        // watchdog's notice wins the race.
-        inactivity_timeout: ctx.idle_timeout().map(|d| d + Duration::from_secs(60)),
-        // Clients walk through every agent identity before reaching the looking-glass
-        // cert (and we reject all non-cert keys), so this constant-time rejection delay
-        // is paid once per offered key. Keep it short: auth here is cert-or-anonymous,
-        // there's no secret to brute-force, so a long delay only punishes normal logins.
-        auth_rejection_time: Duration::from_millis(150),
-        ..Default::default()
-    };
+    let mut config = server::Config::default();
+    config.methods = pk_and_kbd();
+    config.keys = vec![key];
+    // Transport backstop for dead connections only; user idleness is
+    // enforced by IdleWatch. A minute past the user-idle timeout so the
+    // watchdog's notice wins the race.
+    config.inactivity_timeout = ctx.idle_timeout().map(|d| d + Duration::from_secs(60));
+    // Clients walk through every agent identity before reaching the looking-glass
+    // cert (and we reject all non-cert keys), so this constant-time rejection delay
+    // is paid once per offered key. Keep it short: auth here is cert-or-anonymous,
+    // there's no secret to brute-force, so a long delay only punishes normal logins.
+    config.auth_rejection_time = Duration::from_millis(150);
 
     let oidc = auth.map(|a| &a.oidc);
     let shared = Arc::new(Shared {

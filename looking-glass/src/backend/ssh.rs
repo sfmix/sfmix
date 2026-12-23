@@ -113,12 +113,10 @@ pub(crate) async fn ssh_connect(config: &DeviceConfig) -> Result<client::Handle<
     // large as the per-device command timeout.
     let inactivity_timeout =
         Duration::from_secs(config.command_timeout_secs.max(INACTIVITY_FLOOR_SECS));
-    let russh_config = client::Config {
-        inactivity_timeout: Some(inactivity_timeout),
-        keepalive_interval: Some(KEEPALIVE_INTERVAL),
-        keepalive_max: KEEPALIVE_MAX,
-        ..Default::default()
-    };
+    let mut russh_config = client::Config::default();
+    russh_config.inactivity_timeout = Some(inactivity_timeout);
+    russh_config.keepalive_interval = Some(KEEPALIVE_INTERVAL);
+    russh_config.keepalive_max = KEEPALIVE_MAX;
 
     let mut session = timeout(
         CONNECT_TIMEOUT,

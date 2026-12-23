@@ -25,7 +25,7 @@ axum = "0.8"
 pnet = "0.35"
 libc = "0.2"
 lg-types = { path = "../lg-types" }
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 tempfile = "3"

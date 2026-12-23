@@ -57,7 +57,7 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    // jsonwebtoken 10 routes RSA/EC verification through a process-level
+    // jsonwebtoken routes RSA/EC verification through a process-level
     // CryptoProvider. With more than one backend compiled into the dependency
     // graph (aws-lc-rs via rustls, ring via russh) it cannot auto-select one
     // and panics the worker thread on the first token verification — surfacing
