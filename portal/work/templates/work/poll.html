@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load static %}
 {% block title %}Dates for {{ tour }} – SFMIX Portal{% endblock %}
 {% block container_class %}max-w-4xl{% endblock %}
 {% block content %}
@@ -6,6 +6,7 @@
 .poll-cell { touch-action: none; user-select: none; min-height: 2.75rem; }
 .poll-cell[data-a=yes] { background: rgba(22,163,74,.38); } .poll-cell[data-a=maybe] { background: rgba(234,179,8,.38); } .poll-cell[data-a=no] { background: rgba(220,38,38,.28); }
 .poll-cell:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.poll-cell[data-busy]:not([data-busy=""]) { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(120,120,120,.22) 6px 8px); }
 .poll-brush[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: 1px; }
 </style>
 <h1 class="page-title text-2xl font-bold mb-1">When can you come?</h1>
@@ -14,9 +15,10 @@
 {{ mine|json_script:"poll-mine" }}
 <form method="post" id="poll" class="mb-6">{% csrf_token %}<input type="hidden" name="answers">
   <div class="flex flex-wrap items-center gap-2 mb-3 text-sm" role="group" aria-label="Answer to paint">{% for k, l in answers %}<button type="button" class="nd-btn poll-brush poll-cell" data-brush="{{ k }}" data-a="{{ k }}" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}">{{ l }}</button>{% endfor %}<button type="button" class="nd-btn poll-brush" data-brush="" aria-pressed="false">Clear</button></div>
+  {% if google_client %}<div id="poll-google" data-client="{{ google_client }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 text-sm"><button type="button" class="nd-btn">Show my Google Calendar</button><span role="status" class="text-xs text-gray-500">Only busy times, only in this tab. The portal never sees them.</span></div>{% endif %}
   <div class="grid border border-gray-200 rounded-lg bg-white overflow-hidden text-sm" style="grid-template-columns: 6rem repeat(3, 1fr)">
     <div class="px-2 py-2"></div>{% for p, l in parts %}<div class="px-2 py-2 text-xs text-gray-500">{{ l }}</div>{% endfor %}
-    {% for d in days %}<div class="px-2 py-2 border-t border-gray-200 text-xs flex items-center">{{ d.day|date:"D M j" }}</div>{% for s in d.slots %}<button type="button" class="poll-cell border-t border-l border-gray-200 px-2 text-xs text-left" data-key="{{ s.key }}" data-label="{{ d.day|date:'l F j' }}, {{ s.label|lower }}" title="{% if s.yes %}Yes: {{ s.yes|join:', ' }}. {% endif %}{% if s.maybe %}If needed: {{ s.maybe|join:', ' }}. {% endif %}{% if s.no %}No: {{ s.no|join:', ' }}.{% endif %}">{% if s.yes %}{{ s.yes|length }} yes{% endif %}{% if s.maybe %} {{ s.maybe|length }} if needed{% endif %}</button>{% endfor %}{% endfor %}
+    {% for d in days %}<div class="px-2 py-2 border-t border-gray-200 text-xs flex items-center">{{ d.day|date:"D M j" }}</div>{% for s in d.slots %}<button type="button" class="poll-cell border-t border-l border-gray-200 px-2 text-xs text-left" data-key="{{ s.key }}" data-from="{{ s.from|stringformat:'d' }}" data-to="{{ s.to|stringformat:'d' }}" data-label="{{ d.day|date:'l F j' }}, {{ s.label|lower }}" title="{% if s.yes %}Yes: {{ s.yes|join:', ' }}. {% endif %}{% if s.maybe %}If needed: {{ s.maybe|join:', ' }}. {% endif %}{% if s.no %}No: {{ s.no|join:', ' }}.{% endif %}">{% if s.yes %}{{ s.yes|length }} yes{% endif %}{% if s.maybe %} {{ s.maybe|length }} if needed{% endif %}<span class="poll-busy block text-gray-500"></span></button>{% endfor %}{% endfor %}
   </div>
   <div class="flex items-center gap-3 mt-3"><button class="nd-btn nd-btn-primary">Save my answers</button><span id="poll-dirty" class="text-xs text-gray-500" hidden>Not saved yet</span></div>
 </form>
@@ -29,7 +31,7 @@
   const show = c => {
     const a = mine[c.dataset.key] || '';
     c.dataset.a = a;
-    c.setAttribute('aria-label', c.dataset.label + ': ' + (names[a] || 'no answer') + '. ' + c.title);
+    c.setAttribute('aria-label', c.dataset.label + ': ' + (names[a] || 'no answer') + '. ' + (c.dataset.busy || '') + c.title);
   };
   const cells = form.querySelectorAll('[data-key]');
   cells.forEach(show);
@@ -43,13 +45,15 @@
     form.querySelectorAll('[data-brush]').forEach(x => x.setAttribute('aria-pressed', x === b));
   }));
   cells.forEach(c => {
+    c.addEventListener('busy', () => show(c));
     c.addEventListener('pointerdown', e => { if (e.button) return; painting = true; c.releasePointerCapture(e.pointerId); paint(c); });
     c.addEventListener('click', e => { if (!e.detail) paint(c); });  // the keyboard
   });
-  document.addEventListener('pointermove', e => { if (painting) paint(document.elementFromPoint(e.clientX, e.clientY)); });
+  document.addEventListener('pointermove', e => { if (painting) paint(document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-key]')); });
   ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, () => { painting = false; }));
   form.addEventListener('submit', () => { dirty = false; form.elements.answers.value = JSON.stringify(mine); });
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 })();
 </script>
+{% if google_client %}<script defer src="{% static 'js/poll-calendar.js' %}"></script>{% endif %}
 {% endblock %}

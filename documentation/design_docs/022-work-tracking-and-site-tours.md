@@ -110,20 +110,21 @@ paint:
 
 - It asks only for free/busy times (`calendar.freebusy`), never event titles.
 - It runs entirely in the browser. The short-lived access token and the busy times stay in that tab, never reach the
-  portal, and are gone when the tab closes. There is no stored connection to revoke.
+  portal, and are gone when the tab closes. The page gives the access back to Google as soon as it has read the times, so
+  no connection is left behind, and connecting again asks again.
+- It reads the main calendar only. Listing a person's other calendars would need a broader permission.
 - Only the answers a person paints are saved. Nothing is filled in for them.
 
 **Into your calendar.** A scheduled tour offers an "Add to Google Calendar" link and an `.ics` file. Neither needs any
 access to the calendar, so the portal never asks for permission to write.
 
 This needs a Google OAuth client. Most volunteers keep their calendar in a personal or work Google account, and only the
-most active have an `sfmix.org` one, so the app must be registered as external, not internal to our Workspace. Google shows a
-warning screen for external apps it has not reviewed if they ask for sensitive access, and caps them at 100 users. That cap
-is enough for us; if the warning puts people off, we can submit the app for review. Some employers block outside apps, so
+most active have an `sfmix.org` one, so the app must be registered as external, not internal to our Workspace. Google lists `calendar.freebusy` as
+non-sensitive, so a published app needs no review, has no cap on users and shows no warning. Some employers block outside apps, so
 painting by hand must always work as well.
 
-To settle in step 2: whether Google counts `calendar.freebusy` as sensitive, that `calendar.freebusy` works from the browser with our client, and whether Google's
-own script is needed. If it is, only the poll page loads it, after a click.
+Google's own script is needed, and may not be self-hosted. Only the poll page loads it, after a click. The client lives in a
+test project outside the sfmix.org organization for now, so only listed test users can connect.
 
 **People.** Each person is on site or supporting remotely. The page warns when an item needs more people than are coming.
 
@@ -261,7 +262,8 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 
 **Step 2, so far.** Live 2026-12-22: tours, the poll painted by hand, calendar links, packing list, day page, closing,
 the Slack channel with its daily copy, and the visit log drafted from the facts. Slack is still on the test channel.
-Next: busy times from Google and the summary of the conversation, which need a Google OAuth client and an OpenRouter key.
+Busy times from Google are on the poll for test users.
+Next: a client in the sfmix.org organization, and the summary of the conversation, which needs an OpenRouter key.
 
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused

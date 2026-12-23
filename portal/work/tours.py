@@ -24,6 +24,7 @@ from .views import _flash, _live, _location, _log, _next, _render, send_file
 
 MAX_DAYS = 62
 STARTS = {"am": "09:00", "pm": "13:00", "eve": "18:00"}
+WINDOWS = {"am": (8, 12), "pm": (12, 17), "eve": (17, 21)}  # Pacific hours a calendar is checked against
 
 
 def _say(tour, request, what, old="", new=""):
@@ -308,6 +309,11 @@ def _tally(tour):
     return ranked, [o for o in Operator.objects.filter(active=True) if o.pk not in answered], slots
 
 
+def _window(day, part):
+    """The start and end of a part of a day, in JavaScript's milliseconds."""
+    return [int(datetime.datetime.combine(day, datetime.time(h), policy.PACIFIC).timestamp() * 1000) for h in WINDOWS[part]]
+
+
 @policy.require_tour_editor
 def poll(request, pk):
     t = get_object_or_404(Tour, pk=pk)
@@ -328,10 +334,15 @@ def poll(request, pk):
         return redirect("work:poll", pk=pk)
     ranked, waiting, slots = _tally(t)
     mine = {"%s/%s" % (a.day.isoformat(), a.part): a.answer for a in t.answers.filter(operator=me(request))}
-    return _render(request, "work/poll.html", {
-        "tour": t, "parts": TourAnswer.PARTS, "answers": TourAnswer.ANSWERS, "mine": mine, "ranked": ranked[:8],
+    for s in slots.values():
+        s["from"], s["to"] = _window(s["day"], s["part"])
+    page = _render(request, "work/poll.html", {
+        "google_client": settings.GOOGLE_OAUTH_CLIENT_ID, "tour": t, "parts": TourAnswer.PARTS, "answers": TourAnswer.ANSWERS, "mine": mine, "ranked": ranked[:8],
         "waiting": waiting, "days": [{"day": datetime.date.fromisoformat(d), "slots": [
             slots[d, p] | {"key": "%s/%s" % (d, p)} for p, _ in TourAnswer.PARTS]} for d in t.days]})
+    if settings.GOOGLE_OAUTH_CLIENT_ID:
+        page["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"  # so Google's window can answer
+    return page
 
 
 # ── Scheduling and the calendar ─────────────────────────────────────────────

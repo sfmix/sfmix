@@ -45,6 +45,10 @@ We may utilize usage analytics tools such as Google Analytics or PostHog to unde
 
 If you pick light or dark mode, a `sfmix-theme` cookie on `sfmix.org` remembers that choice for a year, so it carries across our sites (sfmix.org, lg.sfmix.org, portal.sfmix.org, ip.sfmix.org). It holds only the word `light` or `dark` and is never used to identify you.
 
+### Google Calendar, for SFMIX Operators
+
+SFMIX administrators and volunteers can choose to show their Google Calendar busy times while answering a poll for a site visit in our portal. The portal asks Google only for the times they are busy, never for event titles or details. Those times are read and shown in their own browser, are never sent to or stored by SFMIX, and are used for nothing else. The access is given back to Google straight after use.
+
 ## Data Retention
 
 - **Participant contact information** is retained for the duration of the participant's connection to the exchange and for a reasonable period afterward for billing and legal purposes.
@@ -63,4 +67,4 @@ We do not sell, rent, or share personal or organizational information with third
 
 Questions about this policy can be directed to [tech-c@sfmix.org](mailto:tech-c@sfmix.org).
 
-*Last updated: May 2026*
+*Last updated: December 2026*

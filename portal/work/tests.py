@@ -443,6 +443,16 @@ class TourTests(Base):
         for bad in ("", "[]", "7", '{"x": "yes"}'):
             self.assertEqual(self.client.post(url, {"answers": bad}).status_code, 400, bad)
 
+    def test_poll_offers_a_calendar_only_with_a_client(self):
+        url = "/admin/work/tours/%d/poll/" % self.tour().pk
+        for client, header in (("", "same-origin"), ("c.apps.example", "same-origin-allow-popups")):
+            with override_settings(GOOGLE_OAUTH_CLIENT_ID=client):
+                r = self.client.get(url)
+            self.assertEqual(r["Cross-Origin-Opener-Policy"], header)
+            self.assertEqual(b"poll-calendar.js" in r.content, bool(client))
+        # 08:00 to 12:00 Pacific on 2027-01-15
+        self.assertContains(r, 'data-from="1800028800000" data-to="1800043200000"')
+
     def test_schedule_adds_who_said_yes_and_makes_calendar_entries(self):
         t = self.tour()
         self.answers(t, self.bo, d15_am="yes")

@@ -342,6 +342,8 @@ WORK_FILES_DIR = os.environ.get("WORK_FILES_DIR", str(BASE_DIR / "db" / "work" /
 # once they open the work pages.
 AUTHENTIK_URL = os.environ.get("AUTHENTIK_URL", "https://login.sfmix.org")
 AUTHENTIK_DIRECTORY_TOKEN = os.environ.get("AUTHENTIK_DIRECTORY_TOKEN", "").strip()
+# Busy times on the tour poll (static/js/poll-calendar.js). Public, not a secret. Empty: not offered.
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip()
 # Tours in Slack (work/slack.py). Empty token: nothing is ever sent.
 SLACK_BOT_TOKEN = os.environ.get("SLACK_BOT_TOKEN", "").strip()
 WORK_SLACK_CHANNEL = os.environ.get("WORK_SLACK_CHANNEL", "").strip()
