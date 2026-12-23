@@ -123,8 +123,8 @@ most active have an `sfmix.org` one, so the app must be registered as external, 
 non-sensitive, so a published app needs no review, has no cap on users and shows no warning. Some employers block outside apps, so
 painting by hand must always work as well.
 
-Google's own script is needed, and may not be self-hosted. Only the poll page loads it, after a click. The client lives in a
-test project outside the sfmix.org organization for now, so only listed test users can connect.
+Google's own script is needed, and may not be self-hosted. Only the poll page loads it, after a click. The client is
+published, so any Google account can connect, but its project is outside the sfmix.org organization for now.
 
 **People.** Each person is on site or supporting remotely. The page warns when an item needs more people than are coming.
 
@@ -264,7 +264,7 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 
 **Step 2, so far.** Live 2026-12-22: tours, the poll painted by hand, calendar links, packing list, day page, closing,
 the Slack channel with its daily copy, and the visit log drafted from the facts. Messages go
-to `#operations`. Busy times from Google are on the poll for test users. The conversation is summarized by Claude Sonnet 5.6 through OpenRouter. Next: a client in the sfmix.org organization, and one real tour.
+to `#operations`. Busy times from Google are on the poll. The conversation is summarized by Claude Sonnet 5.6 through OpenRouter. Next: a client in the sfmix.org organization, and one real tour.
 
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused
