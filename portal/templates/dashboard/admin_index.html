@@ -2,32 +2,37 @@
 {% load i18n %}
 {% block title %}{% translate "Admin" %} – SFMIX Portal{% endblock %}
 
+{% block container_class %}max-w-[1800px]{% endblock %}
+
 {% block content %}
 <h1 class="page-title text-2xl font-bold mb-1">{% translate "Admin" %}</h1>
 <p class="text-sm text-gray-500 mb-6">{% translate "Operator pages you can open. SFMIX operators only." %}</p>
 
-{% for group, rows in groups %}
-<section class="mb-8">
-  <h2 class="text-xs uppercase tracking-wide text-gray-500 font-semibold mb-3">{{ group }}</h2>
-  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-    {% for item, kids in rows %}
-    <div class="admin-card bg-white border border-gray-200 rounded-lg p-4 flex flex-col">
-      <a href="{{ item.url }}" class="admin-card-title text-base font-semibold">{{ item.label }}</a>
-      <p class="text-sm text-gray-500 mt-1">{{ item.blurb }}</p>
-      {% if kids %}
-      <ul class="mt-3 pt-3 border-t border-gray-100 space-y-2">
-        {% for k in kids %}
-        <li>
-          <a href="{{ k.url }}" class="admin-card-link text-sm font-medium">{{ k.label }}</a>
-          {% with n=k.badge %}{% if n %}<span class="admin-tab-badge ml-1">{% blocktranslate count n=n %}{{ n }} to review{% plural %}{{ n }} to review{% endblocktranslate %}</span>{% endif %}{% endwith %}
-          <p class="text-xs text-gray-500">{{ k.blurb }}</p>
-        </li>
-        {% endfor %}
-      </ul>
-      {% endif %}
-    </div>
-    {% endfor %}
-  </div>
-</section>
-{% endfor %}
+{# One column per section, side by side: a section is one card however many pages it has. #}
+<div class="grid gap-4 sm:grid-cols-2{% if groups|length > 2 %} xl:grid-cols-4{% endif %}">
+  {% for group, rows in groups %}
+  <section class="admin-card bg-white border border-gray-200 rounded-lg p-4">
+    <h2 class="text-xs uppercase tracking-wide text-gray-500 font-semibold mb-3">{{ group }}</h2>
+    <ul class="space-y-4">
+      {% for item, kids in rows %}
+      <li>
+        <a href="{{ item.url }}" class="admin-card-title text-base font-semibold">{{ item.label }}</a>
+        <p class="text-sm text-gray-500">{{ item.blurb }}</p>
+        {% if kids %}
+        <ul class="mt-3 pl-3 border-l border-gray-200 space-y-3">
+          {% for k in kids %}
+          <li>
+            <a href="{{ k.url }}" class="admin-card-link text-sm font-medium">{{ k.label }}</a>
+            {% with n=k.badge %}{% if n %}<span class="admin-tab-badge ml-1">{% blocktranslate count n=n %}{{ n }} to review{% plural %}{{ n }} to review{% endblocktranslate %}</span>{% endif %}{% endwith %}
+            <p class="text-sm text-gray-500">{{ k.blurb }}</p>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
 {% endblock %}
