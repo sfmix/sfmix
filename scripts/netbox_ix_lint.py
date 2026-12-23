@@ -254,6 +254,18 @@ def check_participant_has_ports(netbox: pynetbox.core.api.Api) -> None:
             )
 
 
+def check_participant_has_voting_member(netbox: pynetbox.core.api.Api) -> None:
+    # Empty means nobody has decided, and the portal will not open a vote until
+    # someone does (design doc 023). False is an answer.
+    print("[!!] Check that each participant is marked as a voting member or not")
+    for participant in netbox.tenancy.tenants.filter(tag="ixp_participant"):
+        if participant.custom_fields.get("voting_member") is None:
+            print(
+                f"Participant {participant.name} has no `voting_member` set (yes or no)",
+                url_strip_api(participant.url),
+            )
+
+
 def check_participant_has_ips(netbox: pynetbox.core.api.Api) -> None:
     print("[!!] Check that each participant has some `peering_lan_ip` IPs")
     for participant in netbox.tenancy.tenants.filter(tag="ixp_participant"):
@@ -406,6 +418,7 @@ def netbox_lint(operator_config: Dict[str, str]) -> None:
     check_peering_subinterface_parent_has_no_participant(netbox=netbox)
     check_participant_ports_have_services(netbox=netbox)
     check_participant_has_ports(netbox=netbox)
+    check_participant_has_voting_member(netbox=netbox)
     check_participant_has_ips(netbox=netbox)
     check_ixp_participant_ip_tenant(netbox=netbox)
     check_site_metadata(netbox=netbox)

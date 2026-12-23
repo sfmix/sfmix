@@ -191,7 +191,7 @@ All "normal" IXP Participant-Tenants are tagged with the Netbox Tag "IXP Partici
 
 - `as_number`: The numeric AS number in decimal form
 - `participant_type`: A selection choice field: Member, Exempt or Infrastructure
-- `voting_member`: Whether the participant has a vote as a member. Exempt participants differ: members whose services offset their fee vote, nonprofits on a free port do not. Empty means not decided, and the portal will not open a vote until it is ([design doc 023](design_docs/023-member-voting.md)). Say why in a journal entry when setting it by hand
+- `voting_member`: Whether the participant has a vote as a member. Exempt participants differ: members whose services offset their fee vote, nonprofits on a free port do not. Empty means not decided, and the portal will not open a vote until it is ([design doc 023](design_docs/023-member-voting.md)). `scripts/netbox_ix_lint.py` lists participants where it is empty. Say why in a journal entry when setting it by hand
 
 ### Physical Sites
 

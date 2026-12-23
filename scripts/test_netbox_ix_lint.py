@@ -2,9 +2,13 @@
 
     cd scripts && pipenv run python -m unittest test_netbox_ix_lint
 """
+import contextlib
+import io
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
-from netbox_ix_lint import site_metadata_problems
+from netbox_ix_lint import check_participant_has_voting_member, site_metadata_problems
 
 
 def site(slug, site_id, status="active", presence="peering", pk=None, **overrides):
@@ -112,6 +116,22 @@ class SiteMetadataTests(unittest.TestCase):
     def test_presence_as_choice_object(self):
         sites = [site("tst01", 1, sfmix_presence={"value": "peering", "label": "Peering"})]
         self.assertEqual(site_metadata_problems(sites, []), [])
+
+
+class VotingMemberTests(unittest.TestCase):
+    def test_only_undecided_participants_are_reported(self):
+        fields = {"AS64496": {"voting_member": True}, "AS64497": {"voting_member": False},
+                  "AS64498": {"voting_member": None}, "AS64499": {}}
+        netbox = mock.Mock()
+        netbox.tenancy.tenants.filter.return_value = [
+            SimpleNamespace(name=n, custom_fields=cf, url="https://netbox.example.net/api/tenancy/tenants/1/")
+            for n, cf in fields.items()]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            check_participant_has_voting_member(netbox)
+        netbox.tenancy.tenants.filter.assert_called_once_with(tag="ixp_participant")
+        reported = [line.split()[1] for line in out.getvalue().splitlines()[1:]]
+        self.assertEqual(reported, ["AS64498", "AS64499"])
 
 
 if __name__ == "__main__":
