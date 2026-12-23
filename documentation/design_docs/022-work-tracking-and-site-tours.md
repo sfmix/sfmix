@@ -264,10 +264,8 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 | 4 | Links to the rest: open items on circuit pages, received pledges (doc 010) into stock | |
 
 **Step 2, so far.** Live 2026-12-22: tours, the poll painted by hand, calendar links, packing list, day page, closing,
-the Slack channel with its daily copy, and the visit log drafted from the facts. Slack is still on the test channel.
-Busy times from Google are on the poll for test users.
-The conversation is
-summarized by Claude Sonnet 5.6 through OpenRouter. Next: a client in the sfmix.org organization, and one real tour.
+the Slack channel with its daily copy, and the visit log drafted from the facts. Messages go
+to `#operations`. Busy times from Google are on the poll for test users. The conversation is summarized by Claude Sonnet 5.6 through OpenRouter. Next: a client in the sfmix.org organization, and one real tour.
 
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused

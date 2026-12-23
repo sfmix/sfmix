@@ -55,10 +55,9 @@ ixp_portal_authentik_directory_token: !vault |
 # Busy times on the tour poll (doc 022). A test client outside the sfmix.org organization, for
 # listed test users only; replace it with the sfmix.org project's client.
 ixp_portal_google_oauth_client_id: 708799191641-f08v9bakjk86orlrejco42utdi5km2nr.apps.googleusercontent.com
-# Tours (doc 022): announcements go to the test channel, #test-tour, until step 2 is
-# accepted. Then this becomes #operations and the prefix "tour-".
-ixp_portal_work_slack_channel: C0CUZFDHD1U
-ixp_portal_work_slack_tour_prefix: test-tour-
+# Tours (doc 022): announcements and visit logs go to #operations.
+ixp_portal_work_slack_channel: C0592DQSNP3
+ixp_portal_work_slack_tour_prefix: tour-
 ixp_portal_slack_bot_token: !vault |
           $ANSIBLE_VAULT;1.1;AES256
           37313731386631346232323235386534323863363266653365626635323961343564313436663565
