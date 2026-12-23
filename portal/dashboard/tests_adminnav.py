@@ -26,7 +26,8 @@ NOT_PAGES = {
     "circuits:shared_risk_run", "circuits:shared_risk_add", "circuits:shared_risk_decide",
     "circuits:basemap_check", "circuits:basemap_dev_tile", "circuits:basemap_tile",
     "mapbuild:rebuild", "admin_index",
-    "work:item_status", "work:comment_add", "work:need_add", "work:need_edit", "work:link_add",
+    "work:item_status", "work:item_take", "work:spare_add", "work:spare_count", "work:spare_edit",
+    "work:comment_add", "work:need_add", "work:need_edit", "work:link_add",
     "work:link_delete", "work:attach", "work:attachment", "work:attachment_delete",
 }
 

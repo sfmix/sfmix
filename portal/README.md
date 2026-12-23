@@ -245,6 +245,8 @@ The docker-compose health check hits `localhost:8000` which isn't in `ALLOWED_HO
 The `work` app (`/admin/work/`, design doc 022) holds work items, the parts they need, and the equipment list for a trip.
 IX Administrators and IX Volunteers only (`work/policy.py`). Attachments are on the `db` volume. `AUTHENTIK_DIRECTORY_TOKEN`
 turns on the hourly operator directory sync; without it, people appear once they open the work pages.
+Part types, spares and places are in NetBox (`work/stock.py`), written with `NETBOX_STOCK_TOKEN`. With
+`LG_USE_FIXTURES=true` an in-memory stand-in is used (`work/devmock/netbox.py`).
 
 ## Environment Variables
 

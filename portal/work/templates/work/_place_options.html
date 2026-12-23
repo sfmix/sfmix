@@ -1,0 +1,1 @@
+<option value="">{{ blank|default:"Choose a place" }}</option>{% for g, opts in places %}<optgroup label="{{ g }}">{% for v, l in opts %}<option value="{{ v }}"{% if v == place %} selected{% endif %}>{{ l }}</option>{% endfor %}</optgroup>{% endfor %}

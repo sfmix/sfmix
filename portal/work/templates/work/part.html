@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-4xl{% endblock %}
+{% block content %}
+<h1 class="page-title text-2xl font-bold break-words mb-1">{{ name }}</h1>
+<p class="text-sm mb-4">{% if type.tool %}<span class="st-badge st-infra">Tool</span> {% endif %}{% if type %}<a class="back-link" href="{{ type.url }}">{% if type.profile %}{{ type.profile }}{% else %}Device{% endif %} in NetBox</a>{% else %}<span class="text-gray-500">No longer in NetBox.</span>{% endif %}</p>
+{% include "work/_flash.html" %}{% include "work/_down.html" %}
+<h2 class="text-sm font-semibold mb-2">Spares</h2>
+{% if spares %}<div class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 mb-4">{% for s in spares %}
+  <div class="px-3 py-3 text-sm"><div class="flex flex-wrap gap-x-3 mb-2"><b class="tabular-nums">{{ s.quantity }}</b> <span class="grow">{{ s.place }}{% if s.serial %} · <span class="font-mono text-xs">{{ s.serial }}</span>{% endif %}{% if s.note %} · {{ s.note }}{% endif %}</span><a class="back-link text-xs" href="{{ s.url }}{% if not s.device %}changelog/{% endif %}">{% if s.device %}Edit in NetBox{% else %}History{% endif %}</a></div>
+  {% if can_edit and not down and not s.device %}<div class="flex flex-wrap items-center gap-2">
+    {% if not s.serial %}<form method="post" action="{% url 'work:spare_count' %}" class="flex items-center gap-2">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><input type="hidden" name="was-{{ s.id }}" value="{{ s.quantity }}"><input type="number" min="0" name="n-{{ s.id }}" value="{{ s.quantity }}" aria-label="Count" class="w-20 border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Save count</button></form>{% endif %}
+    {% if s.quantity %}<form method="post" action="{% url 'work:spare_edit' s.id %}" class="flex flex-wrap items-center gap-2">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><input type="hidden" name="was" value="{{ s.quantity }}">{% if s.serial %}<input type="hidden" name="quantity" value="1">{% else %}<input type="number" min="1" max="{{ s.quantity }}" name="quantity" value="{{ s.quantity }}" aria-label="How many to move" class="w-20 border border-gray-300 rounded-md px-2 py-1 bg-white">{% endif %}<select name="place" required aria-label="Move to" class="max-w-48 border border-gray-300 rounded-md px-2 py-1 bg-white">{% include "work/_place_options.html" with blank="Move to…" %}</select><button class="nd-btn">Move</button></form>{% endif %}
+    <form method="post" action="{% url 'work:spare_edit' s.id %}" onsubmit="return confirm('Remove this record of {{ s.quantity }}? Use this when it was installed or is gone.')">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><input type="hidden" name="was" value="{{ s.quantity }}"><button name="delete" value="1" class="text-xs text-red-700 hover:underline">Remove</button></form></div>{% endif %}</div>{% endfor %}</div>
+{% else %}<p class="text-sm text-gray-500 mb-4">None recorded.</p>{% endif %}
+{% if can_edit and not down and type and not type.device %}<form method="post" action="{% url 'work:spare_add' %}" class="flex flex-wrap items-end gap-2 text-sm mb-6">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><input type="hidden" name="key" value="{{ key }}">
+  <label><span class="block text-xs text-gray-500">Qty</span><input type="number" name="quantity" min="1" value="1" class="w-20 border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <label><span class="block text-xs text-gray-500">Place</span><select name="place" required class="border border-gray-300 rounded-md px-2 py-1 bg-white">{% include "work/_place_options.html" with blank="Where?" %}</select></label>
+  <label><span class="block text-xs text-gray-500">Serial (if it has one)</span><input name="serial" maxlength="50" class="w-40 border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <label class="grow"><span class="block text-xs text-gray-500">Note</span><input name="note" maxlength="200" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <button class="nd-btn">Add spares</button></form>{% endif %}
+{% if needs %}<h2 class="text-sm font-semibold mb-2">Needed for</h2><ul class="text-sm space-y-1">{% for n in needs %}<li>{{ n.quantity }} for <a class="back-link" href="{% url 'work:item' n.item_id %}">#{{ n.item_id }} {{ n.item.title }}</a> · {{ n.get_state_display|lower }}{% if n.location_name %} · {{ n.location_name }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

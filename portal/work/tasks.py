@@ -1,4 +1,4 @@
-"""Django-Q2 schedule: the hourly directory sync (directory.py)."""
+"""Django-Q2 schedule: the hourly directory sync (directory.py) and part names from NetBox."""
 import logging
 
 log = logging.getLogger("work")
@@ -9,7 +9,25 @@ TASK_FUNC = "work.tasks.sync_directory"
 
 def sync_directory():
     from . import directory
-    return directory.sync()
+    try:
+        refresh_part_names()
+    finally:
+        result = directory.sync()
+    return result
+
+
+def refresh_part_names():
+    """Follow renames in NetBox."""
+    from . import stock
+    from .models import PartNeed
+    have = stock.load(fresh=True)
+    if have["down"]:
+        return
+    for t in have["types"].values():
+        PartNeed.objects.filter(part_key=t["key"]).exclude(part_name=t["label"], is_tool=t["tool"]).update(
+            part_name=t["label"], is_tool=t["tool"])
+    for x in have["locations"].values():
+        PartNeed.objects.filter(location_id=x["id"]).exclude(location_name=x["label"]).update(location_name=x["label"])
 
 
 def ensure_schedule():

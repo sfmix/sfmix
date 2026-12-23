@@ -12,8 +12,9 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import get_resolver, reverse
 
-from . import directory, files, sites
-from .models import (Attachment, ItemLink, ItemSite, Operator, Part, PartNeed, Place, WorkItem)
+from . import directory, files, sites, stock, tasks
+from .devmock.netbox import FakeNetBox
+from .models import Attachment, ItemLink, ItemSite, Operator, PartNeed, WorkItem
 from .views import split_lines
 
 ADMIN, VOLUNTEER, PARTICIPANT = ["IX Administrators"], ["IX Volunteers"], ["as64496"]
@@ -34,11 +35,18 @@ class Base(TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         o = override_settings(
-            WORK_FILES_DIR=tmp, LG_USE_FIXTURES=False,
+            WORK_FILES_DIR=tmp, LG_USE_FIXTURES=False, NETBOX_STOCK_TOKEN="t",
+            CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}},
             STORAGES={"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}})
         o.enable()
         self.addCleanup(o.disable)
         p = mock.patch("work.sites.all_sites", return_value=SITES)
+        p.start()
+        self.addCleanup(p.stop)
+        cache.clear()
+        self.netbox, real = FakeNetBox(), httpx.Client
+        p = mock.patch("work.stock.httpx.Client",
+                       lambda **kw: real(**kw | {"transport": httpx.MockTransport(self.netbox)}))
         p.start()
         self.addCleanup(p.stop)
         self.user = get_user_model().objects.create_user("ada@example.org", "ada@example.org", first_name="Ada",
@@ -57,6 +65,9 @@ class Base(TestCase):
             ItemSite.objects.create(item=i, site=c)
         return i
 
+    def need(self, item, key="module:1", name="LC-LC 3 m", **kw):
+        return PartNeed.objects.create(item=item, part_key=key, part_name=name, **kw)
+
     def post(self, view, pk=None, /, **data):
         return self.client.post(reverse("work:" + view, args=[pk] if pk else []), data)
 
@@ -73,10 +84,9 @@ class PolicyTests(Base):
     def test_operators_only(self):
         i = self.item()
         a = Attachment.objects.create(item=i, name="x.txt", size=1)
-        part = Part.objects.create(name="LC-LC 3 m")
-        n = PartNeed.objects.create(item=i, part=part)
+        n = self.need(i)
         link = ItemLink.objects.create(item=i, kind="url", ref="https://example.org/")
-        pks = {"part_edit": part.pk, "need_edit": n.pk, "link_delete": link.pk, "attachment": a.key,
+        pks = {"part": "module:1", "need_edit": n.pk, "link_delete": link.pk, "attachment": a.key,
                "attachment_delete": a.key}
         urls = [reverse("work:" + p.name, args=[pks.get(p.name, i.pk)] if "<" in str(p.pattern) else [])
                 for p in _views()]
@@ -103,10 +113,9 @@ class PolicyTests(Base):
     def test_pages_render_and_are_not_stored(self):
         self.login()
         i = self.item(codes=["scl02"], needs_visit=True, due="2020-01-01", status="blocked", blocked_reason="parts")
-        part = Part.objects.create(name="LC-LC 3 m")
-        PartNeed.objects.create(item=i, part=part, quantity=2, place=Place.objects.first())
+        self.need(i, quantity=2, location_id=1, location_name="fmt01 Storage")
         for url in ("/admin/work/", "/admin/work/sites/", "/admin/work/equipment/?site=scl02", "/admin/work/parts/",
-                    "/admin/work/parts/%d/" % part.pk, "/admin/work/new/?site=scl02", "/admin/work/split/",
+                    "/admin/work/parts/?place=1", "/admin/work/parts/module:1/", "/admin/work/parts/device:1/", "/admin/work/new/?site=scl02", "/admin/work/split/",
                     "/admin/work/items/%d/" % i.pk, "/admin/work/items/%d/edit/" % i.pk):
             r = self.client.get(url)
             self.assertEqual(r.status_code, 200, url)
@@ -249,57 +258,127 @@ class PartTests(Base):
 
     def test_typing_a_name_reuses_or_adds(self):
         i = self.item()
-        self.post("need_add", i.pk, part="LC-LC 3 m", quantity=2)
-        self.post("need_add", i.pk, part=" lc-lc  3 M", quantity=1)
-        self.post("need_add", i.pk, part="Fiber scope", kind="tool")
-        self.assertEqual([(p.name, p.kind) for p in Part.objects.all()],
-                         [("Fiber scope", "tool"), ("LC-LC 3 m", "consumed")])
-        self.assertEqual(i.needs.count(), 3)
+        self.post("need_add", i.pk, part=" lc-lc  3 M", quantity=2)
+        self.post("need_add", i.pk, part="q.100", quantity=1)
+        self.post("need_add", i.pk, part="Fiber scope", kind="Tool")
+        self.assertEqual([(n.part_key, n.part_name, n.is_tool) for n in i.needs.all()],
+                         [("module:3", "Acme Q.100 (QSFP28 100GBASE-LR4)", False), ("module:104", "Fiber scope", True),
+                          ("module:1", "LC-LC 3 m", False)])
+        self.assertEqual(self.netbox.messages, ["Ada Example, in the portal: new part"])
 
     def test_need_state_and_place(self):
         i = self.item()
-        n = PartNeed.objects.create(item=i, part=Part.objects.create(name="optic"))
-        self.post("need_edit", n.pk, quantity=2, state="on-hand", place="site:scl02")
+        n = self.need(i, name="optic")
+        self.post("need_edit", n.pk, quantity=2, state="on-hand", place="2")
         n.refresh_from_db()
-        self.assertEqual((n.quantity, n.state, str(n.place)), (2, "on-hand", "scl02 cabinet"))
-        self.assertEqual(i.events.get().new, "2 × optic, on hand, scl02 cabinet")
+        self.assertEqual((n.quantity, n.state, n.location_id, n.location_name), (2, "on-hand", 2, "scl02 Cabinet"))
+        self.assertEqual(i.events.get().new, "2 × optic, on hand, scl02 Cabinet")
         r = self.client.post(reverse("work:need_edit", args=[n.pk]), {"delete": "1", "next": "https://evil.example/"})
         self.assertTrue(r["Location"].startswith("/admin/work/"))
         self.assertEqual(i.needs.count(), 0)
 
-    def test_equipment_sums_consumed_and_takes_the_largest_tool(self):
-        cord, scope = Part.objects.create(name="cord"), Part.objects.create(name="scope", kind="tool")
+    def test_equipment_sums_parts_and_takes_the_largest_tool(self):
         for k, (qty, state) in enumerate([(2, "needed"), (2, "on-hand"), (2, "ordered")]):
             i = self.item("job %d" % k, ["scl02"], needs_visit=True)
-            PartNeed.objects.create(item=i, part=cord, quantity=qty, state=state)
-            PartNeed.objects.create(item=i, part=scope, quantity=1, state="packed" if k else "needed")
+            self.need(i, name="cord", quantity=qty, state=state)
+            self.need(i, "module:2", "scope", is_tool=True, state="packed" if k else "needed")
         remote = self.item("remote", ["scl02"])
-        PartNeed.objects.create(item=remote, part=cord, quantity=50)
-        done = self.item("done", ["scl02"], needs_visit=True, status="done")
-        PartNeed.objects.create(item=done, part=cord, quantity=50)
+        self.need(remote, name="cord", quantity=50)
+        self.need(self.item("done", ["scl02"], needs_visit=True, status="done"), name="cord", quantity=50)
 
         def rows(qs):
-            return [(r["part"].name, r["total"], r["to_get"])
+            return [(r["name"], r["total"], r["to_get"])
                     for r in self.client.get("/admin/work/equipment/?" + qs).context["rows"]]
         self.assertEqual(rows("site=scl02"), [("cord", 6, 2), ("scope", 1, 0)])
         self.assertEqual(rows("site=scl02&all=1"), [("cord", 56, 52), ("scope", 1, 0)])
         self.assertEqual(rows("item=%d" % remote.pk), [("cord", 50, 50)])
         self.assertEqual(rows(""), [])
+        self.assertContains(self.client.get("/admin/work/equipment/?site=scl02"), "40 at fmt01 Storage")
 
     def test_an_item_at_two_chosen_sites_counts_once(self):
-        i = self.item(codes=["scl02", "sfo02"], needs_visit=True)
-        PartNeed.objects.create(item=i, part=Part.objects.create(name="optic"), quantity=2)
+        self.need(self.item(codes=["scl02", "sfo02"], needs_visit=True), quantity=2)
         r = self.client.get("/admin/work/equipment/?site=scl02&site=sfo02")
         self.assertEqual(r.context["rows"][0]["total"], 2)
 
-    def test_rename_merges(self):
-        keep, dup = Part.objects.create(name="LC-LC 3 m"), Part.objects.create(name="3m LC patch")
-        PartNeed.objects.create(item=self.item(), part=dup, quantity=4)
-        self.post("part_edit", dup.pk, name="lc-lc 3 m", kind="consumed")
-        self.assertEqual(Part.objects.get(), keep)
-        self.assertEqual(keep.needs.get().quantity, 4)
-        self.post("part_edit", keep.pk, delete="1")
-        self.assertEqual(Part.objects.count(), 1)
+    def test_renames_in_netbox_are_followed(self):
+        n = self.need(self.item(), location_id=3, location_name="Ada")
+        self.netbox.modules[0]["model"] = "LC-LC patch, 3 m"
+        self.netbox.locations[0]["description"] = "the spares room"
+        tasks.refresh_part_names()
+        n.refresh_from_db()
+        self.assertEqual((n.part_name, n.location_name), ("LC-LC patch, 3 m", "Ada Example"))
+        self.assertEqual(stock.load()["locations"][1]["label"], "fmt01 Storage (the spares room)")
+
+
+class SpareTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def spares(self):
+        return sorted((a["module_type"]["id"], a["storage_location"]["id"], a["custom_fields"]["quantity"], a["serial"])
+                      for a in self.netbox.assets.values())
+
+    def flash(self):
+        return self.client.get("/admin/work/parts/").context["flash"]
+
+    def test_parts_page_lists_spares_devices_and_needs_but_not_the_library(self):
+        self.need(self.item(), quantity=5)
+        rows = {r["name"]: (r["needed"], r["spares"]) for r in self.client.get("/admin/work/parts/").context["parts"]}
+        self.assertEqual(rows, {"LC-LC 3 m": (5, 40), "Acme Q.100 (QSFP28 100GBASE-LR4)": (0, 1), "Acme Example 48": (0, 1)})
+        self.assertNotIn("Library entry", [t["label"] for t in stock.load()["types"].values()])
+
+    def test_adding_counts_up_one_record_but_serials_stand_alone(self):
+        self.post("spare_add", part="LC-LC 3 m", quantity=5, place=1)
+        self.post("spare_add", part="LC-LC 3 m", quantity=1, place=1, serial="SYN9")
+        self.post("spare_add", part="LC-LC 3 m", quantity=2, place=1, serial="SYN10")
+        self.assertEqual(self.spares(), [(1, 1, 1, "SYN9"), (1, 1, 45, None), (3, 2, 1, "SYN0002")])
+        self.assertTrue(all(m.startswith("Ada Example, in the portal") for m in self.netbox.messages))
+
+    def test_count(self):
+        self.post("spare_count", **{"n-1": 38, "was-1": 40, "n-2": 1, "was-2": 1})
+        self.assertEqual(self.spares()[0][2], 38)
+        self.assertEqual(self.netbox.messages, ["Ada Example, in the portal: counted 38, was 40"])
+        self.post("spare_count", **{"n-1": 10, "was-1": 40})
+        self.assertEqual(self.spares()[0][2], 38)
+        self.assertIn("there are now 38", self.flash()[-1][1])
+        for bad in ("-1", "", "x", "²"):
+            self.post("spare_count", **{"n-1": bad, "was-1": 38})
+        self.assertEqual(self.spares()[0][2], 38)
+
+    def test_move_part_then_the_rest(self):
+        self.post("spare_edit", 1, was=40, quantity=10, place=3)
+        self.assertEqual(self.spares()[:2], [(1, 1, 30, None), (1, 3, 10, None)])
+        self.post("spare_edit", 1, was=30, quantity=31, place=3)
+        self.post("spare_edit", 1, was=30, quantity=30, place=3)
+        self.assertEqual(self.spares()[:2], [(1, 1, 0, None), (1, 3, 40, None)])
+        self.post("spare_edit", 2, was=1, quantity=1, place=1)
+        self.assertEqual(self.spares()[2], (3, 1, 1, "SYN0002"))
+
+    def test_remove(self):
+        self.post("spare_edit", 2, was=1, delete="1")
+        self.assertEqual(len(self.spares()), 1)
+
+    def test_netbox_down(self):
+        i = self.item(codes=["scl02"])
+        self.need(i, location_id=1, location_name="fmt01 Storage")
+        self.client.get("/admin/work/parts/")
+        cache.delete(stock.FRESH)
+        self.netbox.down = True
+        with self.assertLogs("work"):
+            for url in ("/admin/work/items/%d/" % i.pk, "/admin/work/parts/", "/admin/work/parts/module:1/"):
+                self.assertContains(self.client.get(url), "fmt01 Storage")
+            self.assertContains(self.client.get("/admin/work/parts/"), "NetBox is not answering")
+            self.post("need_add", i.pk, part="Brand new thing")
+            self.post("spare_count", **{"n-1": 1, "was-1": 40})
+        self.assertEqual((i.needs.count(), self.spares()[0][2]), (1, 40))
+        cache.clear()
+        with self.assertLogs("work"):
+            self.assertEqual(self.client.get("/admin/work/items/%d/" % i.pk).status_code, 200)
+
+    def test_viewing_needs_no_token(self):
+        with override_settings(NETBOX_STOCK_TOKEN=""):
+            self.assertEqual(self.client.get("/admin/work/parts/").status_code, 200)
 
 
 class FileTests(Base):
@@ -358,7 +437,6 @@ class DirectoryTests(TestCase):
         self.assertEqual(self.sync([_user(1, "ada@new.example", "Ada")], [])["left"], 2)
         self.assertEqual(Operator.objects.get(active=True).email, "ada@new.example")
         self.assertEqual(Operator.objects.count(), 3)
-        self.assertEqual(Place.objects.filter(kind="person").count(), 3)
 
     def test_failures_change_nothing(self):
         self.sync([_user(1, "ada@example.org", "Ada")], [])

@@ -1,15 +1,33 @@
 {% extends "base.html" %}
-{% block title %}Parts – SFMIX Portal{% endblock %}
+{% block title %}Parts and spares – SFMIX Portal{% endblock %}
+{% block container_class %}max-w-6xl{% endblock %}
 {% block content %}
-<h1 class="page-title text-2xl font-bold mb-1">Parts and tools</h1>
-<p class="text-sm text-gray-500 mb-4">Names used on work items. Parts are added when someone first types them on an item. Rename one to match another to merge them.</p>
-{% include "work/_flash.html" %}
-{% if parts %}<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white mb-6"><table class="w-full text-sm">
-<thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">Name</th><th class="px-3 py-2">Kind</th><th class="px-3 py-2">Part number</th><th class="px-3 py-2 text-right">Open items</th><th class="px-3 py-2 text-right">All</th></tr></thead>
-<tbody class="wf-tbody">{% for p in parts %}<tr><td class="px-3 py-2"><a class="lnk-name" href="{% url 'work:part_edit' p.pk %}">{{ p }}</a>{% if p.note %}<span class="block text-xs text-gray-500">{{ p.note }}</span>{% endif %}</td><td class="px-3 py-2 text-xs">{{ p.get_kind_display }}</td><td class="px-3 py-2 font-mono text-xs">{{ p.part_number }}</td><td class="px-3 py-2 text-right tabular-nums">{{ p.open_uses }}</td><td class="px-3 py-2 text-right tabular-nums">{{ p.uses }}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<p class="text-sm text-gray-500 mb-6">None yet.</p>{% endif %}
-<h2 class="text-sm font-semibold mb-1">Storage rooms</h2>
-<p class="text-xs text-gray-500 mb-2">Parts can also be at a site's cabinet or with a person; those need no setup.</p>
-<ul class="text-sm mb-3">{% for r in rooms %}<li>{{ r.name }}</li>{% endfor %}</ul>
-{% if can_edit %}<form method="post" class="flex gap-2 text-sm">{% csrf_token %}<input name="room" required maxlength="120" aria-label="Storage room" class="border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Add a room</button></form>{% endif %}
+<h1 class="page-title text-2xl font-bold mb-1">Parts and spares</h1>
+<p class="text-sm text-gray-500 mb-4">What open work needs, and which spares we have. All of it is kept in NetBox. To count a cabinet or a room, choose the place.</p>
+{% include "work/_flash.html" %}{% include "work/_down.html" %}
+<form method="get" class="bg-white border border-gray-200 rounded-lg p-3 mb-4 flex flex-wrap items-end gap-3 text-sm">
+  <label class="grow"><span class="block text-xs text-gray-500">Search</span><input name="q" value="{{ q }}" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <label><span class="block text-xs text-gray-500">Place</span><select name="place" class="border border-gray-300 rounded-md px-2 py-1 bg-white">{% include "work/_place_options.html" with blank="Everywhere" %}</select></label>
+  <button class="nd-btn">Show</button></form>
+{% if place %}
+<h2 class="text-sm font-semibold mb-2">At {{ place_name }}</h2>
+{% if here %}<form method="post" action="{% url 'work:spare_count' %}" class="mb-4">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+<div class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 mb-3">{% for s in here %}
+  <div class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"><span class="grow min-w-0 break-words"><a class="lnk-name" href="{% url 'work:part' s.type %}">{{ s.name }}</a>{% if s.tool %} <span class="st-badge st-infra">Tool</span>{% endif %}{% if s.serial %} <span class="font-mono text-xs text-gray-500">{{ s.serial }}</span>{% endif %}{% if s.note %}<span class="block text-xs text-gray-500">{{ s.note }}</span>{% endif %}</span>
+  {% if s.device or s.serial or not can_edit or down %}<span class="w-20 tabular-nums px-2">{{ s.quantity }}</span>{% else %}<input type="hidden" name="was-{{ s.id }}" value="{{ s.quantity }}"><input type="number" min="0" name="n-{{ s.id }}" value="{{ s.quantity }}" aria-label="Count of {{ s.name }}" class="w-20 border border-gray-300 rounded-md px-2 py-1 bg-white">{% endif %}</div>{% endfor %}</div>
+{% if can_edit and not down %}<button class="nd-btn">Save the count</button>{% endif %}</form>
+{% else %}<p class="text-sm text-gray-500 mb-4">Nothing recorded here yet.</p>{% endif %}
+{% else %}{% if parts %}<div class="overflow-x-auto border border-gray-200 rounded-lg bg-white mb-4"><table class="w-full text-sm">
+<thead class="text-left text-xs text-gray-500"><tr><th class="px-3 py-2">Part</th><th class="px-3 py-2 text-right">Open work needs</th><th class="px-3 py-2 text-right">Spares</th><th class="px-3 py-2">Where</th></tr></thead>
+<tbody class="wf-tbody">{% for p in parts %}<tr class="align-top"><td class="px-3 py-2">{% if p.key %}<a class="lnk-name" href="{% url 'work:part' p.key %}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}{% if p.tool %} <span class="st-badge st-infra">Tool</span>{% endif %}</td><td class="px-3 py-2 text-right tabular-nums">{{ p.needed|default:"" }}</td><td class="px-3 py-2 text-right tabular-nums">{{ p.spares }}</td><td class="px-3 py-2 text-xs">{% for l, n in p.where %}<div>{{ n }} at {{ l }}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="text-sm text-gray-500 mb-4">{% if q %}No part matches.{% else %}None yet.{% endif %}</p>{% endif %}{% endif %}
+{% if can_edit and not down %}<h2 class="text-sm font-semibold mb-2">Add spares</h2>
+<form method="post" action="{% url 'work:spare_add' %}" class="flex flex-wrap items-end gap-2 text-sm">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <label><span class="block text-xs text-gray-500">Qty</span><input type="number" name="quantity" min="1" value="1" class="w-20 border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <label class="grow"><span class="block text-xs text-gray-500">Part (a new name is added to NetBox)</span><input name="part" list="catalog" required maxlength="200" autocomplete="off" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <datalist id="catalog">{% for p in catalog %}<option value="{{ p }}">{% endfor %}</datalist>
+  <label><span class="block text-xs text-gray-500">If new</span><select name="kind" class="border border-gray-300 rounded-md px-2 py-1 bg-white">{% for k, l in part_kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+  <label><span class="block text-xs text-gray-500">Place</span><select name="place" required class="border border-gray-300 rounded-md px-2 py-1 bg-white">{% include "work/_place_options.html" with blank="Where?" %}</select></label>
+  <label><span class="block text-xs text-gray-500">Serial (if it has one)</span><input name="serial" maxlength="50" class="w-40 border border-gray-300 rounded-md px-2 py-1 bg-white"></label>
+  <button class="nd-btn">Add</button></form>{% endif %}
 {% endblock %}

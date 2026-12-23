@@ -1,6 +1,7 @@
 """Work items, what they need, and who does them (design doc 022).
 
-The portal keeps site codes and NetBox ids, never copies of NetBox fields.
+The portal keeps site codes and NetBox ids. The only NetBox fields it copies are the
+names on a PartNeed.
 """
 import uuid
 
@@ -27,24 +28,6 @@ class Operator(models.Model):
 
     def __str__(self):
         return self.name or self.email
-
-
-class Place(models.Model):
-    """Where a part can be: a site's cabinet, a storage room, or a person. A
-    person's place is only their name, never an address."""
-
-    SITE, STORAGE, PERSON = "site", "storage", "person"
-    KINDS = [(SITE, "Site cabinet"), (STORAGE, "Storage room"), (PERSON, "Person")]
-
-    kind = models.CharField(max_length=16, choices=KINDS)
-    name = models.CharField(max_length=120, blank=True, help_text="For storage rooms")
-    site = models.CharField(max_length=16, unique=True, null=True, blank=True)
-    operator = models.OneToOneField(Operator, null=True, blank=True, on_delete=models.CASCADE, related_name="place")
-
-    def __str__(self):
-        if self.kind == self.PERSON:
-            return str(self.operator)
-        return "%s cabinet" % self.site if self.kind == self.SITE else self.name
 
 
 class WorkItem(models.Model):
@@ -105,40 +88,25 @@ class ItemLink(models.Model):
     label = models.CharField(max_length=200, blank=True)
 
 
-class Part(models.Model):
-    """The part catalog. Each kind adds up differently on an equipment list
-    (equipment.py): consumed parts are summed, a tool is carried once."""
-
-    CONSUMED, TOOL = "consumed", "tool"
-    KINDS = [(CONSUMED, "Consumed"), (TOOL, "Tool")]
-
-    name = models.CharField(max_length=160)
-    kind = models.CharField(max_length=16, choices=KINDS, default=CONSUMED)
-    part_number = models.CharField(max_length=80, blank=True)
-    module_type_id = models.IntegerField(null=True, blank=True, help_text="NetBox module type id")
-    note = models.CharField(max_length=300, blank=True)
-
-    class Meta:
-        ordering = [Lower("name")]
-        constraints = [models.UniqueConstraint(Lower("name"), name="work_part_name_ci")]
-
-    def __str__(self):
-        return self.name
-
-
 class PartNeed(models.Model):
+    """A part an item needs. Types and locations are NetBox's (stock.py); the names
+    here are as last seen, so items read the same when NetBox is down."""
+
     NEEDED, ORDERED, ON_HAND, PACKED = "needed", "ordered", "on-hand", "packed"
     STATES = [(NEEDED, "Needed"), (ORDERED, "Ordered"), (ON_HAND, "On hand"), (PACKED, "Packed")]
 
     item = models.ForeignKey(WorkItem, on_delete=models.CASCADE, related_name="needs")
-    part = models.ForeignKey(Part, on_delete=models.PROTECT, related_name="needs")
+    part_key = models.CharField(max_length=32, db_index=True, help_text="NetBox type: module:<id> or device:<id>")
+    part_name = models.CharField(max_length=200)
+    is_tool = models.BooleanField(default=False, help_text="Carried once on a trip, however many items need it")
     quantity = models.PositiveIntegerField(default=1)
     state = models.CharField(max_length=16, choices=STATES, default=NEEDED)
-    place = models.ForeignKey(Place, null=True, blank=True, on_delete=models.SET_NULL, related_name="needs")
+    location_id = models.IntegerField(null=True, blank=True, help_text="NetBox location id")
+    location_name = models.CharField(max_length=200, blank=True)
     note = models.CharField(max_length=300, blank=True)
 
     class Meta:
-        ordering = [Lower("part__name"), "id"]
+        ordering = [Lower("part_name"), "id"]
 
 
 class Comment(models.Model):

@@ -1,6 +1,6 @@
 # 022 — Work tracking and site tours
 
-Status: Accepted 2026-12-22. Step 1 is live (portal `work` app, authentik directory sync, open Jira items imported).
+Status: Accepted 2026-12-22. Steps 1 and 1b are live (portal `work` app, authentik directory sync, open Jira items imported; parts and spares in NetBox).
 
 ## Problem
 
@@ -74,9 +74,6 @@ change is recorded in full with who made it, as `CircuitEvent` does for circuits
 Free-text parts cannot be added up: "LC-LC 3m" and "3m LC patch" are the same thing. So each need points at a **NetBox
 type**: a module type for optics, power supplies, cords, supplies and tools, or a device type for whole devices. Typing an
 unknown name in the portal creates the module type in NetBox, so the list fills through use.
-
-Step 1 shipped with a small part catalog and place list of its own in the portal. Those move to NetBox, and the portal
-tables are dropped (rollout step 1b).
 
 A type is one of two kinds, and they add up differently. The kind comes from the module type's profile in NetBox (`Tool`, or
 anything else):
@@ -235,8 +232,12 @@ installed in a device, so spares use the `netbox-inventory` plugin, whose assets
   its quantity, or deletes its asset.
 
 **Editing.** Volunteers can only read NetBox, so counting and moving spares happens in the portal. It writes with its own
-NetBox account, which can add part types and change assets and nothing else. NetBox's change log then shows that account, so
-the portal records which person it was.
+NetBox account (`portal-stock`), which can add part types and change assets and nothing else. NetBox's change log then
+shows that account, so each change carries a message with the person's name. The portal keeps no log of its own.
+A count or a move is refused if the quantity changed since the page was loaded.
+
+**New locations** are added in NetBox: a cabinet or room under its site, a person under `unassigned`. The portal lists only
+module types that have a profile, because the imported library has hundreds nobody here uses.
 
 **When NetBox is down**, work items still open, with the part names last seen. Only changing parts and spares waits.
 
@@ -252,7 +253,7 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 |---|---|---|
 | 0 | Jira survey | Done 2026-12-22 |
 | 1 | Directory sync; work items, attachments, parts, per-site view, equipment list | Done 2026-12-22 |
-| 1b | Part types, spares and locations in NetBox; the portal reads and edits them there | The portal's own catalog and place tables are gone |
+| 1b | Part types, spares and locations in NetBox; the portal reads and edits them there | Done 2026-12-22 |
 | 2 | Tours, poll with calendar, packing list, day page, Slack channel, visit log | One real tour is run from it, and messages move to `#operations` |
 | 3 | Pickups planned as tour stops | The storage room is counted, and a packing list says where to collect each part |
 | 4 | Links to the rest: open items on circuit pages, received pledges (doc 010) into stock | |
@@ -260,4 +261,5 @@ work item, so stock-taking happens on tours that pass by. The storage room is th
 **Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
 migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused
 everything else, and removing it leaves nothing behind. It went live in production the same day, with the `quantity` field and the `Cord`, `Supply`
-and `Tool` profiles, and passed the same checks there. It holds no spares yet. Next: the portal side.
+and `Tool` profiles, and passed the same checks there. The portal side
+followed on the same day. No spares are counted yet.

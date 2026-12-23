@@ -135,7 +135,9 @@ just the rq worker, so follow it with `systemctl reload netbox` (graceful uWSGI 
 PyPI) records spares and where they are ([design doc 022](design_docs/022-work-tracking-and-site-tours.md),
 "Stock"). Each plugin release supports only certain NetBox versions, so check it before a NetBox
 upgrade. To remove it, delete every asset first: its migrations cannot be undone while an asset
-has no serial number.
+has no serial number. The portal edits spares as the user `portal-stock`, whose three `portal-stock-*`
+permissions allow it to view types, locations and devices, add module types, and add, change and delete
+assets. The change log's message says which person made each change.
 
 To bump `netbox_services`:
 1. Commit to the fork's `sfmix` branch with a new `+sfmix.N` version in `pyproject.toml`. Without a

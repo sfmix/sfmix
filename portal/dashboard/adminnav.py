@@ -56,7 +56,7 @@ TREE = [
                       blurb=_("Open items at each site, those needing a visit first.")),
                  Page("work:equipment", _("Equipment list"), "work",
                       blurb=_("What a trip would take: the parts of every item at the sites you pick.")),
-                 Page("work:parts", _("Parts"), "work", also={"work:part_edit"},
+                 Page("work:parts", _("Parts and spares"), "work", also={"work:part"},
                       blurb=_("The part and tool names used on work items.")),
              ]),
     ]),

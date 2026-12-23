@@ -16,11 +16,10 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import equipment, files, policy, sites
+from . import equipment, files, policy, sites, stock
 from .directory import me
-from .forms import ItemForm, PartForm
-from .models import (Attachment, Comment, ItemEvent, ItemLink, ItemSite, Operator, Part, PartNeed, Place,
-                     WorkItem)
+from .forms import ItemForm
+from .models import Attachment, Comment, ItemEvent, ItemLink, ItemSite, Operator, PartNeed, WorkItem
 
 NO_SITE = "none"
 SPLIT_MAX = 100
@@ -131,39 +130,18 @@ def equipment_list(request):
     if only_visit and not picked:
         found = found.filter(needs_visit=True)
     found = list(found)
-    needs = (PartNeed.objects.filter(item__in=[i.pk for i in found])
-             .select_related("part", "item", "place", "place__operator"))
+    needs = PartNeed.objects.filter(item__in=[i.pk for i in found]).select_related("item")
+    have = stock.load()
     return _render(request, "work/equipment.html", {
-        "rows": equipment.build(needs), "items": found, "chosen": chosen, "picked": picked,
+        "rows": equipment.build(needs, have), "down": have["down"], "items": found, "chosen": chosen, "picked": picked,
         "only_visit": only_visit, "sites": sites.all_sites(),
         "without": [i for i in found if not i.need_count]})
 
 
 # ── One item ────────────────────────────────────────────────────────────────
 
-def _places():
-    """Everywhere a part can be, as (value, label) groups. Site places have no row
-    until one is used."""
-    people = [("place:%d" % p.pk, str(p)) for p in
-              Place.objects.filter(kind=Place.PERSON, operator__active=True).select_related("operator")]
-    rooms = [("place:%d" % p.pk, p.name) for p in Place.objects.filter(kind=Place.STORAGE).order_by("name")]
-    cabinets = [("site:" + c, "%s cabinet" % c) for c in sites.codes()]
-    return [("Storage", rooms), ("People", sorted(people, key=lambda p: p[1].lower())), ("Sites", cabinets)]
-
-
-def _place(value):
-    kind, _, ref = (value or "").partition(":")
-    if kind == "site" and ref in sites.codes():
-        return Place.objects.get_or_create(site=ref, defaults={"kind": Place.SITE})[0]
-    if kind == "place" and ref.isdigit():
-        return Place.objects.filter(pk=int(ref)).first()
-    return None
-
-
 def _links(item):
-    base = settings.IXP_NETBOX_URL.rstrip("/")
-    if base.endswith("/api"):
-        base = base[:-4]
+    base = stock.base_url()
     paths = {ItemLink.DEVICE: "/dcim/devices/%s/", ItemLink.CIRCUIT: "/circuits/circuits/%s/"}
     return [{"pk": l.pk, "url": base + paths[l.kind] % l.ref if l.kind in paths else l.ref,
              "label": l.label or ("%s %s" % (l.get_kind_display(), l.ref) if l.kind in paths else l.ref)}
@@ -173,10 +151,9 @@ def _links(item):
 @policy.require_viewer
 def item(request, pk):
     it = get_object_or_404(WorkItem.objects.select_related("owner", "created_by"), pk=pk)
-    needs = list(it.needs.select_related("part", "place", "place__operator"))
+    needs, have = list(it.needs.all()), stock.load()
     for n in needs:
-        n.place_value = ("site:" + n.place.site if n.place.kind == Place.SITE else "place:%d" % n.place_id) \
-            if n.place else ""
+        n.where = stock.where(n.part_key, have)
     names = {s["code"]: s.get("name", "") for s in sites.all_sites()}
     attachments = list(it.attachments.select_related("by"))
     return _render(request, "work/item.html", {
@@ -184,7 +161,8 @@ def item(request, pk):
         "links": _links(it), "comments": it.comments.select_related("author"),
         "photos": [a for a in attachments if a.image_type], "files": [a for a in attachments if not a.image_type],
         "history": _history(it), "mine": it.owner_id == me(request).pk, "statuses": WorkItem.STATUSES,
-        "states": PartNeed.STATES, "part_kinds": Part.KINDS, "places": _places(), "catalog": Part.objects.all(),
+        "states": PartNeed.STATES, "part_kinds": stock.KINDS, "places": stock.locations(have),
+        "catalog": sorted(t["label"] for t in have["types"].values()), "down": have["down"],
         "max_mb": files.MAX_BYTES // 1024 // 1024, "today": timezone.localdate(),
         "jira": "https://sfmix.atlassian.net/browse/" + it.jira_key if it.jira_key else ""})
 
@@ -318,30 +296,47 @@ def _quantity(request):
     return min(max(int(raw), 1), 10000) if raw.isdigit() else 1
 
 
+def _part(request, have):
+    """The NetBox type for a typed name, added there if nobody has used it before."""
+    name = " ".join(request.POST.get("part", "").split())
+    if not name:
+        raise stock.StockError("Name the part.")
+    found = stock.find(name, have)
+    if found:
+        return found
+    if have["down"]:
+        raise stock.StockError("NetBox is not answering, so parts cannot be added now. Try again later.")
+    kind = request.POST.get("kind")
+    return stock.create_type(name, kind if kind in dict(stock.KINDS) else stock.KINDS[0][0], me(request))
+
+
+def _location(value, have):
+    """(id, name) of a chosen location."""
+    x = have["locations"].get(int(value)) if (value or "").isdecimal() else None
+    return (x["id"], x["label"]) if x else (None, "")
+
+
 @require_POST
 @policy.require_editor
 def need_add(request, pk):
-    """Typing a name the catalog lacks adds it, so the catalog fills through use."""
     it = get_object_or_404(WorkItem, pk=pk)
-    name = " ".join(request.POST.get("part", "").split())[:160]
-    if not name:
-        return _to_parts(pk)
-    kind = request.POST.get("kind")
+    try:
+        t = _part(request, stock.load())
+    except stock.StockError as e:
+        _flash(request, "error", str(e))
+        return redirect("work:item", pk=pk)
     with transaction.atomic():
-        part = Part.objects.filter(name__iexact=name).first() or Part.objects.create(
-            name=name, kind=kind if kind in dict(Part.KINDS) else Part.CONSUMED)
-        n = PartNeed.objects.create(item=it, part=part, quantity=_quantity(request),
-                                    place=_place(request.POST.get("place")),
-                                    note=request.POST.get("note", "").strip()[:300])
-        _log(it, request, "part added", new="%d × %s" % (n.quantity, part))
+        n = PartNeed.objects.create(item=it, part_key=t["key"], part_name=t["label"][:200], is_tool=t["tool"],
+                                    quantity=_quantity(request), note=request.POST.get("note", "").strip()[:300])
+        _log(it, request, "part added", new="%d × %s" % (n.quantity, n.part_name))
     return _to_parts(pk)
 
 
 @require_POST
 @policy.require_editor
 def need_edit(request, pk):
-    n = get_object_or_404(PartNeed.objects.select_related("item", "part", "place"), pk=pk)
-    old = "%d × %s" % (n.quantity, n.part)
+    n = get_object_or_404(PartNeed.objects.select_related("item"), pk=pk)
+    old = "%d × %s" % (n.quantity, n.part_name)
     if "delete" in request.POST:
         with transaction.atomic():
             _log(n.item, request, "part removed", old=old)
@@ -349,15 +344,16 @@ def need_edit(request, pk):
         return _back(request, n.item_id)
 
     def shown():
-        return "%s, %s%s" % ("%d × %s" % (n.quantity, n.part), n.get_state_display().lower(),
-                             ", %s" % n.place if n.place else "")
+        return "%d × %s, %s%s" % (n.quantity, n.part_name, n.get_state_display().lower(),
+                                  ", " + n.location_name if n.location_name else "")
     before = shown()
     if request.POST.get("state") in dict(PartNeed.STATES):
         n.state = request.POST["state"]
     if "quantity" in request.POST:
         n.quantity = _quantity(request)
-    if "place" in request.POST:
-        n.place = _place(request.POST["place"])
+    place = request.POST.get("place", str(n.location_id or ""))
+    if place != str(n.location_id or ""):
+        n.location_id, n.location_name = _location(place, stock.load())
     if shown() != before:
         with transaction.atomic():
             n.save()
@@ -366,59 +362,123 @@ def need_edit(request, pk):
 
 
 def _back(request, item_pk):
+    return _next(request) or _to_parts(item_pk)
+
+
+def _next(request):
     to = request.POST.get("next", "")
     if to and url_has_allowed_host_and_scheme(to, {request.get_host()}, require_https=request.is_secure()):
         return redirect(to)
-    return _to_parts(item_pk)
+    return None
 
 
 @policy.require_viewer
 def parts(request):
-    if request.method == "POST":
-        return _room_add(request)
-    rows = Part.objects.annotate(
-        uses=Count("needs"), open_uses=Count("needs", filter=Q(needs__item__status__in=WorkItem.LIVE)))
+    """Every part that is stocked or that an open item needs; or, with ?place=, one place to count."""
+    have = stock.load()
+    q, (place, place_name) = request.GET.get("q", "").strip(), _location(request.GET.get("place"), have)
+    rows = {}
+
+    def row(key, name, tool):
+        return rows.setdefault(key or name, {"key": key, "name": name, "tool": tool, "needed": 0, "spares": 0})
+    for n in PartNeed.objects.filter(item__status__in=WorkItem.LIVE):
+        r = row(n.part_key, n.part_name, n.is_tool)
+        r["needed"] = max(r["needed"], n.quantity) if n.is_tool else r["needed"] + n.quantity
+    here = []
+    for s in have["spares"]:
+        t = have["types"].get(s["type"])
+        if t:
+            row(t["key"], t["label"], t["tool"])["spares"] += s["quantity"]
+            if place and s["location"] == place:
+                here.append(s | {"name": t["label"], "tool": t["tool"]})
+    for r in rows.values():
+        r["where"] = stock.where(r["key"], have)
+    words = q.casefold().split()
     return _render(request, "work/parts.html", {
-        "parts": rows, "rooms": Place.objects.filter(kind=Place.STORAGE).order_by("name")})
+        "parts": sorted((r for r in rows.values() if all(w in r["name"].casefold() for w in words)),
+                        key=lambda r: r["name"].casefold()),
+        "here": sorted(here, key=lambda s: (s["name"].casefold(), s["serial"])), "q": q, "place": place,
+        "place_name": place_name, "places": stock.locations(have), "down": have["down"], "part_kinds": stock.KINDS,
+        "catalog": sorted(t["label"] for t in have["types"].values() if not t["device"])})
 
 
+@policy.require_viewer
+def part(request, key):
+    have = stock.load()
+    needs = list(PartNeed.objects.filter(part_key=key).select_related("item").order_by("item_id"))
+    t = have["types"].get(key)
+    if not t and not needs:
+        raise Http404
+    names = have["locations"]
+    return _render(request, "work/part.html", {
+        "key": key, "type": t, "name": t["label"] if t else needs[0].part_name, "needs": needs, "down": have["down"],
+        "spares": [s | {"place": names.get(s["location"], {}).get("label", "Unknown place")}
+                   for s in have["spares"] if s["type"] == key], "places": stock.locations(have)})
+
+
+def _whole(request, name, least=0):
+    raw = request.POST.get(name, "")
+    if not raw.isdecimal() or not least <= int(raw) <= 100000:
+        raise stock.StockError("Give a whole number, %d or more." % least)
+    return int(raw)
+
+
+@require_POST
 @policy.require_editor
-def _room_add(request):
-    name = " ".join(request.POST.get("room", "").split())[:120]
-    if name and not Place.objects.filter(kind=Place.STORAGE, name__iexact=name).exists():
-        Place.objects.create(kind=Place.STORAGE, name=name)
-        _flash(request, "ok", "Added %s." % name)
-    return redirect("work:parts")
+def spare_add(request):
+    have = stock.load()
+    try:
+        place, name = _location(request.POST.get("place"), have)
+        if not place:
+            raise stock.StockError("Choose where it is.")
+        n, serial = _whole(request, "quantity", 1), request.POST.get("serial", "").strip()[:50]
+        if serial and n != 1:
+            raise stock.StockError("One serial number means a quantity of 1.")
+        t = have["types"].get(request.POST.get("key")) or _part(request, have)
+        stock.add(t["key"], place, n, me(request), serial, request.POST.get("note", "").strip())
+        _flash(request, "ok", "Added %d × %s at %s." % (n, t["label"], name))
+    except stock.StockError as e:
+        _flash(request, "error", str(e))
+    return _next(request) or redirect("work:parts")
 
 
+@require_POST
 @policy.require_editor
-def part_edit(request, pk):
-    part = get_object_or_404(Part, pk=pk)
-    if request.method == "POST" and "delete" in request.POST:
-        if part.needs.exists():
-            _flash(request, "error", "Work items use it. To retire it, rename it to the part to use instead.")
-            return redirect("work:part_edit", pk=pk)
-        part.delete()
-        _flash(request, "ok", "Deleted %s." % part)
-        return redirect("work:parts")
-    part_was = part.name
-    form = PartForm(request.POST or None, instance=part)
-    if request.method == "POST" and form.is_valid():
-        twin = Part.objects.filter(name__iexact=form.cleaned_data["name"]).exclude(pk=pk).first()
-        if twin:
-            with transaction.atomic():
-                for n in part.needs.select_related("item"):
-                    _log(n.item, request, "part renamed", part_was, twin)
-                part.needs.update(part=twin)
-                part.delete()
-            _flash(request, "ok", "Merged into %s." % twin)
+def spare_count(request):
+    """A count of one place: saves the numbers that differ from what was shown."""
+    changed = 0
+    try:
+        for name in request.POST:
+            if name.startswith("n-") and name[2:].isdecimal():
+                n, was = _whole(request, name), _whole(request, "was-" + name[2:])
+                if n != was:
+                    stock.count(int(name[2:]), was, n, me(request))
+                    changed += 1
+        _flash(request, "ok", "Saved %d change%s." % (changed, "" if changed == 1 else "s") if changed else "Nothing changed.")
+    except stock.StockError as e:
+        _flash(request, "error", "%s%s" % (e, " %d earlier on the page were saved." % changed if changed else ""))
+    return _next(request) or redirect("work:parts")
+
+
+@require_POST
+@policy.require_editor
+def spare_edit(request, pk):
+    have = stock.load()
+    try:
+        was = _whole(request, "was")
+        if "delete" in request.POST:
+            stock.remove(pk, was, me(request))
+            _flash(request, "ok", "Removed.")
         else:
-            form.save()
-            _flash(request, "ok", "Saved.")
-        return redirect("work:parts")
-    return _render(request, "work/part_edit.html", {
-        "part": Part.objects.get(pk=pk), "form": form,
-        "needs": part.needs.select_related("item").order_by("item_id")}, status=400 if form.is_bound else 200)
+            place, name = _location(request.POST.get("place"), have)
+            if not place:
+                raise stock.StockError("Choose where to move it.")
+            n = _whole(request, "quantity", 1)
+            stock.move(pk, was, n, place, me(request))
+            _flash(request, "ok", "Moved %d to %s." % (n, name))
+    except stock.StockError as e:
+        _flash(request, "error", str(e))
+    return _next(request) or redirect("work:parts")
 
 
 # ── Links and attachments ───────────────────────────────────────────────────

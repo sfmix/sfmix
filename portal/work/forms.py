@@ -1,7 +1,7 @@
 from django import forms
 
 from . import sites
-from .models import Operator, Part, WorkItem
+from .models import Operator, WorkItem
 
 
 class ItemForm(forms.ModelForm):
@@ -26,20 +26,3 @@ class ItemForm(forms.ModelForm):
 
     def clean_title(self):
         return " ".join(self.cleaned_data["title"].split())
-
-
-class PartForm(forms.ModelForm):
-    class Meta:
-        model = Part
-        fields = ["name", "kind", "part_number", "module_type_id", "note"]
-
-    def clean_name(self):
-        return " ".join(self.cleaned_data["name"].split())
-
-    def _get_validation_exclusions(self):
-        # Renaming onto another part merges the two (views.part_edit), so a taken
-        # name is not an error here.
-        return super()._get_validation_exclusions() | {"name"}
-
-    def validate_constraints(self):
-        pass

@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from circuits.policy import groups
 
-from .models import Operator, Place
+from .models import Operator
 
 log = logging.getLogger("work")
 
@@ -44,7 +44,6 @@ def _save(email, **fields):
     for k, v in fields.items():
         setattr(op, k, v)
     op.save()
-    Place.objects.get_or_create(operator=op, defaults={"kind": Place.PERSON})
     return op
 
 
