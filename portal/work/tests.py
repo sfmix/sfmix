@@ -514,6 +514,7 @@ class TourTests(Base):
         self.post("tour_pack", t.pk, key="module:1", undo="1")
         self.assertEqual({n.state for n in PartNeed.objects.all()}, {"on-hand"})
         url = "/admin/work/tours/%d/day/" % t.pk
+        self.assertContains(self.client.get(url), 'underline" href="/admin/work/items/%d/">#%d</a>' % (i.pk, i.pk))
         r = self.client.post("/admin/work/items/%d/status/" % i.pk, {"status": "done", "next": url})
         self.assertEqual(r["Location"], url)
         self.assertEqual(self.client.get(url).status_code, 200)
