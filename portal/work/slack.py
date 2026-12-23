@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import httpx
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
@@ -91,11 +92,11 @@ def update(pk, what, link):
             log.warning("slack, tour %d, %s: %s", pk, label, e)
             errors.append("%s: %s" % (label, e if isinstance(e, SlackError) else "Slack did not answer"))
     with _client() as c:
+        if t.is_live and not t.slack_channel:  # first, so the announcement can link to it
+            attempt("Making the channel", lambda: _make_channel(c, t, link))
         if what in ANNOUNCE and settings.WORK_SLACK_CHANNEL:
             attempt("Announcing it", lambda: _call(c, "chat.postMessage", channel=settings.WORK_SLACK_CHANNEL,
-                                                   text=_announcement(t, what, link)))
-        if t.is_live and not t.slack_channel:
-            attempt("Making the channel", lambda: _make_channel(c, t, link))
+                                                   text=_announcement(t, what, link) + _channel_link(t)))
         if t.slack_channel and not t.slack_archived:
             if t.is_live:
                 attempt("Inviting people", lambda: _invite(c, t))
@@ -122,6 +123,10 @@ def _announcement(tour, what, link):
                                    " (%s)" % _escape(stops) if stops else "", end)
 
 
+def _channel_link(tour):
+    return " Channel: <#%s>" % tour.slack_channel if tour.is_live and tour.slack_channel else ""
+
+
 def _make_channel(client, tour, link):
     day = tour.starts_at.astimezone(policy.PACIFIC).strftime("%Y-%m") if tour.starts_at else tour.days[0][:7]
     name = ("%s%s-%s" % (settings.WORK_SLACK_TOUR_PREFIX, day, slugify(tour.name)))[:74].strip("-")
@@ -140,11 +145,19 @@ def _make_channel(client, tour, link):
     _call(client, "pins.add", channel=tour.slack_channel, timestamp=said["ts"])
 
 
+def invitees(tour):
+    """Everyone on the tour, and every administrator and volunteer."""
+    return Operator.objects.filter(Q(pk__in=tour.people.values("operator")) | Q(active=True, is_admin=True)
+                                   | Q(active=True, is_volunteer=True))
+
+
 def _invite(client, tour):
+    """People on the tour are kept in its channel. The others are invited once, and may leave."""
     here = set(_all(client, "conversations.members", "members", channel=tour.slack_channel))
-    failed = []
-    for p in tour.people.select_related("operator"):
-        op = p.operator
+    coming, failed = set(tour.people.values_list("operator", flat=True)), []
+    for op in invitees(tour):
+        if op.pk in tour.slack_invited and op.pk not in coming:
+            continue
         if not op.slack_id:
             try:
                 op.slack_id = _call(client, "users.lookupByEmail", email=op.email)["user"]["id"]
@@ -159,6 +172,10 @@ def _invite(client, tour):
             except SlackError as e:
                 if str(e) != "already_in_channel":
                     failed.append("%s (%s)" % (op, e))
+                    continue
+        if op.pk not in tour.slack_invited:
+            tour.slack_invited.append(op.pk)
+    tour.save(update_fields=["slack_invited"])
     if failed:
         raise SlackError(", ".join(failed))
 
@@ -227,14 +244,19 @@ def _save_file(client, message, f):
 
 
 def copy_all():
-    """Daily: save every open channel, and archive those of tours closed a week ago."""
+    """Daily: save every open channel, invite operators who are new since, and archive
+    the channels of tours closed a week ago."""
     if not settings.SLACK_BOT_TOKEN:
         return {"skipped": "no SLACK_BOT_TOKEN"}
     done, failed = 0, 0
     with _client() as c:
         for t in Tour.objects.exclude(slack_channel="").filter(slack_archived=False):
+            step = "Saving the messages"
             try:
                 copy(c, t)
+                if t.is_live:
+                    step = "Inviting people"
+                    _invite(c, t)
                 if t.closed_at and t.closed_at < timezone.now() - ARCHIVE_AFTER:
                     _call(c, "conversations.archive", channel=t.slack_channel)
                     t.slack_archived = True
@@ -242,9 +264,9 @@ def copy_all():
                 done += 1
             except (SlackError, httpx.HTTPError) as e:
                 failed += 1
-                log.error("saving the channel of tour %d failed: %s", t.pk, e)
-                Tour.objects.filter(pk=t.pk).update(slack_error="Saving the messages: %s" % (
-                    e if isinstance(e, SlackError) else "Slack did not answer"))
+                log.error("slack, tour %d, %s: %s", t.pk, step, e)
+                Tour.objects.filter(pk=t.pk).update(slack_error=("%s: %s" % (
+                    step, e if isinstance(e, SlackError) else "Slack did not answer"))[:200])
             else:
                 Tour.objects.filter(pk=t.pk).update(slack_error="")
     return {"saved": done, "failed": failed}

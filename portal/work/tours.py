@@ -197,7 +197,7 @@ def tour(request, pk):
         "free_sites": [s for s in sites.all_sites() if s["code"] not in codes],
         "ranked": ranked[:5], "waiting": waiting, "history": t.events.select_related("actor"),
         "pick": {"date": request.GET.get("date", ""), "time": request.GET.get("time", "")},
-        "slack_on": bool(settings.SLACK_BOT_TOKEN), "no_slack": [p.operator for p in people if not p.operator.slack_id],
+        "slack_on": bool(settings.SLACK_BOT_TOKEN), "no_slack": slack.invitees(t).filter(slack_id=""),
         "google": _google(request, t, stops) if t.starts_at else ""})
 
 

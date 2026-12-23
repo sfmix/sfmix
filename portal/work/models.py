@@ -51,6 +51,7 @@ class Tour(models.Model):
     slack_channel = models.CharField(max_length=32, blank=True)
     slack_archived = models.BooleanField(default=False)
     slack_error = models.CharField(max_length=200, blank=True, help_text="What Slack last refused; empty when all is well")
+    slack_invited = models.JSONField(default=list, blank=True, help_text="Operator ids invited so far, so someone who leaves is not brought back")
     copied_at = models.DateTimeField(null=True, blank=True, help_text="When its channel was last saved here")
     log = models.TextField(blank=True, help_text="The visit log: drafted on closing, then edited")
     summary = models.TextField(blank=True, help_text="Of its conversation, by a language model (summary.py)")

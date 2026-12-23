@@ -603,8 +603,9 @@ class SlackTests(Base):
                          [("test-tour-2027-01-south-bay-more", "true"), ("test-tour-2027-01-south-bay-more-2", "true")])
         self.assertEqual(self.slack.of("conversations.invite"), [{"channel": "C1", "users": "U0000BO"}])
         posts = self.slack.of("chat.postMessage")
-        self.assertEqual([p["channel"] for p in posts], ["C0", "C1"])
-        self.assertIn("South Bay &amp; &lt;more&gt;", posts[0]["text"])
+        self.assertEqual([p["channel"] for p in posts], ["C1", "C0"])
+        self.assertIn("South Bay &amp; &lt;more&gt;", posts[1]["text"])
+        self.assertTrue(posts[1]["text"].endswith(" Channel: <#C1>"))
         self.assertEqual(len(self.slack.of("pins.add")), 1)
 
     def test_publishing_posts_the_log_once(self):
@@ -632,6 +633,19 @@ class SlackTests(Base):
         slack.update(self.t.pk, "retry", "https://p.example/")
         self.t.refresh_from_db()
         self.assertEqual((self.t.slack_error, self.t.slack_channel), ("", "C1"))
+
+    def test_every_operator_is_invited_once(self):
+        for n, flags in enumerate(({"is_admin": True}, {"is_volunteer": True}, {}, {"is_admin": True, "active": False})):
+            Operator.objects.create(email="n%d@example.org" % n, name="N%d" % n, slack_id="U0000N%d" % n, **flags)
+        invited = lambda: [a["users"] for a in self.slack.of("conversations.invite")]
+        slack.update(self.t.pk, "proposed", "https://p.example/")
+        self.assertEqual(invited(), ["U0000BO", "U0000N0", "U0000N1"])
+        self.slack.members = ["U00000BOT"]  # all leave: only the person on the tour is brought back
+        slack.update(self.t.pk, "people", "https://p.example/")
+        self.assertEqual(invited()[3:], ["U0000BO"])
+        Operator.objects.create(email="new@example.org", name="New", slack_id="U0000NEW", is_volunteer=True)
+        slack.copy_all()
+        self.assertEqual(invited()[4:], ["U0000NEW"])
 
     def test_someone_with_another_email(self):
         ada = Operator.objects.create(email="ada@other.example", name="Ada")

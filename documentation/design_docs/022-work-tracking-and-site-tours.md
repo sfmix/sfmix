@@ -134,8 +134,9 @@ access has been arranged, and for whom. Never store badge numbers, access codes 
 **On the day.** One page, usable on a phone, shows each stop with its address, items to tick off, and packing list.
 
 **Its Slack channel.** Each tour gets a private channel, as `#operations` is, named `#tour-<year>-<month>-<name>` and made
-when the tour is proposed. The bot invites the people on the tour, and pins a link to the tour page. It is archived a
-week after the tour is closed.
+when the tour is proposed. The bot invites every IX administrator and volunteer, and pins a link to the tour page. Each is
+invited once, so whoever isn't coming may leave; people on the tour are brought back. New operators are invited within a
+day. It is archived a week after the tour is closed.
 
 **The visit log.** Slack keeps messages only for a short time, so the portal saves the channel:
 
@@ -191,12 +192,14 @@ View permission on users covers the whole directory, participants included, beca
 would mean granting access person by person. The job asks for the two groups only, and stores nothing else. The portal never writes to authentik:
 volunteer membership comes from GitHub (doc 003).
 
-People are matched to Slack by email. Where the two differ, an operator can set their Slack account by hand.
+People are matched to Slack by email. Where the two differ, that person is not invited until an operator sets their Slack
+account by hand; the tour page asks for it.
 
 ## Slack
 
 One Slack app for the portal, with a bot token rather than a webhook, because it has to create channels, invite people
-and read history. Messages go to `#operations` when a tour is proposed, scheduled or cancelled, with a link. When the
+and read history. Messages go to `#operations` when a tour is proposed, scheduled or cancelled, with a link, and
+with a link to the tour's channel while it is open (it is private, so only its members can follow that one). When the
 organizer publishes the visit log, its text goes there too, with a link; later edits stay in the portal. There is
 nothing per item edit.
 
