@@ -504,6 +504,7 @@ def visit_log(request, pk):
     return _render(request, "work/tour_log.html", {
         "tour": t, "stops": [s for s in t.stops.all() if s.site],
         "messages": t.messages.prefetch_related("files"), "edit": "edit" in request.GET or not t.log_published_at,
+        "posts": settings.SLACK_BOT_TOKEN and settings.WORK_SLACK_CHANNEL,
         "summary_on": summary.on() and t.messages.exists(), "writing": request.session.pop("work_summary", None) == t.pk})
 
 
@@ -524,6 +525,7 @@ def visit_log_save(request, pk):
             _say(t, request, "log", old, t.log)
         if first:
             _say(t, request, "log published")
+            slack.tell(t, "published", request)
     _flash(request, "ok", "Published." if first else "Saved.")
     return redirect("work:tour_log", pk=pk)
 

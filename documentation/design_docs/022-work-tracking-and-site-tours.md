@@ -196,7 +196,8 @@ People are matched to Slack by email. Where the two differ, an operator can set 
 ## Slack
 
 One Slack app for the portal, with a bot token rather than a webhook, because it has to create channels, invite people
-and read history. Messages go to `#operations` when a tour is proposed, scheduled or cancelled, with a link. There is
+and read history. Messages go to `#operations` when a tour is proposed, scheduled or cancelled, with a link. When the
+organizer publishes the visit log, its text goes there too, with a link; later edits stay in the portal. There is
 nothing per item edit.
 
 The channel is a setting. It points at a test channel until step 2 is accepted, and tour channels made while testing are

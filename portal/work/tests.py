@@ -607,6 +607,22 @@ class SlackTests(Base):
         self.assertIn("South Bay &amp; &lt;more&gt;", posts[0]["text"])
         self.assertEqual(len(self.slack.of("pins.add")), 1)
 
+    def test_publishing_posts_the_log_once(self):
+        Tour.objects.filter(pk=self.t.pk).update(status="done", starts_at=timezone.now(), slack_archived=True)
+        for data, n in (({}, 0), ({"publish": "1"}, 1), ({"publish": "1"}, 0)):
+            with mock.patch("django_q.tasks.async_task") as task, self.captureOnCommitCallbacks(execute=True):
+                self.post("tour_log_save", self.t.pk, log="Fitted <2> shelves.", **data)
+            self.assertEqual(task.call_count, n)
+            if n:
+                self.assertEqual(slack.update(*task.call_args.args[1:]), "ok")
+        post, = self.slack.of("chat.postMessage")
+        self.assertEqual(post["channel"], "C0")
+        self.assertRegex(post["text"], r"^Visit log: <http\S+/admin/work/tours/%d/log/\|South Bay &amp; &lt;more&gt;>\n\nFitted &lt;2&gt; shelves\.$" % self.t.pk)
+        self.t.log = "a line\n" * 1000
+        long = slack._announcement(self.t, "published", "https://p.example/")
+        self.assertLess(len(long), 3200)
+        self.assertTrue(long.endswith("a line\n… (the rest is in the portal)"))
+
     def test_a_failure_is_shown_and_cleared(self):
         self.slack.fail = {"conversations.create": "restricted_action"}
         with self.assertLogs("work"):

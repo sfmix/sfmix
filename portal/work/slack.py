@@ -23,7 +23,9 @@ from .models import Operator, Tour, TourFile, TourMessage
 log = logging.getLogger("work")
 
 ARCHIVE_AFTER = datetime.timedelta(days=7)
-ANNOUNCE = {"proposed": "New tour proposed", "scheduled": "Tour scheduled", "cancelled": "Tour cancelled"}
+ANNOUNCE = {"proposed": "New tour proposed", "scheduled": "Tour scheduled", "cancelled": "Tour cancelled",
+            "published": "Visit log"}
+LOG_CHARS = 3000  # of the visit log; the rest is behind the link
 # Slack's own notices about the channel, not conversation.
 NOISE = {"channel_join", "channel_leave", "channel_topic", "channel_purpose", "channel_name", "channel_archive",
          "channel_unarchive", "pinned_item", "unpinned_item"}
@@ -110,6 +112,10 @@ def update(pk, what, link):
 
 def _announcement(tour, what, link):
     stops = ", ".join(str(s) for s in tour.stops.all())
+    if what == "published":
+        text = tour.log if len(tour.log) <= LOG_CHARS else tour.log[:LOG_CHARS].rsplit("\n", 1)[0] + "\n… (the rest is in the portal)"
+        return "%s: <%slog/|%s>%s\n\n%s" % (ANNOUNCE[what], link, _escape(tour.name),
+                                            " (%s)" % _escape(stops) if stops else "", _escape(text))
     when = " on " + tour.starts_at.astimezone(policy.PACIFIC).strftime("%A %Y-%m-%d at %H:%M") if what == "scheduled" else ""
     end = " When can you come? <%spoll/|Answer the poll>" % link if what == "proposed" else ""
     return "%s%s: <%s|%s>%s.%s" % (ANNOUNCE[what], when, link, _escape(tour.name),
