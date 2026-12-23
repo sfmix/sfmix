@@ -1,6 +1,6 @@
 # 022 — Work tracking and site tours
 
-Status: Accepted 2026-12-22. Step 1 is built (portal `work` app); its Jira import and authentik directory sync are still to do.
+Status: Accepted 2026-12-22. Step 1 is live (portal `work` app, authentik directory sync, open Jira items imported).
 
 ## Problem
 
@@ -204,7 +204,9 @@ named `#test-tour-...`. Development never posts at all unless a token is set.
    closed with a comment and 2 new ones opened, which leaves 49. Four of those are "Won't Fix", which Jira counts as open,
    so 45 are left to port. Re-read Jira at import time.
 3. An administrator reviews that list. Done 2026-12-22.
-4. Import the approved ones once, keyed by Jira key so a rerun does not duplicate. Then delete the import code.
+4. Import the approved ones once, keyed by Jira key so a rerun does not duplicate. Done 2026-12-22: 45 items with their
+   comments, by a one-time script that is not in this repo. Financial attachments stay in Jira, named on their items.
+   Jira itself was not changed, and its issues stay open for now.
 5. Closing the Jira issues, or making the project read-only, is a separate decision.
 
 This repo is public. Jira contents, and the sorted list, are **never committed**; fixtures are synthetic.
