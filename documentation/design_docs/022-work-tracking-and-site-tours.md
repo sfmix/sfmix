@@ -32,7 +32,8 @@ Out of scope: participant-facing tickets, time tracking, sprints, configurable w
 |---|---|---|
 | Sites, devices, circuits, installed and spare serialized hardware | NetBox | Already there (docs 010, 016) |
 | Work items, comments, history | Portal | NetBox has no place for them |
-| Part catalog, and what each item needs | Portal | Most of it (patch cords, cage nuts, tools) is not NetBox material |
+| Part types, spares, and where each spare is | NetBox | One place to ask "do we have one, and where?" |
+| What each item needs, and whether it is ordered or packed | Portal | It belongs to the job, not the hardware |
 | Tours, polls, attendance, visit logs | Portal | Ours alone |
 | Who the operators are | authentik | Already there (doc 003) |
 
@@ -70,11 +71,15 @@ change is recorded in full with who made it, as `CircuitEvent` does for circuits
 
 ## Parts
 
-Free-text parts cannot be added up: "LC-LC 3m" and "3m LC patch" are the same thing. So each need points at a row in a
-small **part catalog**. Typing an unknown name adds it on the spot, so the catalog fills through use. A catalog row can
-carry a part number and a NetBox module type.
+Free-text parts cannot be added up: "LC-LC 3m" and "3m LC patch" are the same thing. So each need points at a **NetBox
+type**: a module type for optics, power supplies, cords, supplies and tools, or a device type for whole devices. Typing an
+unknown name in the portal creates the module type in NetBox, so the list fills through use.
 
-Each catalog row is one of two kinds, and they add up differently:
+Step 1 shipped with a small part catalog and place list of its own in the portal. Those move to NetBox, and the portal
+tables are dropped (rollout step 1b).
+
+A type is one of two kinds, and they add up differently. The kind comes from the module type's profile in NetBox (`Tool`, or
+anything else):
 
 - **Consumed** (optics, cords, drives): quantities are **summed**. Three jobs needing 2 cords each means bring 6.
 - **Tool** (label maker, fiber scope, console cable): take the **largest** single need. Three jobs needing the scope
@@ -216,26 +221,42 @@ This repo is public. Jira contents, and the sorted list, are **never committed**
 Spare hardware is spread over cabinets at every site, the SFMIX storage room at Hurricane Electric FMT2, and two
 volunteers' homes. Some of it is recorded nowhere.
 
-- **A place** is a site cabinet, a storage room, or a person. A person's place is just their name: never a home address.
-- **Serialized hardware** (switches, servers, PDUs, gateways) stays in NetBox with status `inventory`, as some already
-  is in the storage room's location. NetBox needs places for what people hold: locations under the existing `unassigned`
-  site, which is already kept off the map.
-- **Everything else** (cords, optics without a record, adapters, tools) is a count per part and place in the portal,
-  against the part catalog.
-- The parts page shows both together, so one search answers "do we have one, and where?".
+**NetBox is the source of truth** for part types, spares and locations. NetBox alone can only record a module that is
+installed in a device, so spares use the `netbox-inventory` plugin, whose assets have a storage location instead.
 
-A tour can then list pickups: for each part, which place on or near the route has it. Counting what is at a place is
-itself a work item, so stock-taking happens on tours that pass by. The storage room is the natural first one.
+- **A location** is a NetBox location: a cabinet, a storage room, or a person. People's locations are under the existing
+  `unassigned` site, which is kept off the map, and are just their name: never a home address.
+- **A spare** is an asset with a type, a location and a status. Anything with a serial number is one asset each.
+- **Bulk parts** are one asset per type and location, with a `quantity` custom field. The plugin has no count of its own.
+- **Tools** are assets too, under module types with the `Tool` profile.
+- **Whole devices** stay as NetBox devices with status `inventory`, as five already are. They are not recorded a second time
+  as assets. The portal reads both.
+- **Installed hardware is never an asset.** The nightly hardware discovery (doc 010) records it. Installing a spare lowers
+  its quantity, or deletes its asset.
+
+**Editing.** Volunteers can only read NetBox, so counting and moving spares happens in the portal. It writes with its own
+NetBox account, which can add part types and change assets and nothing else. NetBox's change log then shows that account, so
+the portal records which person it was.
+
+**When NetBox is down**, work items still open, with the part names last seen. Only changing parts and spares waits.
+
+**Cost.** Every NetBox upgrade has to wait for a plugin release that supports it. To back out, delete the assets, then
+undo the migrations: they cannot be undone while an asset has no serial number.
+
+A tour can list pickups: for each part, which place on or near the route has it. Counting what is at a place is itself a
+work item, so stock-taking happens on tours that pass by. The storage room is the natural first one.
 
 ## Rollout
 
 | Step | What | Done when |
 |---|---|---|
 | 0 | Jira survey | Done 2026-12-22 |
-| 1 | Directory sync; work items, attachments, parts, per-site view, equipment list | Approved Jira items are imported and in use |
+| 1 | Directory sync; work items, attachments, parts, per-site view, equipment list | Done 2026-12-22 |
+| 1b | Part types, spares and locations in NetBox; the portal reads and edits them there | The portal's own catalog and place tables are gone |
 | 2 | Tours, poll with calendar, packing list, day page, Slack channel, visit log | One real tour is run from it, and messages move to `#operations` |
-| 3 | Stock by place; pickups planned as tour stops | The storage room is counted, and a packing list says where to collect each part |
+| 3 | Pickups planned as tour stops | The storage room is counted, and a packing list says where to collect each part |
 | 4 | Links to the rest: open items on circuit pages, received pledges (doc 010) into stock | |
 
-Two things from later steps start in step 1, so nothing needs entering twice: the place list, and "who has it" on a
-part need.
+**Step 1b, plugin trial.** `netbox-inventory` 2.7.2 was tried on 2026-12-22 on a restored copy of production NetBox 4.7.2:
+migrations add only its own tables, types without serials and quantities work, an account limited to assets is refused
+everything else, and removing it leaves nothing behind.

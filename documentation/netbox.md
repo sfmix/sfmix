@@ -131,7 +131,13 @@ we have drafted as upstream PRs (see `PR_DRAFTS.md` in a local checkout). It is 
 A pip change restarts NetBox. A change only to `netbox_config` (e.g. `FIELD_CHOICES`) restarts
 just the rq worker, so follow it with `systemctl reload netbox` (graceful uWSGI reload).
 
-To bump it:
+`netbox_inventory` ([ArnesSI/netbox-inventory](https://github.com/ArnesSI/netbox-inventory), from
+PyPI) records spares and where they are ([design doc 022](design_docs/022-work-tracking-and-site-tours.md),
+"Stock"). Each plugin release supports only certain NetBox versions, so check it before a NetBox
+upgrade. To remove it, delete every asset first: its migrations cannot be undone while an asset
+has no serial number.
+
+To bump `netbox_services`:
 1. Commit to the fork's `sfmix` branch with a new `+sfmix.N` version in `pyproject.toml`. Without a
    version change pip won't reinstall.
 2. Run `manage.py test netbox_services` against a `netboxcommunity/netbox` container.
@@ -139,8 +145,8 @@ To bump it:
 
 Once upstream merges our changes, switch the pin back to a PyPI release.
 
-To remove it:
-1. Run `manage.py migrate netbox_services zero` on the host.
+To remove either plugin:
+1. Run `manage.py migrate <plugin> zero` on the host.
 2. Drop it from `PLUGINS` and `netbox_pip_packages`.
 3. Redeploy.
 

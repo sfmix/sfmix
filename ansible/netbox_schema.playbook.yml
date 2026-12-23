@@ -150,6 +150,17 @@
         object_types: ["dcim.cable"]
         unique: true
 
+      # netbox_inventory.asset: spares (design doc 022). The plugin has no count
+      # of its own, so 40 patch cords in one place are one asset with quantity 40.
+      - name: quantity
+        label: "Quantity"
+        type: integer
+        object_types: ["netbox_inventory.asset"]
+        description: "How many of this type are at this location; 1 for anything with a serial number"
+        required: true
+        default: 1
+        validation_minimum: 0
+
       # virtualization.virtualmachine
       - name: proxmox_vmid
         label: "Proxmox VMID"
@@ -261,11 +272,26 @@
           properties:
             ports: {type: integer, title: "Ports"}
             capacity_gbps: {type: integer, title: "Capacity (Gbps)"}
+      # Parts that are never installed in a device, so they exist only as spares
+      # and on work items (design doc 022).
+      - name: Cord
+        description: "Patch cord, power cord or adapter cable"
+        schema:
+          properties:
+            connector_a: {type: string, title: "Connector A", description: "LC, SC, RJ45, C13, ..."}
+            connector_b: {type: string, title: "Connector B"}
+            length_m: {type: number, title: "Length (m)"}
+      - name: Supply
+        description: "Used up on the job: cage nuts, labels, rails, shelves"
+        schema: {properties: {}}
+      - name: Tool
+        description: "Carried to a job and brought back: label maker, fiber scope"
+        schema: {properties: {}}
 
     # Read-only role for the "IX Volunteers" SSO group: every public object type
     # in these apps, plus the listed extras. Left out on purpose: users/tokens,
     # config revisions, webhooks and scripts, and the types that hold keys.
-    netbox_volunteer_view_apps: [circuits, dcim, ipam, netbox_services, tenancy, virtualization, vpn, wireless]
+    netbox_volunteer_view_apps: [circuits, dcim, ipam, netbox_inventory, netbox_services, tenancy, virtualization, vpn, wireless]
     netbox_volunteer_view_types:
       - core.objectchange
       - extras.customfield
