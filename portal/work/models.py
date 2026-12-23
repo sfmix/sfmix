@@ -174,8 +174,13 @@ class ItemEvent(models.Model):
     at = models.DateTimeField(auto_now_add=True)
     actor = models.ForeignKey(Operator, null=True, on_delete=models.PROTECT, related_name="+")
     what = models.CharField(max_length=40)
-    old = models.CharField(max_length=300, blank=True)
-    new = models.CharField(max_length=300, blank=True)
+    old = models.TextField(blank=True)
+    new = models.TextField(blank=True)
 
     class Meta:
         ordering = ["-at", "-id"]
+
+    @property
+    def is_long(self):
+        """Such as a description: the history folds these."""
+        return max(len(self.old), len(self.new)) > 200 or "\n" in self.old + self.new

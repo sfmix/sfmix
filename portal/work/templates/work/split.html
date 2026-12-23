@@ -9,6 +9,7 @@
   <textarea name="lines" rows="10" required aria-label="List" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{{ lines }}</textarea>
   {% include "work/_site_boxes.html" %}
   <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="needs_visit" value="1"{% if needs_visit %} checked{% endif %}> Someone has to go there</label>
+  <label class="inline-flex items-center gap-1.5 ml-4"><input type="checkbox" name="mine" value="1"{% if mine %} checked{% endif %}> Assign them to me</label>
   {% if titles %}<div><h2 class="text-sm font-semibold mb-1">{{ titles|length }} item{{ titles|length|pluralize }}</h2><ol class="list-decimal pl-5">{% for t in titles %}<li>{{ t }}</li>{% endfor %}</ol></div>{% endif %}
   <div class="flex items-center gap-3"><button class="nd-btn">Preview</button>{% if titles %}<button name="create" value="1" class="nd-btn nd-btn-primary">Add {{ titles|length }} item{{ titles|length|pluralize }}</button>{% endif %}<a class="back-link" href="{% url 'work:items' %}">Cancel</a></div>
 </form>

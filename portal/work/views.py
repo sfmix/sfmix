@@ -37,7 +37,7 @@ def _render(request, template, ctx, status=200):
 
 
 def _log(item, request, what, old="", new=""):
-    ItemEvent.objects.create(item=item, actor=me(request), what=what, old=str(old)[:300], new=str(new)[:300])
+    ItemEvent.objects.create(item=item, actor=me(request), what=what, old=str(old), new=str(new))
     item.save(update_fields=["updated_at"])
 
 
@@ -48,6 +48,13 @@ def _live():
 
 def _operators():
     return Operator.objects.filter(active=True)
+
+
+def _history(item):
+    """Every change and comment, newest first. Comments stay whole on the page above."""
+    rows = [{"at": e.at, "who": e.actor or "Import", "event": e} for e in item.events.select_related("actor")]
+    rows += [{"at": c.at, "who": c.author or c.byline, "comment": c} for c in item.comments.select_related("author")]
+    return sorted(rows, key=lambda r: r["at"], reverse=True)
 
 
 # ── Lists ───────────────────────────────────────────────────────────────────
@@ -176,7 +183,7 @@ def item(request, pk):
         "item": it, "item_sites": [(c, names.get(c, "")) for c in it.site_codes], "needs": needs,
         "links": _links(it), "comments": it.comments.select_related("author"),
         "photos": [a for a in attachments if a.image_type], "files": [a for a in attachments if not a.image_type],
-        "events": it.events.select_related("actor"), "statuses": WorkItem.STATUSES,
+        "history": _history(it), "mine": it.owner_id == me(request).pk, "statuses": WorkItem.STATUSES,
         "states": PartNeed.STATES, "part_kinds": Part.KINDS, "places": _places(), "catalog": Part.objects.all(),
         "max_mb": files.MAX_BYTES // 1024 // 1024, "today": timezone.localdate(),
         "jira": "https://sfmix.atlassian.net/browse/" + it.jira_key if it.jira_key else ""})
@@ -209,7 +216,7 @@ def _save_sites(item, codes):
 def _item_form(request, form, title, item=None):
     codes = {s["code"]: s.get("name", "") for s in sites.all_sites()}
     return _render(request, "work/item_form.html", {
-        "form": form, "heading": title, "item": item,
+        "form": form, "me": me(request), "heading": title, "item": item,
         "sites": [(c, codes.get(c, "")) for c, _ in form.fields["sites"].choices],
         "chosen": form["sites"].value() or []}, status=400 if form.is_bound else 200)
 
@@ -248,7 +255,20 @@ def item_edit(request, pk):
             if after[f] != old:
                 _log(it, request, SHOWN.get(f, f), old, after[f])
         if it.description != text:
-            _log(it, request, "description")
+            _log(it, request, "description", text, it.description)
+    return redirect("work:item", pk=pk)
+
+
+@require_POST
+@policy.require_editor
+def item_take(request, pk):
+    """Assign to me."""
+    with transaction.atomic():
+        it = get_object_or_404(WorkItem.objects.select_for_update(), pk=pk)
+        old, it.owner = _value(it, "owner"), me(request)
+        if _value(it, "owner") != old:
+            it.save()
+            _log(it, request, "owner", old, it.owner)
     return redirect("work:item", pk=pk)
 
 
@@ -265,13 +285,13 @@ def item_status(request, pk):
     old = it.get_status_display() + (": " + it.blocked_reason if it.blocked_reason else "")
     it.status, it.blocked_reason = new, reason if new == WorkItem.BLOCKED else ""
     shown = it.get_status_display() + (": " + it.blocked_reason if it.blocked_reason else "")
-    if shown != old:
-        it.closed_at = None if it.is_live else it.closed_at or timezone.now()
-        with transaction.atomic():
+    with transaction.atomic():
+        if shown != old:
+            it.closed_at = None if it.is_live else it.closed_at or timezone.now()
             it.save()
             _log(it, request, "status", old, shown)
-            if reason and new != WorkItem.BLOCKED:
-                Comment.objects.create(item=it, author=me(request), at=timezone.now(), body=reason)
+        if reason and new != WorkItem.BLOCKED:
+            Comment.objects.create(item=it, author=me(request), at=timezone.now(), body=reason)
     return redirect("work:item", pk=pk)
 
 
@@ -381,11 +401,14 @@ def part_edit(request, pk):
         part.delete()
         _flash(request, "ok", "Deleted %s." % part)
         return redirect("work:parts")
+    part_was = part.name
     form = PartForm(request.POST or None, instance=part)
     if request.method == "POST" and form.is_valid():
         twin = Part.objects.filter(name__iexact=form.cleaned_data["name"]).exclude(pk=pk).first()
         if twin:
             with transaction.atomic():
+                for n in part.needs.select_related("item"):
+                    _log(n.item, request, "part renamed", part_was, twin)
                 part.needs.update(part=twin)
                 part.delete()
             _flash(request, "ok", "Merged into %s." % twin)
@@ -494,6 +517,7 @@ def split(request):
     """Turn a pasted list into one item per line, all on the same sites."""
     text, chosen = request.POST.get("lines", ""), request.POST.getlist("site")
     visit, titles, error = request.POST.get("needs_visit") == "1", split_lines(text), ""
+    owner = me(request) if request.POST.get("mine") == "1" else None
     if request.method == "POST":
         long = [t for t in titles if len(t) > 200]
         if not titles:
@@ -506,11 +530,11 @@ def split(request):
             codes = [c for c in sites.codes() if c in chosen]
             with transaction.atomic():
                 for t in titles:
-                    it = WorkItem.objects.create(title=t, needs_visit=visit, created_by=me(request))
+                    it = WorkItem.objects.create(title=t, needs_visit=visit, owner=owner, created_by=me(request))
                     _save_sites(it, codes)
                     _log(it, request, "created", new="from a list")
             _flash(request, "ok", "Added %d items." % len(titles))
             return redirect(reverse("work:items") + ("?site=" + "&site=".join(codes) if codes else ""))
     return _render(request, "work/split.html", {
-        "lines": text, "titles": [] if error else titles, "chosen": chosen, "needs_visit": visit, "error": error,
+        "lines": text, "titles": [] if error else titles, "chosen": chosen, "needs_visit": visit, "mine": bool(owner), "error": error,
         "sites": sites.all_sites()}, status=400 if error else 200)

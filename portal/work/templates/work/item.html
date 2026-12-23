@@ -46,16 +46,26 @@
     {% for c in comments %}<article id="comment-{{ c.pk }}" class="work-text border border-gray-200 rounded-lg bg-white p-3 mb-3 text-sm break-words"><div class="text-xs text-gray-500 mb-1"><b>{{ c.author|default:c.byline }}</b> {{ c.at|date:"Y-m-d H:i e" }}</div>{{ c.body|urlize|linebreaks }}</article>{% endfor %}
     {% if can_edit %}<form method="post" action="{% url 'work:comment_add' item.pk %}" class="space-y-2">{% csrf_token %}<textarea name="body" rows="3" required aria-label="Comment" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white text-sm"></textarea><button class="nd-btn">Comment</button></form>{% endif %}
   </section>
+
+  <section id="history"><h2 class="text-sm font-semibold mb-2">History</h2>
+    <ol class="border border-gray-200 rounded-lg bg-white divide-y divide-gray-200 text-xs">{% for h in history %}
+      <li class="flex flex-wrap gap-x-3 px-3 py-2"><time class="text-gray-500 whitespace-nowrap" datetime="{{ h.at|date:'c' }}">{{ h.at|date:"Y-m-d H:i" }}</time><div class="grow min-w-0 basis-60 break-words"><b>{{ h.who }}</b>
+        {% if h.comment %}<a class="back-link" href="#comment-{{ h.comment.pk }}">commented</a>
+        {% else %}{% with e=h.event %}{{ e.what }}{% if e.is_long %}
+          <details class="mt-1"><summary class="cursor-pointer">Show the change</summary>{% if e.old %}<p class="text-gray-500 mt-1">Before</p><div class="whitespace-pre-wrap border-l-2 border-gray-200 pl-2">{{ e.old }}</div>{% endif %}<p class="text-gray-500 mt-1">After</p><div class="whitespace-pre-wrap border-l-2 border-gray-200 pl-2">{{ e.new|default:"(empty)" }}</div></details>
+          {% elif e.old and e.new %}: <s class="text-gray-500">{{ e.old }}</s> → {{ e.new }}{% elif e.old %}: <s class="text-gray-500">{{ e.old }}</s>{% elif e.new %}: {{ e.new }}{% endif %}{% endwith %}{% endif %}</div></li>{% endfor %}</ol>
+  </section>
 </div>
 
 <aside class="space-y-6 text-sm min-w-0">
   {% if can_edit %}<section class="bg-white border border-gray-200 rounded-lg p-4"><h2 class="text-sm font-semibold mb-2">Status</h2>
     <form method="post" action="{% url 'work:item_status' item.pk %}" class="space-y-2" x-data="{ s: '{{ item.status }}' }">{% csrf_token %}
-      <select name="status" x-model="s" aria-label="Status" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% for k, l in statuses %}<option value="{{ k }}"{% if k == item.status %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <select name="status" @change="s = $event.target.value" aria-label="Status" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">{% for k, l in statuses %}<option value="{{ k }}"{% if k == item.status %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
       <input name="reason" maxlength="300" value="{{ item.blocked_reason }}" :required="s === 'blocked'" :placeholder="s === 'blocked' ? 'Blocked on what?' : 'Comment (optional)'" placeholder="Reason or comment" aria-label="Reason or comment" class="w-full border border-gray-300 rounded-md px-2 py-1.5 bg-white">
       <button class="nd-btn">Change status</button></form></section>{% endif %}
   <section class="bg-white border border-gray-200 rounded-lg p-4"><dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-    <dt class="text-gray-500">Owner</dt><dd>{{ item.owner|default:"Nobody yet" }}</dd>
+    <dt class="text-gray-500">Owner</dt><dd>{{ item.owner|default:"Nobody yet" }}{% if can_edit and not mine %}
+      <form method="post" action="{% url 'work:item_take' item.pk %}" class="mt-1">{% csrf_token %}<button class="nd-btn">Assign to me</button></form>{% endif %}</dd>
     {% if item.due %}<dt class="text-gray-500">Due</dt><dd{% if item.is_live and item.due < today %} class="text-red-700 font-semibold"{% endif %}>{{ item.due|date:"Y-m-d" }}</dd>{% endif %}
     {% if item.people_needed %}<dt class="text-gray-500">People</dt><dd>{{ item.people_needed }}</dd>{% endif %}
     {% if item.hours %}<dt class="text-gray-500">Hours</dt><dd>{{ item.hours|floatformat }}</dd>{% endif %}
@@ -64,7 +74,6 @@
   <section class="bg-white border border-gray-200 rounded-lg p-4"><h2 class="text-sm font-semibold mb-2">Links</h2>
     <ul class="space-y-1 mb-2">{% for l in links %}<li class="flex gap-2"><a class="back-link break-all grow" href="{{ l.url }}" rel="noopener noreferrer">{{ l.label }}</a>{% if can_edit %}<form method="post" action="{% url 'work:link_delete' l.pk %}">{% csrf_token %}<button class="text-xs text-red-700 hover:underline">Remove</button></form>{% endif %}</li>{% endfor %}</ul>
     {% if can_edit %}<form method="post" action="{% url 'work:link_add' item.pk %}" class="space-y-2">{% csrf_token %}<input type="url" name="url" required placeholder="https://… or a NetBox device or circuit" aria-label="Link" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"><input name="label" maxlength="200" placeholder="Name (optional)" aria-label="Link name" class="w-full border border-gray-300 rounded-md px-2 py-1 bg-white"><button class="nd-btn">Add link</button></form>{% endif %}</section>
-  <details class="bg-white border border-gray-200 rounded-lg p-4"><summary class="cursor-pointer text-sm font-semibold">History</summary><ul class="text-xs space-y-2 mt-2">{% for e in events %}<li><span class="text-gray-500">{{ e.at|date:"Y-m-d H:i" }}</span> {{ e.actor|default:"Import" }}: {{ e.what }}{% if e.old %} <s class="text-gray-500">{{ e.old }}</s>{% endif %}{% if e.new %} {{ e.new }}{% endif %}</li>{% endfor %}</ul></details>
 </aside>
 </div>
 {% endblock %}

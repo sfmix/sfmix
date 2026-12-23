@@ -15,6 +15,7 @@ urlpatterns = [
     path("admin/work/items/<int:pk>/", views.item, name="item"),
     path("admin/work/items/<int:pk>/edit/", views.item_edit, name="item_edit"),
     path("admin/work/items/<int:pk>/status/", views.item_status, name="item_status"),
+    path("items/<int:pk>/take/", views.item_take, name="item_take"),
     path("admin/work/items/<int:pk>/comment/", views.comment_add, name="comment_add"),
     path("admin/work/items/<int:pk>/needs/", views.need_add, name="need_add"),
     path("admin/work/needs/<int:pk>/", views.need_edit, name="need_edit"),

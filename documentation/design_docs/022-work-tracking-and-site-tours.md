@@ -66,7 +66,7 @@ sample documents were common in Jira.
 cannot have its own parts, owner or tour. So a pasted list can be turned into one item per line, all on the same site.
 
 An item left undone when its tour finishes goes back to the open list, and its history keeps the tour it missed. Every
-change is recorded with who made it, as `CircuitEvent` does for circuits. Items also take comments.
+change is recorded in full with who made it, as `CircuitEvent` does for circuits, and each item shows that history. Items also take comments.
 
 ## Parts
 

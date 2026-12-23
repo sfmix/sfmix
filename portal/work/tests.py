@@ -137,6 +137,38 @@ class ItemTests(Base):
         self.assertEqual({(e.what, e.old, e.new) for e in i.events.all()},
                          {("priority", "Normal", "High"), ("sites", "scl02", "fmt01")})
 
+    def test_assign_to_me(self):
+        r = self.client.get(reverse("work:item_new"))
+        ada = Operator.objects.get()  # listed on the very first page they open
+        self.assertContains(r, '<option value="%d"' % ada.pk)
+        self.assertContains(r, "Assign to me")
+        i = self.item()
+        url = reverse("work:item", args=[i.pk])
+        self.assertContains(self.client.get(url), "Assign to me")
+        self.post("item_take", i.pk)
+        self.post("item_take", i.pk)
+        i.refresh_from_db()
+        self.assertEqual(i.owner, ada)
+        self.assertEqual([(e.what, e.old, e.new) for e in i.events.all()], [("owner", "none", "Ada Example")])
+        self.assertNotContains(self.client.get(url), "Assign to me")
+        self.post("split", lines="one", mine="1", create="1")
+        self.assertEqual(WorkItem.objects.get(title="one").owner, ada)
+
+    def test_history_has_every_change_in_full(self):
+        text = "first line\n" + "x" * 500
+        i = self.item(description=text)
+        self.post("item_edit", i.pk, title=i.title, priority=2, description="shorter")
+        self.post("comment_add", i.pk, body="looked at it")
+        self.post("item_status", i.pk, status="done")
+        i.comments.create(at=datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc), byline="Old Hand", body="old")
+        e = i.events.get(what="description")
+        self.assertEqual((e.old, e.new, e.is_long), (text, "shorter", True))
+        r = self.client.get(reverse("work:item", args=[i.pk]))
+        self.assertEqual([h["event"].what if "event" in h else "comment" for h in r.context["history"]],
+                         ["status", "comment", "description", "comment"])
+        self.assertContains(r, "x" * 500)
+        self.assertContains(r, "Old Hand")
+
     def test_blocked_needs_a_reason(self):
         i = self.item()
         self.post("item_status", i.pk, status="blocked")
@@ -155,6 +187,8 @@ class ItemTests(Base):
         self.post("item_status", i.pk, status="open")
         i.refresh_from_db()
         self.assertIsNone(i.closed_at)
+        self.post("item_status", i.pk, status="open", reason="still at it")  # no change, but never lose the words
+        self.assertEqual((i.comments.count(), i.events.count()), (2, 2))
         self.assertEqual(self.post("item_status", i.pk, status="nonsense").status_code, 404)
 
     def test_filters(self):
