@@ -132,6 +132,7 @@ all:
         login.sfmix.org:
         alice.sfmix.org:
         portal.sfmix.org:
+        metrics.sfo02.sfmix.org:
     # Hosts running the Grafana Alloy log-shipping agent (journald -> Loki).
     # Start with low-stakes pilots; expand as the rollout proves out.
     log_agent:

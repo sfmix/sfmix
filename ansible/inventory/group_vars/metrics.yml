@@ -68,3 +68,30 @@ thanos_sidecar_grpc_port: 10901
 thanos_sidecar_http_port: 10902
 thanos_query_grpc_port: 10903
 thanos_query_http_port: 10904
+
+# Fleet backups (design doc 013, deploy_backups.playbook.yml): Grafana only.
+# Its database holds hand-made dashboards, users and alert rules. Metrics and
+# logs aren't in it: long-term metrics have two copies already (doc 012).
+# SQLite's online backup, as for the portal: the live file is in WAL mode, so a
+# raw copy would miss recent writes. Plugins are reinstalled by the role.
+backup_push_dump_script: |
+  python3 - "$DUMP" <<'PY'
+  import sqlite3, sys
+  src = sqlite3.connect("file:/opt/grafana/grafana.db?mode=ro", uri=True, timeout=60)
+  dst = sqlite3.connect(f"{sys.argv[1]}/grafana.sqlite3")
+  src.backup(dst)
+  dst.close()
+  src.close()
+  PY
+  docker inspect grafana --format '{{ '{{.Config.Image}}' }}' >"$DUMP/image.txt"
+backup_push_verify_script: |
+  python3 - "$DUMP" <<'PY'
+  import sqlite3, sys
+  db = sqlite3.connect(f"file:{sys.argv[1]}/grafana.sqlite3?mode=ro", uri=True)
+  ok = db.execute("PRAGMA integrity_check").fetchall()
+  assert ok == [("ok",)], ok
+  assert db.execute("SELECT count(*) FROM dashboard").fetchone()[0] > 0, "no dashboards"
+  PY
+backup_push_paths:
+  - /opt/grafana/provisioning
+  - /opt/grafana/faceplates

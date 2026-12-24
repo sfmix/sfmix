@@ -2,7 +2,7 @@
 
 Status: live for NetBox, Teleport, LibreNMS and authentik (login.sfmix.org), 2026-11-10;
 Alice's RIB snapshots, 2026-12-20; the portal's `db` volume, 2026-12-22.
-Off-site copy, 2026-12-23.
+Off-site copy and Grafana, 2026-12-23.
 
 ## Problem
 
@@ -81,7 +81,7 @@ and the target learns the client's key in the same playbook run
 
 ## Off-site copy
 
-jof's NAS at home pulls the sealed bundles every 6 hours. It is outside SFMIX's
+**momo is jof's home NAS.** It pulls the sealed bundles every 6 hours. It is outside SFMIX's
 sites, on its own disks, and covers the scl04 sources too.
 
 - **Pull, read-only.** `backup_target_reader_keys` (`group_vars/backup.yml`)
@@ -125,6 +125,7 @@ For an archive that only grows, use `backup_push_incremental_paths` instead of
 | login (authentik) | 6-hourly | ~69M | `pg_dump` in the compose `postgresql` container, `/opt/authentik/{.env,docker-compose.yml,media,certs,custom-templates}` |
 | alice | daily 02:00 UTC | ~16M, incremental | `/var/lib/alice/snapshots` (doc 017) |
 | portal | 6-hourly | small | SQLite online backup of `db.sqlite3`, the rest of the compose `db` volume (circuits snapshot, map, carrier route files from doc 020: NDA'd), `docker-compose.yml` |
+| metrics.sfo02 (Grafana) | 6-hourly | small | SQLite online backup of `grafana.db`, `/opt/grafana/{provisioning,faceplates}`; no metrics or logs |
 
 ## Restore (NetBox)
 
@@ -207,6 +208,19 @@ volume. With the containers stopped:
 
 The bundle holds carrier route files under NDA (doc 020), so a restore copy is
 as sensitive as the portal itself: delete it when done.
+
+## Restore (Grafana)
+
+Bundles are in `/srv/backup/metrics.sfo02/archive/`. Run the metrics host's
+Ansible first (container, plugins, settings); `dump/image.txt` has the Grafana
+version, and an older one can't open a newer database. Then, as root:
+
+    tar --zstd -xf metrics.sfo02-<stamp>.tar.zst
+    docker stop grafana
+    rm -f /opt/grafana/grafana.db-wal /opt/grafana/grafana.db-shm
+    install -o nobody -g nogroup -m 640 dump/grafana.sqlite3 /opt/grafana/grafana.db
+    rsync -a opt/grafana/ /opt/grafana/
+    docker start grafana
 
 ## Restore (Alice snapshots)
 
