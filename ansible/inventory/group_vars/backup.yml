@@ -3,3 +3,6 @@
 # publishes per-client freshness via node_exporter's textfile collector.
 sfmix_node_exporter_extra_flags:
   - "--collector.textfile.directory=/var/lib/node_exporter/textfile"
+# Off-site copies: who may pull the sealed archives, read-only (doc 013).
+backup_target_reader_keys:
+  - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILmTUd8H8ZZ9VXe/5DugYcSVWeYOxB0fsc5FsXw5Gkvp sfmix-offsite@momo"

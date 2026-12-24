@@ -15,6 +15,10 @@
     - "{{ backup_target_root }}"
     - "{{ backup_target_textfile_dir }}"
 
+# Before the clients: their archive/ directories belong to this group.
+- name: "Backup target: off-site readers"
+  ansible.builtin.include_tasks: readers.yml
+
 - name: "Backup target: read SSH host key"
   ansible.builtin.slurp:
     src: /etc/ssh/ssh_host_ed25519_key.pub

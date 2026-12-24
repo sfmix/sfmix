@@ -1,0 +1,39 @@
+---
+# The read-only account that off-site copies pull from (design doc 013).
+- name: "Backup target: archive read group"
+  ansible.builtin.group:
+    name: "{{ backup_target_read_group }}"
+    system: true
+
+- name: "Backup target: off-site reader account"
+  ansible.builtin.user:
+    name: "{{ backup_target_reader_user }}"
+    system: true
+    group: "{{ backup_target_read_group }}"
+    home: "{{ backup_target_reader_home }}"
+    create_home: false
+    shell: /bin/sh            # sshd runs the forced command through it
+    password: "!"
+
+- name: "Backup target: off-site reader directories"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: u=rwx,go=rx
+  loop:
+    - "{{ backup_target_reader_home }}"
+    - "{{ backup_target_reader_home }}/.ssh"
+
+- name: "Backup target: off-site reader keys (rrsync, read-only)"
+  ansible.builtin.copy:
+    dest: "{{ backup_target_reader_home }}/.ssh/authorized_keys"
+    owner: root
+    group: root
+    mode: u=rw,go=r
+    content: |
+      # Managed by Ansible (roles/backup_target). Read-only rsync of the archives.
+      {% for key in backup_target_reader_keys %}
+      restrict,command="/usr/bin/rrsync -ro -no-del {{ backup_target_root }}" {{ key }}
+      {% endfor %}

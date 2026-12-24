@@ -2,6 +2,7 @@
 
 Status: live for NetBox, Teleport, LibreNMS and authentik (login.sfmix.org), 2026-11-10;
 Alice's RIB snapshots, 2026-12-20; the portal's `db` volume, 2026-12-22.
+Off-site copy, 2026-12-23.
 
 ## Problem
 
@@ -27,7 +28,8 @@ with fleet-wide credentials.
   can't read, list, delete or overwrite anything, so a compromised app can't
   destroy its own history.
 - **Seal** (`roles/backup_target`, every 10 min, as root): verifies finished
-  uploads and moves them into root-only `archive/`, or into `quarantine/` if
+  uploads and moves them into `archive/` (root-owned; readable only by the
+  `backup-read` group, see Off-site copy), or into `quarantine/` if
   they fail (see Integrity). It prunes bundles past 30 days but always keeps
   the newest 10, and writes `sfmix_backup_*` textfile metrics.
 - **Incremental clients** (`backup_push_incremental_paths`): for archives that only
@@ -76,6 +78,28 @@ How each stage knows its copy is complete and correct:
 The client pins the target's host key (`/etc/ssh/sfmix_backup_known_hosts`),
 and the target learns the client's key in the same playbook run
 (`deploy_backups.playbook.yml`: client keys → target → client timers).
+
+## Off-site copy
+
+jof's NAS at home pulls the sealed bundles every 6 hours. It is outside SFMIX's
+sites, on its own disks, and covers the scl04 sources too.
+
+- **Pull, read-only.** `backup_target_reader_keys` (`group_vars/backup.yml`)
+  lists the keys that may log in to backup01 as `bk-offsite`, with
+  `rrsync -ro -no-del` as the forced command. The account is unprivileged and only in
+  `backup-read`, so it can read `archive/` and change nothing. It needs no
+  route from SFMIX to the NAS. backup01's UFW admits it by address.
+- **Add-only there as well.** The puller checks size and zstd checksum, never replaces a
+  bundle it has, and doesn't follow deletions, so losing or emptying backup01
+  leaves the copy intact.
+- **Retention there:** everything for 7 days, daily to 14 days, weekly to 8
+  weeks, monthly to 24 months. `keep-forever` clients keep every bundle.
+- **It holds every secret in the bundles** (Teleport's CAs, authentik, NDA'd
+  routes), on encrypted disks and readable by root only. To cut it off, remove the key
+  and rerun `deploy_backups.playbook.yml`.
+- A new client is picked up by itself. Staleness alerts go to the NAS's owner.
+- **To restore from it** when backup01 is gone, ask jof for the bundle, then follow the
+  app's section below.
 
 ## Adding an app
 
@@ -202,7 +226,7 @@ quarantined, delete `/var/lib/sfmix-backup-push/pushed` on Alice and start
 
 - `backup01` shares the `tank` pool with pve01.scl04's own guests. It is
   off-site for sfo/fmt sources, but only protects scl04 sources against
-  mistakes, not against losing the host. A second copy elsewhere is future work.
+  mistakes, not against losing the host; the off-site copy covers that.
   authentik (login.sfmix.org, VM 105) and the portal are scl04 sources.
 - `tank` is 8 aged ST4000DM000 drives in raidz2, and nothing alerts on SMART
   state yet. Pool-state alerts: `ansible/roles/prometheus/templates/rules/node.rules.yml.j2`.

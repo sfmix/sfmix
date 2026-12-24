@@ -12,3 +12,10 @@ backup_target_seal_interval: 10min
 # Weekly re-check of every sealed bundle's zstd checksum.
 backup_target_verify_on_calendar: "Sun *-*-* 04:00:00"
 backup_target_textfile_dir: /var/lib/node_exporter/textfile
+# Off-site copies are pulled: each reader key gets read-only rsync of
+# <root>/*/archive as an unprivileged account. Being in this group is its only
+# access, so the kernel, not just rrsync, keeps it from changing anything.
+backup_target_read_group: backup-read
+backup_target_reader_user: bk-offsite
+backup_target_reader_home: /var/lib/sfmix-backup-offsite
+backup_target_reader_keys: []
