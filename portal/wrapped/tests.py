@@ -13,7 +13,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.html import escape
 
 from . import build, story
-from .editions import edition, y2026
+from .editions import edition, y2026, years
 
 MOCK = json.loads((story.DEVMOCK / "2026.json").read_text())
 PLAIN_STATIC = {"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
@@ -47,7 +47,7 @@ class PageTests(TestCase):
         self.assertContains(r, escape(words["open"]["title"]))
         self.assertContains(r, escape(words["thanks"]["sign_in"]))
 
-    def test_the_public_page_holds_no_network_numbers(self):
+    def test_the_public_pages_hold_no_network_numbers(self):
         data = copy.deepcopy(MOCK)
         for n in data["networks"].values():
             n["sent_bytes"] = n["received_bytes"] = 987654321987
@@ -57,7 +57,7 @@ class PageTests(TestCase):
         for login in (None, (64496,)):
             if login:
                 self.login(*login)
-            body = self.get().content.decode()
+            body = self.get().content.decode() + self.client.get("/wrapped/").content.decode()
             for secret in ("988 GB", "987654321987", "192837465", "SECRET PEER"):
                 self.assertNotIn(secret, body)
 
@@ -89,8 +89,20 @@ class PageTests(TestCase):
         self.login(64496)
         self.assertEqual(self.get().status_code, 404)
         self.assertEqual(self.get("AS64496/").status_code, 404)
+        self.assertEqual(self.client.get("/wrapped/").status_code, 404)
         self.login(admin=True)
         self.assertEqual(self.get().status_code, 200)
+        self.assertContains(self.client.get("/wrapped/"), 'href="/wrapped/2026/"')
+
+    def test_the_list_of_years_offers_your_own_networks_only(self):
+        r = self.client.get("/wrapped/")
+        self.assertContains(r, 'href="/wrapped/2026/"')
+        self.assertContains(r, "/login/?next=/wrapped/")
+        self.assertNotContains(r, "/wrapped/2026/AS")
+        self.login(64496)
+        r = self.client.get("/wrapped/")
+        self.assertContains(r, 'href="/wrapped/2026/AS64496/"')
+        self.assertNotContains(r, "AS64497")
 
     def test_a_year_without_a_file_or_an_edition_is_not_found(self):
         self.assertEqual(self.client.get("/wrapped/2025/").status_code, 404)
@@ -102,13 +114,13 @@ class EditionTests(SimpleTestCase):
     """Every edition stays viewable, and handles thin data."""
 
     def editions(self):
-        years = [int(p.stem[1:]) for p in (Path(__file__).parent / "editions").glob("y*.py")]
-        self.assertTrue(years)
-        for year in years:
+        self.assertTrue(years())
+        for year in years():
             yield edition(year), json.loads((story.DEVMOCK / ("%d.json" % year)).read_text())
 
     def test_every_edition_has_its_own_mark(self):
         for ed, data in self.editions():
+            self.assertRegex(ed.COLOR, r"^#[0-9a-f]{6}$")
             mark = Path(__file__).parent / "static/wrapped" / str(data["year"]) / "mark.svg"
             self.assertIn('id="mark"', mark.read_text())
 

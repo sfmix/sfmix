@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}SFMIX Wrapped – SFMIX Portal{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'wrapped/index.css' %}">{% endblock %}
+
+{% block content %}
+<h1 class="page-title text-2xl font-bold mb-2">SFMIX Wrapped</h1>
+<p class="text-gray-600 mb-6">The exchange's year in numbers, and your own network's too.{% if not user.is_authenticated %}
+  <a class="underline" href="{% url 'login' %}?next={{ request.path }}">Sign in</a> to see your network's.{% endif %}</p>
+
+{% for y in years %}
+<section class="wrapped-year" style="background:{{ y.color }}" aria-label="{{ y.title }}">
+  <a class="wrapped-mark" href="{% url 'wrapped:exchange' y.year %}">
+    <svg viewBox="0 0 1320 430" role="img" aria-label="{{ y.title }}"><use href="{% static y.mark %}#mark"/></svg></a>
+  <div>
+    <dl>{% for value, what in y.facts %}<div><dt>{{ what }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+    <ul>
+      <li><a class="wrapped-go is-main" href="{% url 'wrapped:exchange' y.year %}">The exchange in {{ y.year }}</a></li>
+      {% for n in y.mine %}<li><a class="wrapped-go" href="{% url 'wrapped:network' y.year n.asn %}">{{ n.name }} in {{ y.year }}</a></li>{% endfor %}
+    </ul>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

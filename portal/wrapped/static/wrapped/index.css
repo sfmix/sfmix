@@ -1,0 +1,15 @@
+/* The list of years. Each one sits on its edition's own colour, in light and dark mode alike. */
+.wrapped-year { display: grid; gap: 1.75rem 2.5rem; align-items: center; padding: clamp(1.25rem, 4vw, 2.5rem); margin-bottom: 1.5rem;
+  border-radius: 1rem; color: #fff; }
+@media (min-width: 48rem) { .wrapped-year { grid-template-columns: 2fr 3fr; } }
+.wrapped-mark { display: block; max-width: 24rem; }
+.wrapped-mark svg { display: block; width: 100%; }
+.wrapped-year dl { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 0 0 1.5rem; }
+.wrapped-year dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; flex: 1 1 8rem; }
+.wrapped-year dd { margin: 0; font-size: 1.75rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.wrapped-year dt { font-size: .875rem; line-height: 1.4; }
+.wrapped-year ul { display: flex; flex-wrap: wrap; gap: .75rem; list-style: none; margin: 0; padding: 0; }
+.wrapped-go { display: inline-block; padding: .6rem 1.15rem; border: 1px solid currentColor; border-radius: 99px; color: #fff; font-weight: 600; text-decoration: none; }
+.wrapped-go.is-main { background: #fff; border-color: #fff; color: #1a1a1a; }
+.wrapped-go:hover { text-decoration: underline; }
+.wrapped-year a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

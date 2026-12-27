@@ -4,6 +4,7 @@ An edition owns its slides, words, templates (templates/wrapped/<year>/) and art
 (static/wrapped/<year>/). It provides:
 
     TITLE                    the page title
+    COLOR                    a dark colour behind its mark on the list of years
     exchange(x)              slides about the exchange, from data["exchange"]
     network(n, x)            slides about one network
 
@@ -12,6 +13,12 @@ theme.css), "label" (read out by screen readers) and whatever the template needs
 passed to the edition's art.js. "beside" puts the canvas next to the words on landscape phones.
 """
 from importlib import import_module
+from pathlib import Path
+
+
+def years():
+    """Every year with an edition, newest first."""
+    return sorted((int(p.stem[1:]) for p in Path(__file__).parent.glob("y*.py")), reverse=True)
 
 
 def edition(year):

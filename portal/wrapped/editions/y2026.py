@@ -9,6 +9,7 @@ from pathlib import Path
 from .. import story
 
 TITLE = "SFMIX Wrapped 2026"
+COLOR = "#20186b"
 WORDS = tomllib.loads(Path(__file__).with_suffix(".toml").read_text())
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 

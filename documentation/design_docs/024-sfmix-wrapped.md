@@ -4,7 +4,7 @@ Status: Live 2026-12-27 as a preview for IX Administrators, 2026 edition. Final 
 
 ## What it is
 
-A yearly, swipeable story in the portal, in two versions:
+A yearly, swipeable story in the portal. `/wrapped/` lists the years, each with its headline numbers. Each year has two versions:
 
 - **The exchange's year**, public, at `/wrapped/2026/`.
 - **Your network's year**, signed in, at `/wrapped/2026/AS64496/`. It ends in a card that the participant can
@@ -143,7 +143,8 @@ flowchart LR
 - **The peer matrix stops 11 days before the build**, where hourly data ends. Newer weeks would read every 5-second
   sample of every pair.
 - **An unfinished year is a preview.** The file says whether its year is over. Until then only IX Administrators can
-  open it, so copying a trial file to production publishes nothing.
+  open it, so copying a trial file to production publishes nothing. `/wrapped/` leaves it out for everyone else, and is
+  not found while there is no year to list.
 - **The year is Pacific time**, from January 1 to December 31.
 - **Renumbered networks.** A participant that changed ASN during the year is merged through a mapping given to the
   builder at run time, and not committed.
