@@ -110,9 +110,11 @@
       <a href="{% url 'ix_statistics' %}" class="site-nav-link">{% translate "Statistics" %}</a>
       <a href="{% url 'route_server_parity' %}" class="site-nav-link">{% translate "Route Servers" %}</a>
       <a href="{% url 'lan_events' %}" class="site-nav-link">{% translate "LAN Events" %}</a>
+      <a href="{% url 'wrapped:index' %}" class="site-nav-link">Wrapped</a>
       {% if show_votes %}<a href="{% url 'voting:mine' %}" class="site-nav-link">{% translate "Votes" %}</a>{% endif %}
       {% if user.is_authenticated %}
-        <span class="text-white/60 hidden sm:flex items-center px-3">{{ user.email }}</span>
+        {# The inline bar has no room for the address; there it is the tooltip on "Sign out". #}
+        <span x-show="collapsed" x-cloak class="text-white/60">{{ user.email }}</span>
         {% if admin_menu %}
           {# Operator pages, from the one tree in dashboard/adminnav.py (what this user may open), accented in indigo to set them apart from the regular (teal) nav links. #}
           {% comment %}When collapsed into the mobile panel, the submenu expands inline (accordion,
@@ -140,7 +142,7 @@
             </div>
           </div>
         {% endif %}
-        <a href="{% url 'logout' %}?next={{ request.get_full_path|urlencode }}" class="site-nav-link">{% translate "Sign out" %}</a>
+        <a href="{% url 'logout' %}?next={{ request.get_full_path|urlencode }}" title="{{ user.email }}" class="site-nav-link">{% translate "Sign out" %}</a>
       {% else %}
         <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" class="site-nav-link is-signin">{% translate "Sign in" %}</a>
       {% endif %}

@@ -701,7 +701,7 @@ body:has(.nd-tf-section:target, .nd-lport:target, .nd-lband:target, .nd-ops-pane
   display: inline-flex;
   align-items: center;
   height: 4rem; /* matches the nav's h-16 so the underline sits on the bar's edge */
-  padding: 0 0.9rem;
+  padding: 0 0.6rem;
   color: rgba(255,255,255,0.9);
   text-decoration: none;
   white-space: nowrap;
