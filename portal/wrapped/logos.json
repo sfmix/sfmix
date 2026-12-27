@@ -79,6 +79,7 @@
   "399338": {"light": {"file": "399338.webp"}, "dark": {"file": "399338.webp", "paper": "#ffffff"}, "from": ["https://centralvalleynet.com/"]},
   "399888": {"light": {"file": "399888.webp", "paper": "#ffffff"}, "dark": {"file": "399888.webp", "paper": "#ffffff"}, "from": ["https://wirecat.net/"]},
   "400006": {"light": {"file": "400006.webp", "paper": "#ffffff"}, "dark": {"file": "400006.webp", "paper": "#ffffff"}, "from": ["PeeringDB"]},
+  "400566": {"light": {"file": "400566.webp", "paper": "#1e70ba"}, "dark": {"file": "400566-dark.webp"}, "from": ["PeeringDB", "https://coopalliance.org/"]},
   "400587": {"light": {"file": "400587.webp"}, "dark": {"file": "400587.webp", "paper": "#ffffff"}, "from": ["https://ryamer.com/"]},
   "400725": {"light": {"file": "400725.webp", "paper": "#100e0e"}, "dark": {"file": "400725.webp", "paper": "#100e0e"}, "from": ["PeeringDB"]},
   "401673": {"light": {"file": "401673.webp", "paper": "#ffffff"}, "dark": {"file": "401673-dark.webp"}, "from": ["PeeringDB", "https://bullroartel.com/"]},
