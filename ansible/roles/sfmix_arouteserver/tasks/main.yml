@@ -25,6 +25,16 @@
   loop_control:
     label: "{{ item.device.name }} {{ item.name }}"
 
+- name: Read the neighbor order of the running BIRD config
+  become: true
+  ansible.builtin.command:
+    cmd: sed -nE 's/^\s*neighbor (\S+) as [0-9]+;.*/\1/p' /etc/bird/bird.conf
+  delegate_to: "{{ groups['rs_linux'] | first }}"
+  register: sfmix_arouteserver_running_neighbors
+  changed_when: false
+  check_mode: false
+  failed_when: sfmix_arouteserver_running_neighbors.stdout_lines | length == 0
+
 - name: Template a clients.yml file
   ansible.builtin.template:
     src: clients.yml.j2

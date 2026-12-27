@@ -1,4 +1,13 @@
 ---
+{# arouteserver names BIRD protocols AS<asn>_<n> by position in this file, so a
+   changed order swaps neighbor addresses and resets their sessions. Keep ports
+   in the order of the running config; new ones go last. #}
+{% set port_id_by_ip = {} %}
+{% for ip in netbox_participant_ip_addresses.values() if ip.custom_fields.participant_lag %}
+{%   set _ = port_id_by_ip.update({ip.address.split('/')[0]: ip.custom_fields.participant_lag.id}) %}
+{% endfor %}
+{% set running_port_ids = sfmix_arouteserver_running_neighbors.stdout_lines
+     | select('in', port_id_by_ip) | map('extract', port_id_by_ip) | unique | list %}
 clients:
 {% for participant_id, participant in netbox_participants.items() %}
 {%   if participant.custom_fields.as_number != arouteserver_rs_asn %}
@@ -34,8 +43,14 @@ clients:
       - "206.197.187.3"
       - "2001:504:30::ba01:2276:3"
 {%     else %}
-{%       for peering_port_id, peering_port in netbox_peering_port_interfaces.items() %}
-{%         if peering_port.custom_fields.participant and peering_port.custom_fields.participant.id == participant_id %}
+{%       set participant_ports = netbox_peering_port_interfaces.values()
+             | selectattr('custom_fields.participant')
+             | selectattr('custom_fields.participant.id', 'equalto', participant_id)
+             | map(attribute='id') | list %}
+{%       set ordered_port_ids = (running_port_ids | select('in', participant_ports) | list)
+             + (participant_ports | reject('in', running_port_ids) | list) %}
+{%       for peering_port_id in ordered_port_ids %}
+{%         set peering_port = netbox_peering_port_interfaces[peering_port_id] %}
 {%           set port_ips = netbox_participant_ip_addresses.values()
                  | selectattr('custom_fields.participant_lag')
                  | selectattr('custom_fields.participant_lag.id', 'equalto', peering_port.id)
@@ -64,7 +79,6 @@ clients:
           peering_db:
             enabled: True
 {%           endif %}
-{%         endif %}
 {%       endfor %}
 {%     endif %}
 {%   endif %}
