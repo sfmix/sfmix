@@ -92,8 +92,8 @@ save = "Save card"
 moved_since_joining = "moved since we joined"
 moved_since_date = "moved since {date}"
 fastest = "at our fastest"
-one_peer = "network we peered with"
-peers = "networks we peered with"
+one_peer = "network we swapped traffic with"
+peers = "networks we swapped traffic with"
 idle = ["In the gate", "and ready to run in 2027"]
 footer = "Our 2026 at SFMIX, the San Francisco exchange"
 

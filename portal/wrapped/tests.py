@@ -184,7 +184,12 @@ class FakeThanos:
 
     def span(self, query, start, end, step, resolution="5m", chunk=None):
         if "sflow" in query:
-            return self.sources(int(re.search(r'dst_asn="(\d+)"', query)[1]), range(start, end + 1, step))
+            found = self.sources(int(re.search(r'dst_asn="(\d+)"', query)[1]), range(start, end + 1, step))
+            if "sum_over_time" not in query:
+                return found
+            # AS64500 has samples for only 1% of the week, the others for all of it
+            seen = lambda labels: 120960 * (0.01 if dict(labels)["src_asn"] == "64500" else 1)
+            return {labels: {t: bps * seen(labels) for t, bps in v.items()} for labels, v in found.items()}
         if "port_info" in query or "Octets" in query:
             return self.ports(query, range(start, end + 1, step))
         ts = [t for t in range(start, end + 1, step) if t > self.since]
@@ -204,7 +209,7 @@ class FakeThanos:
     def sources(self, dst, weeks):
         cut = datetime(2026, 9, 1, tzinfo=build.TZ).timestamp()
         rows = {64497: [("64511", 5e6, lambda t: t <= cut), ("64496", 5e6, lambda t: t > cut)],
-                64496: [("63055", 9e6, lambda t: True), ("64498", 10, lambda t: True), ("64499", 2e6, lambda t: t > cut)]}
+                64496: [("63055", 9e6, lambda t: True), ("64498", 10, lambda t: True), ("64500", 5e4, lambda t: True), ("64499", 2e6, lambda t: t > cut)]}
         return {(("src_asn", a),): {t: bps for t in weeks if when(t)} for a, bps, when in rows.get(dst, [])}
 
 
@@ -231,7 +236,7 @@ class BuildTests(SimpleTestCase):
         self.assertEqual(n["sent_bytes"], round(8e9 / 8 * 3600 * (171 * 24 + 1)))
         self.assertEqual([j["asn"] for j in x["joined"]], [64499])
         self.assertEqual(x["networks"], 3)
-        # SFMIX's own networks and pairs below the floor do not count; a pair first seen in September is new.
+        # SFMIX's own networks, pairs below the floor and a brief burst do not count; a pair first seen in September is new.
         self.assertEqual(n["peers"]["count"], 2)
         self.assertEqual([p["name"] for p in n["peers"]["new"]], ["Newcomer"])
         self.assertEqual(n["peers"]["top"][0]["name"], "Friendly")

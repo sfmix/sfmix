@@ -20,6 +20,8 @@ DAY = 24 * HOUR
 WEEK = 7 * DAY
 # A pair counts as peers in a week when it averages more than this, both ways together.
 PEER_FLOOR_BPS = 1000
+# sFlow is scraped every 5 seconds.
+SFLOW_SAMPLES_PER_WEEK = WEEK // 5
 # Thanos has hourly data for the pair matrix only once blocks are 10 days old. Newer
 # weeks would read every 5-second sample of every pair.
 MATRIX_LAG = 11 * DAY
@@ -171,18 +173,21 @@ def pair_weeks(thanos, asns, start, end, renumbered, log=lambda s: None):
 
     One destination at a time over the whole year: what costs Thanos is opening many
     pairs at once (every pair takes 20 seconds even for one day), not the time covered.
+
+    A pair has samples only while it has traffic, and avg_over_time skips the gaps, so one
+    burst would pass for a week of traffic. Dividing the sum by a whole week counts gaps as zero.
     """
     weeks = defaultdict(lambda: defaultdict(float))
     asns = [*asns, *renumbered]
     for i, dst in enumerate(asns, 1):
-        found = thanos.span('sum by (src_asn) (avg_over_time(sflow_ixp_peering_bps{dst_asn="%d"}[7d]))' % dst,
+        found = thanos.span('sum by (src_asn) (sum_over_time(sflow_ixp_peering_bps{dst_asn="%d"}[7d]))' % dst,
                             start + WEEK, end, WEEK, "1h", chunk=end)
         b = canonical(dst, renumbered)
         for labels, values in found.items():
             a = canonical(dict(labels).get("src_asn") or 0, renumbered)
             if a and a != b and a not in OWN_ASNS:
-                for t, bps in values.items():
-                    weeks[t - WEEK][min(a, b), max(a, b)] += bps
+                for t, total in values.items():
+                    weeks[t - WEEK][min(a, b), max(a, b)] += total / SFLOW_SAMPLES_PER_WEEK
         if i % 20 == 0 or i == len(asns):
             log("peers: %d of %d networks" % (i, len(asns)))
     return [(t, {pair: bps for pair, bps in pairs.items() if bps > PEER_FLOOR_BPS}) for t, pairs in sorted(weeks.items())]

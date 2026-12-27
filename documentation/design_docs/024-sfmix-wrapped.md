@@ -134,7 +134,8 @@ flowchart LR
 - **Gentle on Thanos.** One query at a time. Peers are read one network at a time over the whole year. Reading every pair
   at once takes 20 seconds even for one day, and times out for recent weeks.
 - **sFlow uses hourly averages**, which flattens the spikes. A pair counts as peers once it averages
-  1 Kbps over a week.
+  1 Kbps over a whole week. sFlow has samples for a pair only while it has traffic, so the builder divides the sum by
+  a full week of samples. `avg_over_time` skips the gaps, and let a few minutes of traffic count as a week.
 - **The peer matrix stops 11 days before the build**, where hourly data ends. Newer weeks would read every 5-second
   sample of every pair.
 - **An unfinished year is a preview.** The file says whether its year is over. Until then only IX Administrators can
