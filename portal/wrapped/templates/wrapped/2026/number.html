@@ -2,3 +2,5 @@
 <canvas class="board" data-text="{{ slide.board.text }}" role="img" aria-label="{{ slide.said }}"></canvas>
 <p class="big">{{ slide.text }}</p>
 {% if slide.more %}<p>{{ slide.more }}</p>{% endif %}
+{% if slide.scales %}<p class="intro">{{ slide.words.scales.intro }}</p>
+<ul class="scales">{% for number, what in slide.scales %}<li><b>{{ number }}</b> <span>{{ what }}</span></li>{% endfor %}</ul>{% endif %}

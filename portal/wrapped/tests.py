@@ -9,9 +9,10 @@ from pathlib import Path
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils.html import escape
 
 from . import build, story
-from .editions import edition
+from .editions import edition, y2026
 
 MOCK = json.loads((story.DEVMOCK / "2026.json").read_text())
 PLAIN_STATIC = {"staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}
@@ -41,8 +42,9 @@ class PageTests(TestCase):
 
     def test_everyone_sees_the_exchange(self):
         r = self.get()
-        self.assertContains(r, "Year of the Fire Horse")
-        self.assertContains(r, "Sign in to see it")
+        words = y2026.WORDS["exchange"]
+        self.assertContains(r, escape(words["open"]["title"]))
+        self.assertContains(r, escape(words["thanks"]["sign_in"]))
 
     def test_the_public_page_holds_no_network_numbers(self):
         data = copy.deepcopy(MOCK)
@@ -108,6 +110,22 @@ class EditionTests(SimpleTestCase):
             self.assertEqual(labels, ["Opening", "Your card"])
             self.assertTrue(ed.network(data["networks"]["64499"], data["exchange"])[-1]["art"]["rows"])
 
+    def test_the_words_are_filled_in(self):
+        """A mistyped {placeholder} fails here, or shows up as a brace."""
+        for ed, data in self.editions():
+            x = data["exchange"]
+            some = [*data["networks"].values(), {**data["networks"]["64496"], "joined": "2026-09-01", "since": "2026-09-01"}]
+            for slides in (ed.exchange(x), ed.exchange({**x, "joined": x["joined"][:1]}), *(ed.network(n, x) for n in some)):
+                said = json.dumps([{k: v for k, v in s.items() if k != "words"} for s in slides if s.pop("art", 1)])
+                self.assertNotRegex(said, r"\{[a-z_]+\}")
+
+    def test_any_amount_can_be_pictured(self):
+        for power in range(9, 19):
+            shown = y2026.scales(3.3 * 10 ** power)
+            self.assertEqual(len(shown), 3, power)
+            for number, _ in shown:
+                self.assertLess(int(number.replace(",", "")), 20_000, power)
+
     def test_nobody_joined(self):
         for ed, data in self.editions():
             self.assertNotIn("New networks", [s["label"] for s in ed.exchange({**data["exchange"], "joined": []})])
@@ -124,6 +142,7 @@ class StoryTests(SimpleTestCase):
         self.assertEqual(story.volume(851_600_000_000_000_000), ("852", "PB"))
         self.assertEqual(story.volume(999_700_000_000_000), ("1.00", "PB"))
         self.assertEqual(story.rate(20.5e9), ("20.5", "Gbps"))
+        self.assertEqual([story.roughly(n) for n in (2.04, 356.4, 12345)], ["2", "360", "12,000"])
         self.assertEqual([story.hour(h) for h in (0, 11, 12, 23)], ["12 am", "11 am", "12 pm", "11 pm"])
 
     def network(self, cell=lambda d, h: 1, days=lambda i: 1):

@@ -27,8 +27,8 @@
   </main>
 
   <nav class="steps" aria-label="Slides">
-    <button type="button" id="back">Back</button>
-    <button type="button" id="next">Next</button>
+    <button type="button" id="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" id="next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   </nav>
   <script src="{% static 'wrapped/player.js' %}" defer></script>
   {% with "wrapped/"|add:year_dir|add:"/art.js" as art %}<script src="{% static art %}" defer></script>{% endwith %}

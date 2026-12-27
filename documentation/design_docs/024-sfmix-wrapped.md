@@ -62,8 +62,11 @@ Rules for the copy:
 
 2026 was the Year of the Fire Horse, and Muybridge photographed a galloping horse in Palo Alto in 1878. The Bay Bridge
 turned 90. So everything is drawn in lights: the horse gallops, numbers sit on a tote board, and the days hang as the
-bridge's cables. Colours are racing silks, one per slide, and rhythms are named after horses. It ends with one shower
+bridge's cables. The horse is on fire (the rider is not), and tapping it pauses it. Colours are racing silks, one per slide, and rhythms are named after horses. It ends with one shower
 of lights. The pages have their own colours, so the portal's light and dark setting does not apply.
+
+An amount of data comes with three comparisons, such as DVDs or hours of 4K video. They are the ones whose count lands nearest
+100, so a small network and the whole exchange both get numbers people can picture.
 
 A cable's length is only the bridge's shape, so traffic is shown by how bright it glows.
 
@@ -71,11 +74,12 @@ A cable's length is only the bridge's shape, so traffic is shown by how bright i
 
 What stays: the data file, the player (moving between slides), access, number formatting and how a rhythm is worked out.
 
-What changes: one edition per year. It is four things, and nothing outside them mentions the year:
+What changes: one edition per year. It is five things, and nothing outside them mentions the year:
 
 | File | Holds |
 |---|---|
-| `editions/y2026.py` | Which slides, in what order, and all the words |
+| `editions/y2026.toml` | All the words, and the comparisons for amounts of data. Edit copy here |
+| `editions/y2026.py` | Which slides, in what order |
 | `templates/wrapped/2026/` | The layout of each kind of slide |
 | `static/wrapped/2026/` | `theme.css`, `art.js`, fonts and pictures |
 | `devmock/2026.json` | Synthetic data, which the tests run every edition against |
@@ -136,7 +140,7 @@ flowchart LR
 - **Check every network against sFlow before publishing.** sFlow knows networks by MAC address, not by port, so days when
   the counters fall well below it point to a hole.
 
-The app is `portal/wrapped/`. Slides work by swipe, buttons and arrow keys, and honour `prefers-reduced-motion`. They
+The app is `portal/wrapped/`. Slides work by swipe, a tap on either side of the screen, buttons and arrow keys, and honour `prefers-reduced-motion`. They
 are designed for a phone first, checked from 320 px wide and in landscape. A slide taller than the screen scrolls.
 
 ## Phases

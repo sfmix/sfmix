@@ -30,6 +30,11 @@ def scaled(n, units, step=1000):
     return ("%.0f" if n >= 100 else "%.1f" if n >= 10 else "%.2f") % n, units[i]
 
 
+def roughly(n):
+    """Two figures are plenty for a comparison: 356.4 -> "360", 12345 -> "12,000"."""
+    return "{:,.0f}".format(float("%.2g" % n))
+
+
 def volume(n):
     return scaled(n, ("bytes", "KB", "MB", "GB", "TB", "PB", "EB"))
 

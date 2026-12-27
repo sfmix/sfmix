@@ -1,0 +1,180 @@
+# Every word in SFMIX Wrapped 2026. Edit the text between the quotes.
+#
+# Things in {braces} are filled in from the data. You can move them or leave them out,
+# but only the ones already used in a line, or listed beside it, will work there.
+# To check your edits:  python manage.py test wrapped
+
+# ---------------------------------------------------------------- The exchange's story
+
+[exchange.open]
+title = "The year we ran at a gallop"
+text = "2026 was the Year of the Fire Horse, and we ran pretty hot ourselves."
+hint = "Tap the right side to keep going, or the left to go back."
+
+[exchange.moved]
+title = "We moved a lot of data"
+text = "That's what crossed the exchange between {since} and {until}."
+
+[exchange.record]
+title = "Our fastest moment"
+text = "We hit it on {date}, at {time}."
+more = "That's {times} times our average."
+
+[exchange.days]
+title = "Our days, hung on the Bay Bridge"
+text = "The bridge turned 90 this year, so we strung our traffic on it. Every cable is a day, and the brighter ones were busier. {best} was the brightest."
+
+[exchange.week]
+title = "Our week, by the hour"
+text = "Our busiest hour is {busy_day} around {busy_hour}. The quietest is {quiet_day} around {quiet_hour}."
+
+[exchange.joined]
+title = "New out of the gate"
+one = "One network joined us this year. Welcome!"
+many = "{count} networks joined us this year. Welcome!"
+
+[exchange.field]
+title = "The whole field"
+networks = "networks on the exchange"
+sites = "sites around the Bay"
+capacity = "of ports to run on"
+pairs = "pairs of networks swapping traffic"
+
+[exchange.thanks]
+title = "Thanks for the ride"
+text = "To all the participants, volunteers and sponsors who keep this place running: thank you. Next up, the Year of the Goat."
+yours = "Now see your own year:"
+sign_in_text = "Are you on the exchange? Your network has a story too."
+sign_in = "Sign in to see it"
+
+# ---------------------------------------------------------------- One network's story
+
+[network.open]
+title = "{name}, you had a good run"
+text = "It was the Year of the Fire Horse. Let's see what your ports got up to."
+hint = "Tap the right side to keep going, or the left to go back."
+
+[network.idle]     # instead of the above, for a network with next to no traffic yet
+title = "{name}, you're in the gate"
+text = "It was the Year of the Fire Horse. We're glad you're here, and we're ready when you are."
+
+[network.moved]    # {period} is one of the two lines below
+title = "You kept us busy"
+text = "You sent {sent} and received {received} {period}."
+since_joining = "since you joined"
+since_date = "since {date}"
+
+[network.record]   # {direction} is "sent" or "received"
+title = "Your fastest moment"
+text = "You {direction} that much on {date}, at {time}."
+more = "The whole exchange was running at {exchange} at the time."
+
+[network.days]
+title = "Your days, hung on the Bay Bridge"
+text = "The bridge turned 90 this year, so we strung your traffic on it. Every cable is a day, and the brighter ones were busier."
+
+[network.peers]
+one = "You ran with one network"
+many = "You ran with {count} networks"
+text = "You swapped the most traffic with these since {date}."
+
+[network.new_peers]
+title = "Fresh faces"
+text = "You started trading traffic with these networks this year. Tap one for its AS number."
+more = "And {count} more."
+
+[network.card]
+title = "Take a lap"
+text = "Save your card and show it off. It has your name on it, and none of your peers'."
+save = "Save card"
+
+# What the picture card says beside each number.
+moved_since_joining = "moved since we joined"
+moved_since_date = "moved since {date}"
+fastest = "at our fastest"
+one_peer = "network we peered with"
+peers = "networks we peered with"
+idle = ["In the gate", "and ready to run in 2027"]
+footer = "Our 2026 at SFMIX, the San Francisco exchange"
+
+[bridge]
+pick = "Pick a cable to see its day."
+
+# ---------------------------------------------------------------- What kind of horse you are
+
+[week]
+title = "You are the {kind}"
+
+[rhythms]          # [name, what it means]
+climber = ["Dark Horse", "You finished the year at a very different pace. Your last two weeks averaged at least twice your first two."]
+weekend = ["Weekend Wrangler", "Your traffic kicks up its heels on Saturday and Sunday."]
+steady = ["Steady Trotter", "Day or night, you hold your pace. Every network needs a horse like you."]
+night = ["Night Rider", "Your busiest hours come when most of the Bay is asleep."]
+evening = ["Sunset Galloper", "You hit full stride in the evening, when everyone gets home and logs on."]
+morning = ["Early Starter", "You're out of the gate before lunch."]
+afternoon = ["Midday Mustang", "You run hardest in the middle of the day."]
+
+# ---------------------------------------------------------------- How much is that, really?
+#
+# Under an amount of data we show the three of these that come out nearest to 100, so a small
+# network and the whole exchange each get numbers people can picture. "bytes" is the size of one.
+# Add as many as you like. The number is shown first, then the words.
+
+[scales]
+intro = "That's about"
+
+[[scales.things]]
+bytes = 1.44e6
+say = "floppy disks"
+
+[[scales.things]]
+bytes = 3e6
+say = "phone photos"
+
+[[scales.things]]
+bytes = 1.15e8     # 256 kbps
+say = "hours of music"
+
+[[scales.things]]
+bytes = 4.7e9
+say = "DVDs"
+
+[[scales.things]]
+bytes = 6.75e9     # 15 Mbps, here and below
+say = "hours of 4K video"
+
+[[scales.things]]
+bytes = 2.5e10     # the compressed text of every article
+say = "copies of English Wikipedia, without the pictures"
+
+[[scales.things]]
+bytes = 1.62e11
+say = "days of 4K video, back to back"
+
+[[scales.things]]
+bytes = 1.08e13
+say = "days of a gigabit home connection, flat out"
+
+[[scales.things]]
+bytes = 5.92e13
+say = "years of 4K video, back to back"
+
+[[scales.things]]
+bytes = 2.8e14     # 7.2 km of 12 cm discs
+say = "rows of DVDs laid across the whole Bay Bridge"
+
+[[scales.things]]
+bytes = 1.28e15    # 326 m of 1.2 mm discs
+say = "stacks of DVDs as tall as Salesforce Tower"
+
+[[scales.things]]
+bytes = 3.94e15
+say = "years of a gigabit home connection, flat out"
+
+[[scales.things]]
+bytes = 5.6e15     # 830,000 people
+say = "hours of 4K video for everyone in San Francisco"
+
+[[scales.things]]
+bytes = 5.2e16     # 7.7 million people
+say = "hours of 4K video for everyone in the Bay Area"

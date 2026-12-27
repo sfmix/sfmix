@@ -1,5 +1,5 @@
-{% load static %}<canvas class="horse" data-horse="{% static 'wrapped/2026/horse.json' %}" role="img" aria-label="A horse and rider at a gallop, drawn in lights"></canvas>
+{% include "wrapped/2026/horse.html" %}
 <h1>{{ slide.title }}</h1>
-<p>{{ slide.text }}</p>
-<p class="small"><button type="button" class="hold" aria-pressed="false">Hold your horses</button></p>
+<p class="big">{{ slide.text }}</p>
+<p class="small">{{ slide.hint }}</p>
 <p class="small">Horse by Eadweard Muybridge, Palo Alto, 1878.</p>

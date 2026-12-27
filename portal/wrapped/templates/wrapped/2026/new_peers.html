@@ -1,4 +1,4 @@
 <h2>{{ slide.title }}</h2>
 <p class="big">{{ slide.text }}</p>
-<ul class="faces">{% for n in slide.new %}<li>{{ n.name }}</li>{% endfor %}</ul>
-{% if slide.more %}<p>And {{ slide.more }} more.</p>{% endif %}
+<ul class="faces">{% for n in slide.new %}<li><button type="button" data-other="AS{{ n.asn }}">{{ n.name }}</button></li>{% endfor %}</ul>
+{% if slide.more %}<p>{{ slide.more }}</p>{% endif %}

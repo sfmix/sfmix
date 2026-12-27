@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var still = matchMedia("(prefers-reduced-motion: reduce)");
-  var INK = { night: "#20186b", light: "#ffb81c", dim: "#3a319a", candle: "#fff6df", fire: "#ff6a3d" };
+  var INK = { night: "#20186b", light: "#ffb81c", dim: "#3a319a", candle: "#fff6df", fire: "#ff6a3d", horse: "#ffdc7a" };
 
   // 5x7 letters for the number board, one string of rows per letter.
   var FONT = {
@@ -77,10 +77,42 @@
     });
     return horse;
   }
-  function drawHorse(g, d, frame, x0, y0, p, color) {
-    g.beginPath(); g.fillStyle = color;
-    d.frames[frame % d.frames.length].forEach(function (q) { dot(g, x0 + (q[0] + 0.5) * p, y0 + (q[1] + 0.5) * p, p * 0.42); });
-    g.fill();
+  // The fire horse. Flames are lights on the same grid: every light of the horse is a source, and
+  // each step the heat rises a row, blows back a little, and cools. The grid has room for them.
+  var ROOM = { left: 20, top: 10, right: 2 }, FLAMES = [[0.1, "#7d1b56"], [0.22, "#c9261f"], [0.38, "#ff4a1c"], [0.6, "#ff8c1f"]];
+  function fire(d) {
+    var w = d.w + ROOM.left + ROOM.right, h = d.h + ROOM.top, heat = new Float32Array(w * h);
+    return {
+      w: w,
+      step: function (frame) {
+        for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+          var from = x + Math.floor(Math.random() * 3);
+          heat[y * w + x] = y + 1 < h && from < w ? Math.max(0, heat[(y + 1) * w + from] - Math.random() * 0.14) : 0;
+        }
+        d.frames[frame % d.frames.length].forEach(function (q) {
+          var rider = q[1] < 15 && q[0] < 50;
+          if (!rider) heat[(q[1] + ROOM.top) * w + q[0] + ROOM.left] = 0.7 + Math.random() * 0.3;
+        });
+      },
+      draw: function (c, frame, x0, y0, p) {
+        FLAMES.forEach(function (f, i) {
+          var below = i + 1 < FLAMES.length ? FLAMES[i + 1][0] : 2;
+          c.beginPath(); c.fillStyle = f[1];
+          for (var n = 0; n < heat.length; n++) if (heat[n] >= f[0] && heat[n] < below)
+            dot(c, x0 + (n % w + 0.5) * p, y0 + (Math.floor(n / w) + 0.5) * p, p * (0.32 + 0.05 * i));
+          c.fill();
+        });
+        c.beginPath(); c.fillStyle = INK.horse;
+        d.frames[frame % d.frames.length].forEach(function (q) { dot(c, x0 + (q[0] + ROOM.left + 0.5) * p, y0 + (q[1] + ROOM.top + 0.5) * p, p * 0.44); });
+        c.fill();
+      }
+    };
+  }
+  // A fire that is already burning, for the first picture and the card.
+  function lit(d, frame) {
+    var f = fire(d);
+    for (var i = 30; i >= 0; i--) f.step(frame + d.frames.length * 30 - i);
+    return f;
   }
 
   // The day axis is the deck; the main cable hangs over it between two towers.
@@ -161,18 +193,18 @@
     for (var x = 30; x < W; x += 34) { dot(c, x, 30, 8); dot(c, x, H - 30, 8); }
     for (var y = 64; y < H - 40; y += 34) { dot(c, 30, y, 8); dot(c, W - 30, y, 8); }
     c.fill();
-    drawHorse(c, d, 9, 190, 62, 9.8, INK.light);
+    lit(d, 9).draw(c, 9, 60, 46, 9.4);
     c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillStyle = INK.candle;
     do { c.font = size + "px Shrikhand"; lines = wrap(c, art.name, 920); size -= 6; }
     while (size > 40 && (lines.length > 2 || lines.some(function (l) { return c.measureText(l).width > 920; })));
-    y = 590;
-    lines.slice(0, 2).forEach(function (l) { c.fillText(l, 80, y, 920); y += size * 1.1; });
-    c.fillStyle = INK.light; c.font = "600 40px Inter"; c.fillText(art.type || "AS" + art.asn, 80, y); y += 40;
+    y = 640;
+    lines.slice(0, 2).forEach(function (l) { c.fillText(l, 80, y, 920); y += size * 1.25; });
+    c.fillStyle = INK.light; c.font = "600 40px Inter"; c.fillText(art.type || "AS" + art.asn, 80, y); y += 20;
     art.rows.forEach(function (r) {
-      y += 88; c.fillStyle = INK.candle; c.font = "76px Shrikhand"; c.fillText(r[0], 80, y);
-      y += 46; c.font = "500 34px Inter"; c.fillText(r[1], 80, y, 920);
+      y += 102; c.fillStyle = INK.candle; c.font = "72px Shrikhand"; c.fillText(r[0], 80, y, 410);
+      c.font = "500 34px Inter"; c.fillText(r[1], 520, y - 6, 480);
     });
-    c.font = "600 34px Inter"; c.fillStyle = INK.light; c.fillText("Our 2026 at SFMIX, the San Francisco exchange", 80, H - 80, 920);
+    c.font = "600 34px Inter"; c.fillStyle = INK.light; c.fillText(art.footer, 80, H - 80, 920);
   }
   function save(canvas, asn) {
     canvas.toBlob(function (blob) {
@@ -220,24 +252,34 @@
   var all = document.querySelectorAll(".slide"), finished = still.matches;
   all[all.length - 1].addEventListener("wrapped:show", function () { if (!finished) { finished = true; shower(); } });
 
+  document.querySelectorAll("[data-other]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var other = b.dataset.other;
+      b.style.minWidth = b.offsetWidth + "px";  // so the others stay where they are
+      b.dataset.other = b.textContent; b.textContent = other;
+    });
+  });
+
   all.forEach(function (slide) {
     var data = slide.querySelector('script[type="application/json"]'), art = data && JSON.parse(data.textContent);
     var canvas = slide.querySelector("canvas"), shown = false, draw;
     if (!canvas) return;
 
     if (canvas.classList.contains("horse")) {
-      var frame = 0, timer, hold = slide.querySelector(".hold");
+      var frame = 0, timer, stage = canvas.parentNode;
       loadHorse(canvas.dataset.horse).then(function (d) {
-        function paint() { var g = fit(canvas); drawHorse(g.c, d, frame, 0, 0, g.w / d.w, colors(canvas).light); }
+        var flames = lit(d, frame);
+        function paint() { var g = fit(canvas); flames.draw(g.c, frame, 0, 0, g.w / flames.w); }
         function run() {
           clearInterval(timer);
-          if (!held && !slide.inert && !document.hidden) timer = setInterval(function () { frame++; paint(); }, 60);
+          stage.classList.toggle("held", held);
+          stage.setAttribute("aria-label", held ? "Let the horse run" : "Pause the horse");
+          if (!held && !slide.inert && !document.hidden) timer = setInterval(function () { flames.step(++frame); paint(); }, 60);
         }
         new ResizeObserver(paint).observe(canvas);
         document.getElementById("story").addEventListener("wrapped:show", run);
         document.addEventListener("visibilitychange", run);
-        function label() { hold.textContent = held ? "Let it run" : "Hold your horses"; }
-        if (hold) { label(); hold.addEventListener("click", function () { held = !held; label(); run(); }); }
+        stage.addEventListener("click", function () { held = !held; run(); });
         paint(); run();
       });
       return;

@@ -1,4 +1,4 @@
-// Moves through the slides: swipe (native scrolling), arrow keys, or the buttons.
+// Moves through the slides: swipe (native scrolling), a tap on either side, arrow keys, or the buttons.
 // Tells the edition's art.js which slide is showing with a "wrapped:show" event.
 (function () {
   "use strict";
@@ -30,6 +30,11 @@
   function step(by) { target = Math.max(0, Math.min(slides.length - 1, target + by)); go(target); }
   back.addEventListener("click", function () { step(-1); });
   next.addEventListener("click", function () { step(1); });
+  // The right side of a slide goes on and the left third goes back, except on things that take their own taps.
+  story.addEventListener("click", function (e) {
+    if (e.target.closest("a, button, [data-own-tap]") || String(getSelection())) return;
+    step(e.clientX < innerWidth / 3 ? -1 : 1);
+  });
   document.addEventListener("keydown", function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); step(1); }
