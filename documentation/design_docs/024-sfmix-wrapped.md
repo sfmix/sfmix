@@ -70,6 +70,8 @@ of lights. The pages have their own colours, so the portal's light and dark sett
 An amount of data comes with three comparisons, such as DVDs or hours of 4K video. They are the ones whose count lands nearest
 100, so a small network and the whole exchange both get numbers people can picture.
 
+The logo is one more ribbon wound through the SFMIX letters, which are themselves drawn as folded ribbon.
+
 A cable's length is only the bridge's shape, so traffic is shown by how bright it glows.
 
 ## A new look every year
@@ -83,7 +85,7 @@ What changes: one edition per year. It is five things, and nothing outside them 
 | `editions/y2026.toml` | All the words, and the comparisons for amounts of data. Edit copy here |
 | `editions/y2026.py` | Which slides, in what order |
 | `templates/wrapped/2026/` | The layout of each kind of slide |
-| `static/wrapped/2026/` | `theme.css`, `art.js`, fonts and pictures |
+| `static/wrapped/2026/` | `theme.css`, `art.js`, fonts, pictures, and `mark.svg`, the year's own SFMIX Wrapped logo for the header and the card |
 | `devmock/2026.json` | Synthetic data, which the tests run every edition against |
 
 To keep it fresh:

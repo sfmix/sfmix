@@ -25,8 +25,9 @@ small { font-size: .8125rem; font-weight: 400; }
 body { transition: background-color .3s, color .3s; }
 [data-slide="fire"] { background: var(--fire); color: #fff; } [data-slide="plum"] { background: var(--plum); }
 [data-slide="marigold"] { background: var(--marigold); color: #20186b; } [data-slide="seafoam"] { background: var(--seafoam); color: #20186b; }
-.home img { filter: brightness(0) invert(1); }
-[data-slide="marigold"] .home img, [data-slide="seafoam"] .home img { filter: brightness(0); }
+/* mark.svg: a ribbon wound through the SFMIX letters. It changes colour where marigold would not show. */
+[data-slide="marigold"] .home, [data-slide="seafoam"] .home { --letters: #20186b; --ribbon: #c92a12; --ribbon-back: #ef8f6c; --ribbon-ink: #fff6df; }
+[data-slide="fire"] .home { --ribbon-back: #7d1b0c; }
 .strand { position: relative; }
 .strand::before { content: ""; position: absolute; inset: .3rem 0 auto; height: 2px; background: currentColor; opacity: .5; }
 .strand li { width: .7rem; height: .7rem; border-radius: 50%; position: relative; background: currentColor; opacity: .45; transform: scale(.7); transition: transform .3s, opacity .3s; }

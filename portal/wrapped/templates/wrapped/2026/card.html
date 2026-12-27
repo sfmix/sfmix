@@ -1,4 +1,4 @@
-<h2>{{ slide.title }}</h2>
-<canvas class="card" role="img" aria-label="Your card: {{ slide.art.name }}{% for v, w in slide.art.rows %}, {{ v }} {{ w }}{% endfor %}"></canvas>
+{% load static %}<h2>{{ slide.title }}</h2>
+<canvas class="card" data-mark="{% static 'wrapped/2026/mark.svg' %}" role="img" aria-label="Your card: {{ slide.art.name }}{% for v, w in slide.art.rows %}, {{ v }} {{ w }}{% endfor %}"></canvas>
 <p><button type="button" class="button save">{{ slide.words.network.card.save }}</button></p>
 <p>{{ slide.text }}</p>

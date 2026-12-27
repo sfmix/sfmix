@@ -10,7 +10,7 @@
 </head>
 <body>
   <header class="bar">
-    <a class="home" href="https://sfmix.org/"><img src="{% static 'img/sfmix-logo-large.png' %}" alt="SFMIX"></a>
+    <a class="home" href="https://sfmix.org/">{% with "wrapped/"|add:year_dir|add:"/mark.svg#mark" as mark %}<svg viewBox="0 0 1320 430" role="img" aria-label="{{ title }}"><use href="{% static mark %}"/></svg>{% endwith %}</a>
     <ol class="strand" aria-hidden="true">{% for s in slides %}<li></li>{% endfor %}</ol>
     <a class="close" href="{{ close }}" aria-label="Close">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>

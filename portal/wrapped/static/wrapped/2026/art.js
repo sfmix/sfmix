@@ -186,29 +186,31 @@
     });
     return lines.concat(line);
   }
-  // The network's logo, or null: a card without one is still a card.
-  function picture(logo) {
-    if (!logo) return null;
+  // A picture, or null: a card without a logo is still a card.
+  function picture(src) {
+    if (!src) return null;
     var img = new Image();
-    img.src = logo.src;
+    img.src = src;
     return img.decode().then(function () { return img; }, function () { return null; });
   }
-  function drawCard(canvas, art, d, logo) {
+  function drawCard(canvas, art, d, logo, mark) {
     var c = canvas.getContext("2d"), W = canvas.width = 1080, H = canvas.height = 1350, size = 84, lines;
     c.fillStyle = INK.night; c.fillRect(0, 0, W, H);
     c.beginPath(); c.fillStyle = INK.dim;
     for (var x = 30; x < W; x += 34) { dot(c, x, 30, 8); dot(c, x, H - 30, 8); }
     for (var y = 64; y < H - 40; y += 34) { dot(c, 30, y, 8); dot(c, W - 30, y, 8); }
     c.fill();
-    lit(d, 9).draw(c, 9, 60, 46, 9.4);
+    lit(d, 9).draw(c, 9, 130, 94, 8.6);
+    if (mark) c.drawImage(mark, 76, 66, 420, 420 * 430 / 1320);
     c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillStyle = INK.candle;
     do { c.font = size + "px Shrikhand"; lines = wrap(c, art.name, 920); size -= 6; }
     while (size > 40 && (lines.length > 2 || lines.some(function (l) { return c.measureText(l).width > 920; })));
     y = 640;
+    var gap = lines.length > 1 ? 88 : 102;
     lines.slice(0, 2).forEach(function (l) { c.fillText(l, 80, y, 920); y += size * 1.25; });
     c.fillStyle = INK.light; c.font = "600 40px Inter"; c.fillText(art.type || "AS" + art.asn, 80, y); y += 20;
     art.rows.forEach(function (r) {
-      y += 102; c.fillStyle = INK.candle; c.font = "72px Shrikhand"; c.fillText(r[0], 80, y, 410);
+      y += gap; c.fillStyle = INK.candle; c.font = "72px Shrikhand"; c.fillText(r[0], 80, y, 410);
       c.font = "500 34px Inter"; c.fillText(r[1], 520, y - 6, 480);
     });
     if (logo) {  // bottom right, on its tile when it needs one
@@ -300,7 +302,7 @@
     }
     if (canvas.classList.contains("card")) {
       Promise.all([loadHorse(slide.ownerDocument.querySelector("[data-horse]").dataset.horse),
-        document.fonts.load("40px Shrikhand"), document.fonts.load("600 40px Inter"), picture(art.logo)]).then(function (r) { drawCard(canvas, art, r[0], r[3]); });
+        document.fonts.load("40px Shrikhand"), document.fonts.load("600 40px Inter"), picture(art.logo && art.logo.src), picture(canvas.dataset.mark)]).then(function (r) { drawCard(canvas, art, r[0], r[3], r[4]); });
       slide.querySelector(".save").addEventListener("click", function () { save(canvas, art.asn); });
       return;
     }

@@ -107,6 +107,11 @@ class EditionTests(SimpleTestCase):
         for year in years:
             yield edition(year), json.loads((story.DEVMOCK / ("%d.json" % year)).read_text())
 
+    def test_every_edition_has_its_own_mark(self):
+        for ed, data in self.editions():
+            mark = Path(__file__).parent / "static/wrapped" / str(data["year"]) / "mark.svg"
+            self.assertIn('id="mark"', mark.read_text())
+
     def test_the_card_never_names_a_peer(self):
         for ed, data in self.editions():
             for n in data["networks"].values():
