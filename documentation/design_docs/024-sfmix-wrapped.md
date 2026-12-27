@@ -1,6 +1,6 @@
 # 024 — SFMIX Wrapped
 
-Status: Live 2026-12-27 as a preview for IX Administrators, 2026 edition. Final build and launch follow in January 2027.
+Status: Live 2026-12-27 for everyone, 2026 edition, with data up to December 27. The final build follows in January 2027.
 
 ## What it is
 
@@ -145,6 +145,8 @@ flowchart LR
 - **An unfinished year is a preview.** The file says whether its year is over. Until then only IX Administrators can
   open it, so copying a trial file to production publishes nothing. `/wrapped/` leaves it out for everyone else, and is
   not found while there is no year to list.
+  To show a year early, set `"complete": true` in the file on the portal, as was done for 2026 on December 27. Building
+  it again before the year is over hides it.
 - **The year is Pacific time**, from January 1 to December 31.
 - **Renumbered networks.** A participant that changed ASN during the year is merged through a mapping given to the
   builder at run time, and not committed.
@@ -167,8 +169,9 @@ are designed for a phone first, checked from 320 px wide and in landscape. A sli
 3. **The participant story and card**, with the access tests. Done.
 4. **Review.** Build the final file after December 31. An operator reads the exchange story and a sample of
    participants: large, small, new, renumbered and nearly idle.
-5. **Launch.** Deploy the portal, copy the file, and check the live pages both signed out and signed in. Then add a
-   portal banner and post the link.
+5. **Launch.** Deploy the portal, copy the file, and check the live pages both signed out and signed in. The portal's
+   navigation links to it, and its logo replaces the one in the sfmix.org header until January 15, 2027
+   (`website/layouts/partials/nav.html`, which lists what to remove afterwards).
 
 Aim to launch in the week of January 4, 2027. If time runs short, launch the exchange story first: it is useful alone.
 

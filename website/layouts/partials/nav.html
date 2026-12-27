@@ -3,6 +3,19 @@
     <a href="{{ "/" | relLangURL }}" class="site-logo">
       <img src="{{ "img/sfmix-logo-large.png" | relURL }}" alt="SFMIX" class="logo-img" width="160" height="40">
     </a>
+    {{/* SFMIX Wrapped 2026 takes the logo's place until January 15, 2027, Pacific time. After that,
+         remove this script, .logo-wrapped in style.css and img/sfmix-wrapped-2026.svg. */}}
+    <script>
+    if (Date.now() < Date.parse('2027-01-15T00:00:00-08:00')) {
+      (function (link) {
+        var img = link.querySelector('img');
+        link.href = 'https://portal.sfmix.org/wrapped/2026/';
+        img.src = '{{ "img/sfmix-wrapped-2026.svg" | relURL }}';
+        img.alt = 'SFMIX Wrapped 2026';
+        img.className = 'logo-img logo-wrapped';
+      })(document.querySelector('.site-logo'));
+    }
+    </script>
     <button class="nav-toggle" aria-label="{{ partial "T.html" "Toggle navigation" }}" aria-expanded="false">
       <span></span><span></span><span></span>
     </button>

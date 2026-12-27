@@ -201,6 +201,7 @@ img { max-width: 100%; height: auto; }
 .site-logo:hover { color: var(--color-white); text-decoration: none; }
 
 .logo-img { height: 40px; width: auto; flex-shrink: 0; }
+.logo-img.logo-wrapped { height: 52px; }
 .logo-text { letter-spacing: 0.05em; }
 
 .nav-toggle {
