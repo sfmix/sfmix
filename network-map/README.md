@@ -99,7 +99,7 @@ still used by the **traffic** endpoint for utilisation, not by the structure bui
    committed rail/highway rights-of-way, or hand-draw a corridor into a copy of
    `_TEMPLATE.geojson`.
 3. `git add` the atlas file + commit. Deploy with
-   `ansible-playbook deploy_portal.playbook.yml --vault-password-file ~/.sfmix_ansible_vault`
+   `ansible-playbook -i inventory/servers.yml deploy_portal.playbook.yml --vault-password-file ~/.sfmix_ansible_vault`
    (rebuilds the image with the new committed atlas), then trigger a build from
    **/admin/map-build/ → Rebuild now** (or `docker compose exec portal python
    manage.py build_map --check` to see atlas↔topology drift first).
@@ -163,7 +163,7 @@ node network-map/dev/screenshot.mjs http://localhost:8765/network-map/ /tmp/map.
   admin page, writing `map.json` + `map-links.json` to the shared `db` volume; the
   `mapbuild` view serves `map.json` at `/statistics/map/map.json` (CORS-open) and the
   Django `ix_map_traffic` view serves the live traffic feed. Deploy with
-  `ansible-playbook deploy_portal.playbook.yml --vault-password-file ~/.sfmix_ansible_vault`
+  `ansible-playbook -i inventory/servers.yml deploy_portal.playbook.yml --vault-password-file ~/.sfmix_ansible_vault`
   (rebuilds the image, runs migrations, brings up `portal` + `qcluster`).
 - **Website** (`website/`) is the static shell — MapLibre, basemap, sprites,
   `network-map.js` — deployed by the GitHub Pages workflow on `main`. Its

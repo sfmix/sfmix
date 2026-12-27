@@ -135,8 +135,10 @@ export NETBOX_API_TOKEN=<read-only-netbox-token>
 
 ```bash
 cd ansible
-pipenv run ansible-playbook deploy_portal.playbook.yml --vault-password-file ~/.sfmix_ansible_vault
+pipenv run ansible-playbook -i inventory/servers.yml deploy_portal.playbook.yml --vault-password-file ~/.sfmix_ansible_vault
 ```
+
+`-i inventory/servers.yml` skips loading every network device from NetBox, which takes most of a minute and which this playbook does not use.
 
 Or as part of the full push:
 ```bash

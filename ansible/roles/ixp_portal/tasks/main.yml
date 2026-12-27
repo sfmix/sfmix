@@ -52,7 +52,6 @@
       - "--exclude=staticfiles"
       - "--exclude=.env"
       - "--exclude=cache"
-  notify: Restart ixp_portal
 
 - name: Template portal .env file
   become: true
@@ -63,12 +62,14 @@
     group: root
     mode: "0600"
   no_log: true
-  notify: Restart ixp_portal
+  register: _portal_env
 
+# Compose recreates the containers when the image or compose file changed, but may
+# miss a new .env. The portal runs collectstatic as it starts.
 - name: Build and start portal container
   become: true
   ansible.builtin.command:
-    cmd: docker-compose up -d --build
+    cmd: "docker-compose up -d --build{{ ' --force-recreate' if _portal_env is changed else '' }}"
     chdir: "{{ ixp_portal_install_dir }}"
   register: _portal_up
   changed_when: "'Creating' in _portal_up.stderr or 'Recreating' in _portal_up.stderr or 'Building' in _portal_up.stderr"
@@ -91,14 +92,6 @@
     chdir: "{{ ixp_portal_install_dir }}"
   register: _portal_migrate
   changed_when: "'Applying' in _portal_migrate.stdout"
-
-- name: Collect static files inside container
-  become: true
-  ansible.builtin.command:
-    cmd: docker-compose exec -T portal python manage.py collectstatic --noinput
-    chdir: "{{ ixp_portal_install_dir }}"
-  register: _portal_collectstatic
-  changed_when: "'post-processed' in _portal_collectstatic.stdout or 'copied' in _portal_collectstatic.stdout"
 
 # Every --build orphans the previous image, and BuildKit's cache holds the same
 # layers, so both need pruning to free the disk. The cache gets a size cap
@@ -150,6 +143,7 @@
     mode: "0755"
   when: ixp_portal_basemap_build | length > 0
 
+# tiles.json marks a finished copy; --delay-updates keeps an interrupted one from leaving it.
 - name: Copy the basemap extract
   become: true
   ansible.posix.synchronize:
@@ -159,7 +153,11 @@
     rsync_opts:
       - "--chmod=D755,F644"
       - "--exclude=*.part"
-  when: ixp_portal_basemap_build | length > 0 and _basemap_local.stat.exists
+      - "--delay-updates"
+  when:
+    - ixp_portal_basemap_build | length > 0
+    - _basemap_local.stat.exists
+    - not _basemap_host.stat.exists
 
 - name: Find older basemap builds
   become: true
