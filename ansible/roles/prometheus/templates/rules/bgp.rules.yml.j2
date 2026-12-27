@@ -1,0 +1,236 @@
+{#
+  Managed by Ansible (prometheus role).
+
+  State of every BGP session we run, folded from four exporters into one series:
+
+    bgp:session_up{device, role, peer, asn, description, family[, vrf]}   1 = Established
+    bgp:session_age_seconds{device, peer[, vrf]}   time since it last changed state
+
+    role            devices                    source
+    route-server    rs-linux                   bird_exporter
+    route-server    rs-openbsd                 bgplgd /metrics (job openbgpd)
+    collector       lg                         bgplgd /metrics
+    quarantine      quarantine-lg              bgplgd /metrics; recorded, never alerted:
+                                               a session is only up during a turn-up
+    transit-router  cr1.*.transit (AS40271)    TIMETRA-BGP-MIB, all VPRNs (job snmp-bgp)
+    edge            edge-gw.* (AS12276)        frr_exporter; see prometheus_frr_targets
+
+  bird_exporter knows neither the peer address nor the participant name, so
+  `peer` is the BIRD protocol name there and `description` is looked up by ASN
+  from rs-openbsd. Sessions shut down in config on cr1/edge-gw are not recorded;
+  shutting a dead session is the clean way to quiet it.
+
+  Sessions known to be down are listed, per peer, in
+  roles/prometheus/vars/main/bgp_ignored_sessions.yml.
+
+  Alerts read last_over_time(...[10m]) because bird_exporter returns a truncated
+  page on about a third of scrapes. That also rides out a failed scrape, and
+  BgpMetricsMissing takes over when a device stays silent.
+#}
+{% set ours = '12276|40271|63055' %}
+{% set routers = 'role=~"transit-router|edge"' %}
+{% set participants = 'role=~"route-server|collector",asn!~"' ~ ours ~ '"' %}
+{# Losing one of these costs us transit: HE, Arelion and DRT, plus iBGP. #}
+{% set upstream_cr1 = 'role="transit-router",asn=~"6939|40271"' %}
+{% set upstream_edge = 'role="edge",asn=~"1299|6939|36086|12276"' %}
+{% set not_ignored = 'unless on (device, peer) bgp:session_ignored' %}
+groups:
+  - name: bgp-ignored-sessions
+    interval: 1m
+    rules:
+{% for entry in prometheus_bgp_ignored_sessions %}
+{% for peer in entry.peers %}
+      - record: bgp:session_ignored
+        expr: vector(1)
+        labels: {device: "{{ entry.device }}", peer: "{{ peer }}"}
+{% endfor %}
+{% endfor %}
+
+{% raw %}
+  - name: bgp-sessions
+    interval: 1m
+    rules:
+      # OpenBGPD (rs-openbsd, lg, quarantine-lg)
+      - record: bgp:session_up
+        expr: >-
+          max by (device, role, peer, asn, description, family) (
+            label_replace(label_replace(label_replace(label_replace(
+              bgpd_peer_state_raw == bool 6,
+              "peer", "$1", "remote_addr", "(.*)"),
+              "asn", "$1", "remote_as", "(.*)"),
+              "family", "ipv4", "remote_addr", "[0-9.]+"),
+              "family", "ipv6", "remote_addr", ".*:.*"))
+
+      # BIRD (rs-linux)
+      - record: bgp:bird_session_up
+        expr: >-
+          max by (peer, asn, family) (
+            label_replace(label_replace(label_replace(
+              bird_protocol_up{proto="BGP"},
+              "peer", "$1", "name", "(.*)"),
+              "asn", "$1", "name", "AS([0-9]+)_.*"),
+              "family", "ipv$1", "ip_version", "(.+)"))
+      - record: bgp:participant_description
+        expr: >-
+          topk by (asn) (1, group by (asn, description) (
+            last_over_time(bgp:session_up{device="rs-openbsd"}[1h])))
+      - record: bgp:session_up
+        labels: {device: rs-linux, role: route-server}
+        expr: >-
+          bgp:bird_session_up * on (asn) group_left (description) bgp:participant_description
+          or
+          bgp:bird_session_up unless on (asn) bgp:participant_description
+
+      # Nokia SR-OS (cr1.*). tBgpPeerNgShutdown: 1 = shut, 2 = in service.
+      - record: bgp:session_up
+        labels: {role: transit-router}
+        expr: >-
+          max by (device, vrf, peer, asn, description, family) (
+            label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(
+              (tBgpPeerNgConnState == bool 6)
+                and on (instance, tBgpPeerNgInstanceIndex, tBgpPeerNgAddress) tBgpPeerNgShutdown == 2,
+              "peer", "$1", "tBgpPeerNgAddress", "(.*)"),
+              "asn", "$1", "tBgpPeerNgPeerAS4Byte", "(.*)"),
+              "description", "$1", "tBgpPeerNgDescription", "(.*)"),
+              "vrf", "$1", "vRtrName", "(.*)"),
+              "family", "ipv4", "tBgpPeerNgAddress", "[0-9.]+"),
+              "family", "ipv6", "tBgpPeerNgAddress", ".*:.*"))
+
+      # FRR (edge-gw.*). frr_bgp_peer_state: 0 = down, 1 = up, 2 = shut.
+      - record: bgp:session_up
+        labels: {role: edge}
+        expr: >-
+          max by (device, vrf, peer, asn, description, family) (
+            label_replace(label_replace(label_replace(
+              (frr_bgp_peer_state != 2) == bool 1,
+              "asn", "$1", "peer_as", "(.*)"),
+              "description", "$1", "peer_desc", "(.*)"),
+              "family", "$1", "afi", "(.*)"))
+
+      # The four sources' own idea of time since the last state change.
+      - record: bgp:session_age_seconds
+        expr: >-
+          max by (device, vrf, peer) (
+            label_replace(bgpd_peer_last_change_seconds, "peer", "$1", "remote_addr", "(.*)")
+            or label_replace(label_replace(
+              bird_protocol_uptime{proto="BGP"}, "peer", "$1", "name", "(.*)"),
+              "device", "rs-linux", "", "")
+            or label_replace(label_replace(
+              (sysUpTime{job="snmp-bgp"} - on (instance) group_right tBgpPeerNgLastChanged) / 100,
+              "peer", "$1", "tBgpPeerNgAddress", "(.*)"), "vrf", "$1", "vRtrName", "(.*)")
+            or frr_bgp_peer_uptime_seconds)
+{% endraw %}
+
+  - name: bgp-session-alerts
+    interval: 1m
+    rules:
+      - alert: BgpUpstreamDown
+        expr: >-
+          (last_over_time(bgp:session_up{{ '{' }}{{ upstream_cr1 }}{{ '}' }}[10m])
+            or last_over_time(bgp:session_up{{ '{' }}{{ upstream_edge }}{{ '}' }}[10m])) == 0
+          {{ not_ignored }}
+        for: 5m
+        labels: {severity: critical, component: bgp}
+{% raw %}
+        annotations:
+          summary: "{{ $labels.device }}: upstream BGP to {{ $labels.description }} (AS{{ $labels.asn }}, {{ $labels.family }}) is down"
+          description: >-
+            Peer {{ $labels.peer }}{{ with $labels.vrf }} in {{ . }}{{ end }} has been out of
+            Established for 5 minutes. This is a transit or iBGP session.
+{% endraw %}
+
+      - alert: BgpSessionDown
+        expr: >-
+          (last_over_time(bgp:session_up{{ '{' }}{{ routers }}{{ '}' }}[10m])
+            or last_over_time(bgp:session_up{role=~"route-server|collector",asn=~"{{ ours }}"}[10m])) == 0
+          unless last_over_time(bgp:session_up{{ '{' }}{{ upstream_cr1 }}{{ '}' }}[10m])
+          unless last_over_time(bgp:session_up{{ '{' }}{{ upstream_edge }}{{ '}' }}[10m])
+          {{ not_ignored }}
+        for: 5m
+        labels: {severity: warning, component: bgp}
+{% raw %}
+        annotations:
+          summary: "{{ $labels.device }}: BGP to {{ $labels.description }} (AS{{ $labels.asn }}, {{ $labels.family }}) is down"
+          description: >-
+            Peer {{ $labels.peer }}{{ with $labels.vrf }} in {{ . }}{{ end }} has been out of
+            Established for 5 minutes. If the peer has left, shut or remove the session.
+{% endraw %}
+
+      # Participants reboot and re-home routinely, so one of them is only
+      # information. Many at once is BgpManySessionsDown, which mutes these.
+      - alert: BgpParticipantSessionDown
+        expr: >-
+          last_over_time(bgp:session_up{{ '{' }}{{ participants }}{{ '}' }}[10m]) == 0
+          {{ not_ignored }}
+        for: 15m
+        labels: {severity: info, component: bgp}
+{% raw %}
+        annotations:
+          dashboard: https://alice.sfmix.org
+          summary: "{{ $labels.device }}: {{ $labels.description }} (AS{{ $labels.asn }}, {{ $labels.family }}) is down"
+          description: "Peer {{ $labels.peer }} has been out of Established for 15 minutes."
+{% endraw %}
+
+      - alert: BgpManySessionsDown
+        expr: >-
+          count by (device) (
+            last_over_time(bgp:session_up{role=~"route-server|collector"}[10m]) == 0
+            {{ not_ignored }}) >= 15
+        for: 3m
+        labels: {severity: critical, component: bgp}
+{% raw %}
+        annotations:
+          dashboard: https://alice.sfmix.org
+          summary: "{{ $labels.device }}: {{ $value }} BGP sessions are down at once"
+          description: >-
+            More than a participant or two: suspect the BGP daemon, its host, a peering
+            switch or the peering LAN. Sessions on the ignore list are not counted.
+
+      # The age resets on every transition, so a bounce between two scrapes counts.
+      - alert: BgpSessionFlapping
+{% endraw %}
+        expr: >-
+          bgp:session_up{{ '{' }}{{ routers }}{{ '}' }}
+          and on (device, vrf, peer) resets(bgp:session_age_seconds[1h]) >= 3
+          {{ not_ignored }}
+        labels: {severity: warning, component: bgp}
+{% raw %}
+        annotations: &flapping
+          summary: "{{ $labels.device }}: BGP to {{ $labels.description }} (AS{{ $labels.asn }}, {{ $labels.family }}) is flapping"
+          description: >-
+            Peer {{ $labels.peer }}{{ with $labels.vrf }} in {{ . }}{{ end }} keeps changing
+            state. Clears an hour after it settles.
+{% endraw %}
+      - alert: BgpParticipantSessionFlapping
+        expr: >-
+          bgp:session_up{role=~"route-server|collector"}
+          and on (device, peer) resets(bgp:session_age_seconds[1h]) >= 6
+          {{ not_ignored }}
+        labels: {severity: info, component: bgp}
+        annotations: *flapping
+
+      # Bounces too short for the alerts above, on our own routers.
+      - alert: BgpSessionReset
+        expr: >-
+          bgp:session_up{{ '{' }}{{ routers }}{{ '}' }} == 1
+          and on (device, vrf, peer) bgp:session_age_seconds < 600
+          and on (device, vrf, peer) last_over_time(bgp:session_up[10m] offset 10m) == 1
+          {{ not_ignored }}
+        labels: {severity: info, component: bgp}
+{% raw %}
+        annotations:
+          summary: "{{ $labels.device }}: BGP to {{ $labels.description }} (AS{{ $labels.asn }}, {{ $labels.family }}) reset and came back"
+          description: "Peer {{ $labels.peer }}{{ with $labels.vrf }} in {{ . }}{{ end }} re-established within the last 10 minutes."
+{% endraw %}
+
+{% for device in prometheus_bgp_devices + prometheus_frr_targets | map(attribute='device') | list %}
+      - alert: BgpMetricsMissing
+        expr: absent_over_time(bgp:session_up{device="{{ device }}"}[10m])
+        for: 5m
+        labels: {severity: warning, component: bgp, device: "{{ device }}"}
+        annotations:
+          summary: "No BGP session data from {{ device }}"
+          description: >-
+            The BGP alerts are blind to this device, and any that were firing for it
+            have cleared. Check its exporter at http://metrics.sfo02.sfmix.org:9090/targets.
+{% endfor %}

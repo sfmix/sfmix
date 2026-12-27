@@ -35,6 +35,7 @@
     - alice.rules.yml          # daily RIB snapshots published by Alice (017)
     - sflow.rules.yml          # per-member sflow-rt peering totals at 5s (cheap long ranges, doc 012)
     - backbone.rules.yml       # backbone failure model + demand rollups (doc 021)
+    - bgp.rules.yml            # every BGP session we run: down, flapping, missing data
 
 - name: "Prometheus: Template config"
   become: true

@@ -1,0 +1,178 @@
+---
+# BGP sessions that were already down when alerting started (2026-12-27).
+#
+# THIS IS A TO-DO LIST, NOT A FILTER. An entry silences its session for good: if
+# the session recovers and drops again, nobody is told. Delete the line as soon as
+# the session is up, or the session itself is removed or shut. To find lines to
+# delete (ignored but Established):
+#
+#   bgp:session_up == 1 and on (device, peer) bgp:session_ignored
+#
+# `device` and `peer` are the labels of bgp:session_up (bgp.rules.yml): the BIRD
+# protocol name on rs-linux, and the full uppercase form of IPv6 on cr1.
+prometheus_bgp_ignored_sessions:
+  - device: cr1.sjc01.transit
+    reason: AirRabbit ended its transit trial; sessions are being removed
+    peers:
+      - "149.112.188.35"  # AS63129
+      - "2620:011A:B002:0000:0000:0000:0000:001D"  # AS63129
+  - device: cr1.sjc01.transit
+    reason: customer side down for months
+    peers:
+      - "149.112.188.1"  # AS33548
+      - "2620:011A:B002:0000:0000:0000:0000:000B"  # AS33548
+      - "149.112.188.9"  # AS396032
+      - "2620:011A:B002:0000:0000:0000:0000:0011"  # AS396032
+  - device: cr1.sjc01.transit
+    reason: new 149.112.188.0/23 address, customer has not moved yet
+    peers:
+      - "149.112.188.13"  # AS15169
+  - device: cr1.scl02.transit
+    reason: new 149.112.188.0/23 address, customer has not moved yet
+    peers:
+      - "149.112.188.11"  # AS53471
+      - "149.112.188.17"  # AS31128
+      - "149.112.188.19"  # AS32590
+  - device: cr1.scl02.transit
+    reason: event network, down since the event ended
+    peers:
+      - "149.112.188.37"  # AS56554
+      - "2620:011A:B002:0000:0000:0000:0000:002B"  # AS56554
+  - device: rs-linux
+    reason: session to sFlow-RT that nothing answers
+    peers:
+      - "SFlowRT"
+  - device: rs-linux
+    reason: participant has not brought the session up (we are passive)
+    peers:
+      - "AS6515_1"
+      - "AS6515_2"
+      - "AS7941_2"
+      - "AS10946_1"
+      - "AS10946_2"
+      - "AS11170_1"
+      - "AS11170_2"
+      - "AS13362_1"
+      - "AS13362_2"
+      - "AS14340_1"
+      - "AS14340_2"
+      - "AS16509_1"
+      - "AS16509_2"
+      - "AS16509_3"
+      - "AS16509_4"
+      - "AS25820_1"
+      - "AS25820_2"
+      - "AS30081_1"
+      - "AS30081_2"
+      - "AS32614_1"
+      - "AS32614_2"
+      - "AS32934_1"
+      - "AS32934_2"
+      - "AS32934_3"
+      - "AS32934_4"
+      - "AS33452_1"
+      - "AS33452_2"
+      - "AS36086_2"
+      - "AS36734_1"
+      - "AS39961_2"
+      - "AS54415_2"
+      - "AS56554_1"
+      - "AS56554_2"
+      - "AS62713_2"
+      - "AS396032_1"
+      - "AS400566_2"
+      - "AS400725_1"
+      - "AS400725_2"
+  - device: rs-openbsd
+    reason: participant has not brought the session up (we are passive)
+    peers:
+      - "206.197.187.68"  # AS10946
+      - "2001:504:30::ba01:946:1"  # AS10946
+      - "206.197.187.93"  # AS11170
+      - "2001:504:30::ba01:1170:1"  # AS11170
+      - "206.197.187.73"  # AS14340
+      - "2001:504:30::ba01:4340:1"  # AS14340
+      - "2001:504:30::ba01:5169:2"  # AS15169
+      - "206.197.187.103"  # AS16509
+      - "2001:504:30::ba01:6509:2"  # AS16509
+      - "206.197.187.65"  # AS16509
+      - "2001:504:30::ba01:6509:1"  # AS16509
+      - "2001:504:30::ba02:5820:1"  # AS25820
+      - "206.197.187.83"  # AS30081
+      - "2001:504:30::ba03:81:1"  # AS30081
+      - "206.197.187.63"  # AS32614
+      - "2001:504:30::ba03:2614:1"  # AS32614
+      - "206.197.187.92"  # AS32934
+      - "2001:504:30::ba03:2934:2"  # AS32934
+      - "206.197.187.91"  # AS32934
+      - "2001:504:30::ba03:2934:1"  # AS32934
+      - "206.197.187.47"  # AS33452
+      - "2001:504:30::ba03:3452:1"  # AS33452
+      - "2001:504:30::ba03:6086:1"  # AS36086
+      - "206.197.187.66"  # AS396032
+      - "206.197.187.44"  # AS399888
+      - "2001:504:30::ba39:9888:1"  # AS399888
+      - "2001:504:30::ba40:566:1"  # AS400566
+      - "206.197.187.59"  # AS400725
+      - "2001:504:30::ba40:725:1"  # AS400725
+      - "206.197.187.105"  # AS6515
+      - "2001:504:30::ba04:6886:1"  # AS46886
+      - "2001:504:30::ba05:4415:1"  # AS54415
+      - "206.197.187.110"  # AS56554
+      - "2001:504:30::ba05:6554:1"  # AS56554
+      - "2001:504:30::ba06:2713:1"  # AS62713
+      - "2001:504:30::ba00:7941:1"  # AS7941
+      - "206.197.187.38"  # AS13362
+      - "2001:504:30::ba01:3362:1"  # AS13362
+      - "2001:504:30::ba03:9961:1"  # AS39961
+      - "2001:504:30::ba00:6515:1"  # AS6515
+  - device: lg
+    reason: edge-gw.fmt01 has no session to the collector configured
+    peers:
+      - "206.197.187.3"  # AS12276
+      - "2001:504:30::ba01:2276:3"  # AS12276
+  - device: lg
+    reason: participant has not brought up the optional collector session
+    peers:
+      - "2001:504:30::ba00:7941:1"  # AS7941
+      - "206.197.187.86"  # AS10111
+      - "2001:504:30::ba01:111:1"  # AS10111
+      - "206.197.187.68"  # AS10946
+      - "2001:504:30::ba01:946:1"  # AS10946
+      - "206.197.187.93"  # AS11170
+      - "2001:504:30::ba01:1170:1"  # AS11170
+      - "206.197.187.60"  # AS14593
+      - "2001:504:30::ba01:4593:1"  # AS14593
+      - "2001:504:30::ba01:5169:2"  # AS15169
+      - "206.197.187.49"  # AS16276
+      - "2001:504:30::ba01:6276:1"  # AS16276
+      - "206.197.187.14"  # AS19165
+      - "206.197.187.6"  # AS20940
+      - "2001:504:30::ba02:940:1"  # AS20940
+      - "2001:504:30::ba02:5820:1"  # AS25820
+      - "2001:504:30::ba02:6073:1"  # AS26073
+      - "2001:504:30::ba02:6073:2"  # AS26073
+      - "2001:504:30::ba02:7321:1"  # AS27321
+      - "206.197.187.83"  # AS30081
+      - "2001:504:30::ba03:81:1"  # AS30081
+      - "206.197.187.63"  # AS32614
+      - "2001:504:30::ba03:2614:1"  # AS32614
+      - "2001:504:30::ba03:3452:1"  # AS33452
+      - "2001:504:30::ba04:6886:1"  # AS46886
+      - "2001:504:30::ba05:4415:1"  # AS54415
+      - "206.197.187.110"  # AS56554
+      - "2001:504:30::ba05:6554:1"  # AS56554
+      - "2001:504:30::ba05:7976:1"  # AS57976
+      - "2001:504:30::ba06:2713:1"  # AS62713
+      - "2001:504:30::ba06:2809:1"  # AS62809
+      - "2001:504:30::ba06:3949:1"  # AS63949
+      - "206.197.187.98"  # AS210000
+      - "2001:504:30::ba21:0:1"  # AS210000
+      - "206.197.187.89"  # AS212232
+      - "2001:504:30::ba21:2232:1"  # AS212232
+      - "2001:504:30::ba39:7554:1"  # AS397554
+      - "2001:504:30::ba40:566:1"  # AS400566
+      - "206.197.187.59"  # AS400725
+      - "2001:504:30::ba40:725:1"  # AS400725
+      - "206.197.187.39"  # AS402567
+      - "2001:504:30::ba40:2567:1"  # AS402567

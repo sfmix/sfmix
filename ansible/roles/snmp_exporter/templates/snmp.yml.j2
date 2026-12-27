@@ -3312,3 +3312,284 @@ modules:
       oid: 1.3.6.1.2.1.25.1.2
       type: DateAndTime
       help: The host's notion of the local date and time of day. - 1.3.6.1.2.1.25.1.2
+  sros_bgp:
+    walk:
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.30
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.59
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.6
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.13
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.27
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.29
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.40
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.5
+    - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.7
+    - 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+    get:
+    - 1.3.6.1.2.1.1.3.0
+    metrics:
+    - name: sysUpTime
+      oid: 1.3.6.1.2.1.1.3
+      type: gauge
+      help: The time (in hundredths of a second) since the network management portion
+        of the system was last re-initialized. - 1.3.6.1.2.1.1.3
+    - name: tBgpPeerNgLastChanged
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.30
+      type: gauge
+      help: The value tBgpPeerNgLastChanged indicates when an entry in tBgpPeerNgTable
+        was last changed. - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.30
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgConnState
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.59
+      type: gauge
+      help: The value of tBgpPeerNgConnState indicates the BGP peer connection state
+        - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.59
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+      enum_values:
+        1: idle
+        2: connect
+        3: active
+        4: opensent
+        5: openconfirm
+        6: established
+    - name: tBgpPeerNgShutdown
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.6
+      type: gauge
+      help: The value of tBgpPeerNgShutdown specifies if we advertise this peer or
+        not - 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.6
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgOperVpnRecvPrefixes
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.13
+      type: gauge
+      help: The value of tBgpPeerNgOperVpnRecvPrefixes indicates the number of received
+        VPN prefixes. - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.13
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgOperV6ReceivedPrefixes
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.27
+      type: gauge
+      help: The value of tBgpPeerNgOperV6ReceivedPrefixes indicates the number of
+        IPv6 prefixes received from this peer. - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.27
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgOperV6ActivePrefixes
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.29
+      type: gauge
+      help: The value of tBgpPeerNgOperV6ActivePrefixes indicates the number of active
+        IPv6 prefixes from this peer. - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.29
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgOperVpnIpv6RecvPfxs
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.40
+      type: gauge
+      help: The value of tBgpPeerNgOperVpnIpv6RecvPfxs indicates the number of VPN
+        IPv6 prefixes received from this peer. - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.40
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgOperReceivedPrefixes
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.5
+      type: gauge
+      help: The value of tBgpPeerNgOperReceivedPrefixes indicates the number of prefixes
+        received from this peer. - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.5
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge
+    - name: tBgpPeerNgOperActivePrefixes
+      oid: 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.7
+      type: gauge
+      help: The value of tBgpPeerNgOperActivePrefixes indicates the number of active
+        prefixes from this peer. - 1.3.6.1.4.1.6527.3.1.2.14.4.8.1.7
+      indexes:
+      - labelname: tBgpPeerNgInstanceIndex
+        type: gauge
+      - labelname: tBgpPeerNgAddress
+        type: InetAddress
+      lookups:
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        labelname: vRtrName
+        oid: 1.3.6.1.4.1.6527.3.1.2.3.1.1.4
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgDescription
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.7
+        type: DisplayString
+      - labels:
+        - tBgpPeerNgInstanceIndex
+        - tBgpPeerNgAddress
+        labelname: tBgpPeerNgPeerAS4Byte
+        oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
+        type: gauge

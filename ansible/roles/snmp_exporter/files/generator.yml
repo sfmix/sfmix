@@ -8,6 +8,7 @@
 #   #   Sentry4-MIB  (ServerTech Switched PDU, e.g. librenms mibs/sentry)
 #   #   PDU2-MIB     (Raritan, e.g. librenms mibs/raritan)
 #   # and ARISTA-SMI-MIB + ARISTA-ENTITY-SENSOR-MIB (librenms mibs/arista)
+#   # and TIMETRA-{BGP,GLOBAL,TC,TC-MG,VRTR,SYSTEM,CHASSIS}-MIB (librenms mibs/nokia)
 #   docker run --rm -v "$PWD:/opt/" prom/snmp-generator generate --no-fail-on-parse-errors
 # then re-apply the Jinja auth block in templates/snmp.yml.j2
 # (community: SNMP_COMMUNITY_PLACEHOLDER -> {{ sfmix_snmp_community }}).
@@ -215,3 +216,35 @@ modules:
           Amps:
             - regex: '([0-9]+).*'
               value: '$1'
+
+  # BGP sessions on Nokia SR-OS (cr1.*), one row per neighbor in every VPRN and
+  # for both address families. Read by bgp.rules.yml.
+  sros_bgp:
+    walk:
+      - tBgpPeerNgConnState
+      - tBgpPeerNgShutdown
+      - tBgpPeerNgLastChanged              # sysUpTime at the last state change
+      - tBgpPeerNgOperReceivedPrefixes
+      - tBgpPeerNgOperActivePrefixes
+      - tBgpPeerNgOperV6ReceivedPrefixes
+      - tBgpPeerNgOperV6ActivePrefixes
+      - tBgpPeerNgOperVpnRecvPrefixes
+      - tBgpPeerNgOperVpnIpv6RecvPfxs
+      - sysUpTime
+    lookups:
+      - source_indexes: [tBgpPeerNgInstanceIndex]
+        lookup: vRtrName
+      - source_indexes: [tBgpPeerNgInstanceIndex, tBgpPeerNgAddress]
+        lookup: tBgpPeerNgDescription
+      - source_indexes: [tBgpPeerNgInstanceIndex, tBgpPeerNgAddress]
+        lookup: tBgpPeerNgPeerAS4Byte
+    overrides:
+      tBgpPeerNgDescription: {type: DisplayString}
+      vRtrName: {type: DisplayString}
+      # The MIB calls these counters, but they are current table sizes.
+      tBgpPeerNgOperReceivedPrefixes: {type: gauge}
+      tBgpPeerNgOperActivePrefixes: {type: gauge}
+      tBgpPeerNgOperV6ReceivedPrefixes: {type: gauge}
+      tBgpPeerNgOperV6ActivePrefixes: {type: gauge}
+      tBgpPeerNgOperVpnRecvPrefixes: {type: gauge}
+      tBgpPeerNgOperVpnIpv6RecvPfxs: {type: gauge}

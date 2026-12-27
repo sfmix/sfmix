@@ -40,6 +40,13 @@ route:
               - severity = "info"
           receiver: slack-info
 
+# A route server or peering switch outage takes most sessions with it: send the
+# one alert for that, not one per participant.
+inhibit_rules:
+    - source_matchers: [alertname = "BgpManySessionsDown"]
+      target_matchers: [alertname = "BgpParticipantSessionDown"]
+      equal: [device]
+
 # All receivers post to the same Slack app (bot token via chat.postMessage);
 # only the target channel differs. The token lives in a 0600 credentials file
 # so it never lands in this world-readable config.

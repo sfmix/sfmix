@@ -33,3 +33,9 @@ thanos_query_timeout: 30s
 thanos_query_max_concurrent: 4
 thanos_limits_request_samples: 150000000
 thanos_limits_request_series: 200000
+
+# BGP speakers that must always report sessions (BgpMetricsMissing).
+prometheus_bgp_devices: [rs-linux, rs-openbsd, lg, cr1.sjc01.transit, cr1.scl02.transit]
+# frr_exporter on the edge gateways, as {device: edge-gw.sfo02, target: "host:9342"}.
+# Empty until the exporter is approved and running there.
+prometheus_frr_targets: []
