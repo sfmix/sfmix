@@ -15,7 +15,6 @@
     <a class="close" href="{{ close }}" aria-label="Close">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
   </header>
-  {% if preview %}<p class="preview">Preview: the year is not over, and only IX Administrators can see this.</p>{% endif %}
 
   <main id="story" class="story" tabindex="0" aria-label="{{ title }}, {{ slides|length }} slides">
     {% for slide in slides %}

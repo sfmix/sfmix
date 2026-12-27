@@ -90,7 +90,7 @@ class PageTests(TestCase):
         self.assertEqual(self.get().status_code, 404)
         self.assertEqual(self.get("AS64496/").status_code, 404)
         self.login(admin=True)
-        self.assertContains(self.get(), "Preview")
+        self.assertEqual(self.get().status_code, 200)
 
     def test_a_year_without_a_file_or_an_edition_is_not_found(self):
         self.assertEqual(self.client.get("/wrapped/2025/").status_code, 404)

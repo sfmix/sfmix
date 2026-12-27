@@ -26,7 +26,7 @@ def _open(request, year):
 
 def _play(request, year, ed, data, slides, **ctx):
     return render(request, "wrapped/player.html", {
-        "year_dir": str(year), "year": year, "title": ed.TITLE, "slides": slides, "preview": not data["complete"], **ctx,
+        "year_dir": str(year), "year": year, "title": ed.TITLE, "slides": slides, **ctx,
     })
 
 
