@@ -61,12 +61,12 @@ groups:
               "family", "ipv4", "remote_addr", "[0-9.]+"),
               "family", "ipv6", "remote_addr", ".*:.*"))
 
-      # BIRD (rs-linux)
+      # BIRD (rs-linux). A truncated page can end in a sample with no ip_version.
       - record: bgp:bird_session_up
         expr: >-
           max by (peer, asn, family) (
             label_replace(label_replace(label_replace(
-              bird_protocol_up{proto="BGP"},
+              bird_protocol_up{proto="BGP",ip_version!=""},
               "peer", "$1", "name", "(.*)"),
               "asn", "$1", "name", "AS([0-9]+)_.*"),
               "family", "ipv$1", "ip_version", "(.+)"))
