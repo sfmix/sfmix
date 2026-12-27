@@ -92,6 +92,17 @@ To keep it fresh:
 - Add at least one slide the last edition did not have. For 2027: growth over 2026, and uptime. It is the Year of the Goat.
 - Old editions stay up as they were, with their own art and file.
 
+## Logos
+
+`portal/wrapped/logos.json` holds one line per ASN, and `static/wrapped/logos/` the pictures. Every edition shares them.
+
+- Each network has a file for `light` and for `dark` backgrounds, often the same one. `paper` is the colour of the rounded
+  tile behind a logo that would be hard to read, or that has a background of its own. Without it, the logo sits straight on the slide.
+- `from` says where it came from: PeeringDB, the network's own site, Wikimedia Commons or Simple Icons.
+- They are WebP pictures, never SVG, because a file from someone else's site could carry a script. Each fits in 640x280.
+- A network without a good logo shows its name. Check that a site really belongs to the network before taking its logo.
+- Logos belong to their networks. Replace or remove one if they ask.
+
 ## Privacy
 
 - The participant page uses the same check as `participant_metrics`: the ASN must be in the session's `oidc_asns`, or

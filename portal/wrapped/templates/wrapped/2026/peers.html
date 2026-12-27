@@ -1,3 +1,3 @@
 <h2>{{ slide.title }}</h2>
 <p class="big">{{ slide.text }}</p>
-<ol class="lanes">{% for p in slide.top %}<li><span>{{ p.name }}</span><b>{{ p.percent }}%</b><i style="width:{{ p.width }}%"></i></li>{% endfor %}</ol>
+<ol class="lanes">{% for p in slide.top %}<li>{% if p.logo %}{% include "wrapped/2026/logo.html" with logo=p.logo %}{% endif %}<span class="name">{{ p.name }}</span><b>{{ p.percent }}%</b><i style="width:{{ p.width }}%"></i></li>{% endfor %}</ol>

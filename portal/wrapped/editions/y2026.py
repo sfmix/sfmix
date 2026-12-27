@@ -18,6 +18,10 @@ def _slide(template, color, label, **ctx):
             "beside": template in ("open", "thanks", "card", "bridge", "week"), **ctx}
 
 
+def _with_logos(networks):
+    return [{**n, "logo": story.logo(n["asn"], "light")} for n in networks]
+
+
 def _board(number, unit):
     return {"kind": "board", "text": "%s %s" % (number, unit)}
 
@@ -60,7 +64,7 @@ def exchange(x):
     ]
     if x["joined"]:
         count = len(x["joined"])
-        slides.append(_slide("joined", "seafoam", "New networks", title=w["joined"]["title"], joined=x["joined"],
+        slides.append(_slide("joined", "seafoam", "New networks", title=w["joined"]["title"], joined=_with_logos(x["joined"]),
                              text=w["joined"]["one" if count == 1 else "many"].format(count=count)))
     f = w["field"]
     slides += [
@@ -77,7 +81,7 @@ def network(n, x):
     total, peers, name = n["sent_bytes"] + n["received_bytes"], n["peers"], n["name"]
     new_here, since = n["joined"] and n["since"] > x["since"], story.day(n["since"])
     slides = []
-    card = {"kind": "card", "name": name, "asn": n["asn"], "rows": [], "footer": says["footer"]}
+    card = {"kind": "card", "name": name, "asn": n["asn"], "logo": story.logo(n["asn"], "dark"), "rows": [], "footer": says["footer"]}
 
     # A nearly idle port gets a short, cheerful story and no sad numbers.
     if total >= 1e9:
@@ -112,16 +116,16 @@ def network(n, x):
             "peers", "seafoam", "Your peers",
             title=w["peers"]["one" if one else "many"].format(count=peers["count"]),
             top=[{**p, "percent": "%.0f" % (100 * p["share"]) if p["share"] >= .01 else "under 1",
-                  "width": round(100 * p["share"] / largest)} for p in peers["top"]],
+                  "width": round(100 * p["share"] / largest)} for p in _with_logos(peers["top"])],
             text=w["peers"]["text"].format(date=story.day(x["pairs_since"]))))
         card["rows"].append([str(peers["count"]), says["one_peer" if one else "peers"]])
     if peers["new"]:
         left = len(peers["new"]) - 8
-        slides.append(_slide("new_peers", "fire", "New peers", new=peers["new"][:8], title=w["new_peers"]["title"],
+        slides.append(_slide("new_peers", "fire", "New peers", new=_with_logos(peers["new"][:8]), title=w["new_peers"]["title"],
                              text=w["new_peers"]["text"], more=w["new_peers"]["more"].format(count=left) if left > 0 else ""))
     hello = w["open"] if card["rows"] else {**w["open"], **w["idle"]}
     if not card["rows"]:
         card["rows"].append(says["idle"])
-    slides.insert(0, _slide("open", "night", "Opening", **{**hello, "title": hello["title"].format(name=name)}))
+    slides.insert(0, _slide("open", "night", "Opening", **{**hello, "title": hello["title"].format(name=name), "logo": card["logo"]}))
     slides.append(_slide("card", "night", "Your card", title=says["title"], text=says["text"], art=card))
     return slides

@@ -1,4 +1,4 @@
 <h2>{{ slide.title }}</h2>
 <p class="big">{{ slide.text }}</p>
-<ul class="faces">{% for n in slide.new %}<li><button type="button" data-other="AS{{ n.asn }}">{{ n.name }}</button></li>{% endfor %}</ul>
+<ul class="faces">{% for n in slide.new %}<li><button type="button" data-other="AS{{ n.asn }}"{% if n.logo %} class="pictured{% if n.logo.dark_paper %} dark{% endif %}" style="background:{{ n.logo.paper|default:"#fff" }}"{% endif %}>{% if n.logo %}<img src="{{ n.logo.src }}" alt="">{% endif %}<span>{{ n.name }}</span></button></li>{% endfor %}</ul>
 {% if slide.more %}<p>{{ slide.more }}</p>{% endif %}

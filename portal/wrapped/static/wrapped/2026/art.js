@@ -186,7 +186,14 @@
     });
     return lines.concat(line);
   }
-  function drawCard(canvas, art, d) {
+  // The network's logo, or null: a card without one is still a card.
+  function picture(logo) {
+    if (!logo) return null;
+    var img = new Image();
+    img.src = logo.src;
+    return img.decode().then(function () { return img; }, function () { return null; });
+  }
+  function drawCard(canvas, art, d, logo) {
     var c = canvas.getContext("2d"), W = canvas.width = 1080, H = canvas.height = 1350, size = 84, lines;
     c.fillStyle = INK.night; c.fillRect(0, 0, W, H);
     c.beginPath(); c.fillStyle = INK.dim;
@@ -204,7 +211,14 @@
       y += 102; c.fillStyle = INK.candle; c.font = "72px Shrikhand"; c.fillText(r[0], 80, y, 410);
       c.font = "500 34px Inter"; c.fillText(r[1], 520, y - 6, 480);
     });
-    c.font = "600 34px Inter"; c.fillStyle = INK.light; c.fillText(art.footer, 80, H - 80, 920);
+    if (logo) {  // bottom right, on its tile when it needs one
+      var pad = art.logo.paper ? 18 : 0, fits = Math.min(230 / logo.width, 90 / logo.height), w = logo.width * fits, h = logo.height * fits;
+      x = W - 80 - w - pad; y = 1244 - h / 2;
+      if (pad) { c.beginPath(); c.fillStyle = art.logo.paper; c.roundRect(x - pad, y - pad, w + 2 * pad, h + 2 * pad, 28); c.fill(); }
+      c.drawImage(logo, x, y, w, h);
+    }
+    c.font = "600 34px Inter"; c.fillStyle = INK.light; lines = wrap(c, art.footer, logo ? 480 : 920);
+    lines.forEach(function (l, i) { c.fillText(l, 80, H - 80 - (lines.length - 1 - i) * 44, 920); });
   }
   function save(canvas, asn) {
     canvas.toBlob(function (blob) {
@@ -254,9 +268,9 @@
 
   document.querySelectorAll("[data-other]").forEach(function (b) {
     b.addEventListener("click", function () {
-      var other = b.dataset.other;
+      var other = b.dataset.other, word = b.querySelector("span");
       b.style.minWidth = b.offsetWidth + "px";  // so the others stay where they are
-      b.dataset.other = b.textContent; b.textContent = other;
+      b.dataset.other = word.textContent; word.textContent = other;
     });
   });
 
@@ -286,7 +300,7 @@
     }
     if (canvas.classList.contains("card")) {
       Promise.all([loadHorse(slide.ownerDocument.querySelector("[data-horse]").dataset.horse),
-        document.fonts.load("40px Shrikhand"), document.fonts.load("600 40px Inter")]).then(function (r) { drawCard(canvas, art, r[0]); });
+        document.fonts.load("40px Shrikhand"), document.fonts.load("600 40px Inter"), picture(art.logo)]).then(function (r) { drawCard(canvas, art, r[0], r[3]); });
       slide.querySelector(".save").addEventListener("click", function () { save(canvas, art.asn); });
       return;
     }

@@ -7,8 +7,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from django.conf import settings
+from django.templatetags.static import static
 
 DEVMOCK = Path(__file__).parent / "devmock"
+LOGOS = json.loads((Path(__file__).parent / "logos.json").read_text())
 
 
 def load(year):
@@ -20,6 +22,18 @@ def load(year):
         return json.loads(path.read_text())
     except FileNotFoundError:
         return None
+
+
+def logo(asn, on):
+    """The network's logo for a "light" or "dark" background, or None.
+
+    ``paper`` is there when the logo cannot be read on that background without a tile of that colour behind it.
+    """
+    if str(asn) not in LOGOS:
+        return None
+    found = LOGOS[str(asn)][on]
+    paper = found.get("paper", "")
+    return {"src": static("wrapped/logos/" + found["file"]), "paper": paper, "dark_paper": paper != "" and int(paper[1:3], 16) < 128}
 
 
 def scaled(n, units, step=1000):

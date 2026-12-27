@@ -5,6 +5,7 @@ import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
@@ -72,6 +73,15 @@ class PageTests(TestCase):
         self.login(admin=True)
         self.assertEqual(self.get("AS64496/").status_code, 200)
 
+    def test_logos_show_where_we_have_them(self):
+        art = {"light": {"file": "a.webp"}, "dark": {"file": "b.webp", "paper": "#ffffff"}}
+        peer = MOCK["networks"]["64496"]["peers"]["top"][0]["asn"]
+        self.login(64496)
+        with mock.patch.dict(story.LOGOS, {"64496": art, str(peer): art}, clear=True):
+            r = self.get("AS64496/")
+        self.assertContains(r, 'style="background:#ffffff"><img src="/static/wrapped/logos/b.webp"', count=1)
+        self.assertContains(r, "logos/a.webp")
+
     def test_an_unfinished_year_shows_to_administrators_only(self):
         self.write({**MOCK, "complete": False})
         self.assertEqual(self.get().status_code, 404)
@@ -138,6 +148,15 @@ class EditionTests(SimpleTestCase):
 
 
 class StoryTests(SimpleTestCase):
+    @override_settings(STORAGES=PLAIN_STATIC)
+    def test_every_logo_has_its_file(self):
+        folder = Path(__file__).parent / "static/wrapped/logos"
+        used = {v[on]["file"] for v in story.LOGOS.values() for on in ("light", "dark")}
+        self.assertEqual(used, {p.name for p in folder.iterdir()})
+        for asn in story.LOGOS:
+            self.assertRegex(story.logo(asn, "light")["paper"], r"^(#[0-9a-f]{6})?$")
+        self.assertIsNone(story.logo(64496, "light"))
+
     def test_numbers(self):
         self.assertEqual(story.volume(851_600_000_000_000_000), ("852", "PB"))
         self.assertEqual(story.volume(999_700_000_000_000), ("1.00", "PB"))

@@ -1,5 +1,6 @@
 {% include "wrapped/2026/horse.html" %}
+{% if slide.logo %}{% include "wrapped/2026/logo.html" with logo=slide.logo %}{% endif %}
 <h1>{{ slide.title }}</h1>
 <p class="big">{{ slide.text }}</p>
 <p class="small">{{ slide.hint }}</p>
-<p class="small">Horse by Eadweard Muybridge, Palo Alto, 1878.</p>
+<p class="credit"><a href="https://en.wikipedia.org/wiki/The_Horse_in_Motion" target="_blank" rel="noopener">Horse by Eadweard Muybridge, Palo Alto, 1878.</a></p>
