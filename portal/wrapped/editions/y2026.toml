@@ -7,12 +7,12 @@
 # ---------------------------------------------------------------- The exchange's story
 
 [exchange.open]
-title = "The year we ran at a gallop"
+title = "The year we really started to gallop"
 text = "2026 was the Year of the Fire Horse, and we ran pretty hot ourselves."
 hint = "Tap the right side to keep going, or the left to go back."
 
 [exchange.moved]
-title = "We moved a lot of data"
+title = "We hauled hella bytes"
 text = "That's what crossed the exchange between {since} and {until}."
 
 [exchange.record]
@@ -21,8 +21,8 @@ text = "We hit it on {date}, at {time}."
 more = "That's {times} times our average."
 
 [exchange.days]
-title = "Our days, hung on the Bay Bridge"
-text = "The bridge turned 90 this year, so we strung our traffic on it. Every cable is a day, and the brighter ones were busier. {best} was the brightest."
+title = "One year, in cables"
+text = "Every cable is a day (brighter is busier). {best} was the brightest."
 
 [exchange.week]
 title = "Our week, by the hour"
@@ -42,8 +42,8 @@ pairs = "pairs of networks swapping traffic"
 
 [exchange.thanks]
 title = "Thanks for the ride"
-text = "To all the participants, volunteers and sponsors who keep this place running: thank you. Next up, the Year of the Goat."
-yours = "Now see your own year:"
+text = "To all the participants, volunteers and sponsors who keep this place running: thank you. Next up, the Year of the GOAT"
+yours = "Now see your own year on SFMIX:"
 sign_in_text = "Are you on the exchange? Your network has a story too."
 sign_in = "Sign in to see it"
 
@@ -56,7 +56,7 @@ hint = "Tap the right side to keep going, or the left to go back."
 
 [network.idle]     # instead of the above, for a network with next to no traffic yet
 title = "{name}, you're in the gate"
-text = "It was the Year of the Fire Horse. We're glad you're here, and we're ready when you are."
+text = "It was the Year of the Fire Horse."
 
 [network.moved]    # {period} is one of the two lines below
 title = "You kept us busy"
