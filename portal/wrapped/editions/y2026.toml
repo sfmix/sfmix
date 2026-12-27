@@ -47,6 +47,13 @@ yours = "Now see your own year on SFMIX:"
 sign_in_text = "Are you on the exchange? Your network has a story too."
 sign_in = "Sign in to see it"
 
+[exchange.share]   # the preview when someone posts a link, in Slack for example
+title = "SFMIX Wrapped 2026: the year we really started to gallop"
+text = "We moved {moved} between {since} and {until}, and hit {fastest} at our fastest moment. Come see how the San Francisco exchange ran in the Year of the Fire Horse."
+moved = "moved since {since}"
+fastest = "at our fastest"
+networks = "networks"
+
 # ---------------------------------------------------------------- One network's story
 
 [network.open]

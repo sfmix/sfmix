@@ -7,6 +7,8 @@ An edition owns its slides, words, templates (templates/wrapped/<year>/) and art
     COLOR                    a dark colour behind its mark on the list of years
     exchange(x)              slides about the exchange, from data["exchange"]
     network(n, x)            slides about one network
+    share(x)                 the public link preview: "title", "text", and "facts" for the picture, [[number, words], ...]
+    draw_share(facts)        that picture, as 1200x630 PNG bytes
 
 A slide is a dict: "template" (a file in the edition's folder), "color" (a class in its
 theme.css), "label" (read out by screen readers) and whatever the template needs. "art" is

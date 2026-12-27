@@ -3,14 +3,19 @@
 The horse is Muybridge's, photographed at a gallop in Palo Alto in 1878. The Bay Bridge
 turned 90, so the days of the year hang from it as cables. All the words are in y2026.toml.
 """
+import io
 import tomllib
 from pathlib import Path
+
+from django.conf import settings
+from PIL import Image, ImageDraw, ImageFont
 
 from .. import story
 
 TITLE = "SFMIX Wrapped 2026"
 COLOR = "#20186b"
 WORDS = tomllib.loads(Path(__file__).with_suffix(".toml").read_text())
+ART = Path(__file__).parent.parent / "static/wrapped/2026"
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -75,6 +80,32 @@ def exchange(x):
         _slide("thanks", "night", "Thank you", **w["thanks"]),
     ]
     return slides
+
+
+def share(x):
+    w = WORDS["exchange"]["share"]
+    moved, fastest = " ".join(story.volume(x["bytes"])), " ".join(story.rate(x["peak"]["bps"]))
+    since, until = story.day(x["since"]), story.day(x["until"])
+    return {"title": w["title"], "text": w["text"].format(moved=moved, fastest=fastest, since=since, until=until),
+            "facts": [[moved, w["moved"].format(since=since)], [fastest, w["fastest"]], [str(x["networks"]), w["networks"]]]}
+
+
+def draw_share(facts):
+    """share.png has the logo and the horse, drawn with art.js. Only the numbers are added here."""
+    img = Image.open(ART / "share.png")
+    draw = ImageDraw.Draw(img)
+    big = ImageFont.truetype(ART / "Shrikhand-Regular.ttf", 82)
+    small = ImageFont.truetype(settings.BASE_DIR / "static/fonts/InterVariable.ttf", 33)
+    small.set_variation_by_axes([32, 600])  # optical size, weight
+    widths = [max(draw.textlength(number, big), draw.textlength(words, small)) for number, words in facts]
+    x, gap = 72, (img.width - 144 - sum(widths)) / (len(facts) - 1)
+    for (number, words), width in zip(facts, widths):
+        draw.text((x, 508), number, "#fff6df", big, anchor="ls")
+        draw.text((x, 560), words, "#ffb81c", small, anchor="ls")
+        x += width + gap
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
 
 
 def network(n, x):

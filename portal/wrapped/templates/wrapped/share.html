@@ -1,0 +1,13 @@
+<meta name="description" content="{{ share.text }}">
+<link rel="canonical" href="{{ share.url }}">
+<meta property="og:site_name" content="SFMIX">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ share.title }}">
+<meta property="og:description" content="{{ share.text }}">
+<meta property="og:url" content="{{ share.url }}">
+<meta property="og:image" content="{{ share.image }}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{% for number, words in share.facts %}{{ number }} {{ words }}{% if not forloop.last %}, {% endif %}{% endfor %}">
+<meta name="twitter:card" content="summary_large_image">

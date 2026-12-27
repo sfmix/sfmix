@@ -78,7 +78,7 @@ A cable's length is only the bridge's shape, so traffic is shown by how bright i
 
 What stays: the data file, the player (moving between slides), access, number formatting and how a rhythm is worked out.
 
-What changes: one edition per year. It is five things, and nothing outside them mentions the year:
+What changes: one edition per year. It is six things, and nothing outside them mentions the year:
 
 | File | Holds |
 |---|---|
@@ -86,6 +86,7 @@ What changes: one edition per year. It is five things, and nothing outside them 
 | `editions/y2026.py` | Which slides, in what order |
 | `templates/wrapped/2026/` | The layout of each kind of slide |
 | `static/wrapped/2026/` | `theme.css`, `art.js`, fonts, pictures, and `mark.svg`, the year's own SFMIX Wrapped logo for the header and the card |
+| `static/wrapped/2026/share.png` | Background of the link preview (Slack and others), drawn once with `art.js`. The portal adds the numbers when `/wrapped/2026/card.png` is asked for, so they follow the data file. Only the public pages have a preview |
 | `devmock/2026.json` | Synthetic data, which the tests run every edition against |
 
 To keep it fresh:

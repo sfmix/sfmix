@@ -2,7 +2,7 @@
 {% load static %}
 
 {% block title %}SFMIX Wrapped – SFMIX Portal{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'wrapped/index.css' %}">{% endblock %}
+{% block extra_head %}{% include "wrapped/share.html" %}<link rel="stylesheet" href="{% static 'wrapped/index.css' %}">{% endblock %}
 
 {% block content %}
 <h1 class="page-title text-2xl font-bold mb-2">SFMIX Wrapped</h1>

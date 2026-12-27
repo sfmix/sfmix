@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 import re
 import tempfile
@@ -11,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.html import escape
+from PIL import Image
 
 from . import build, story
 from .editions import edition, y2026, years
@@ -46,6 +48,22 @@ class PageTests(TestCase):
         words = y2026.WORDS["exchange"]
         self.assertContains(r, escape(words["open"]["title"]))
         self.assertContains(r, escape(words["thanks"]["sign_in"]))
+
+    def test_a_posted_link_has_a_preview(self):
+        for path in ("/wrapped/", "/wrapped/2026/"):
+            body = self.client.get(path).content.decode()
+            self.assertIn('property="og:url" content="http://testserver%s"' % path, body)
+            image = re.search(r'property="og:image" content="http://testserver(/wrapped/2026/card\.png\?v=\w+)"', body)[1]
+        r = self.client.get(image)
+        self.assertEqual(r["Content-Type"], "image/png")
+        self.assertEqual(Image.open(io.BytesIO(r.content)).size, (1200, 630))
+        self.login(64496)
+        self.assertNotContains(self.get("AS64496/"), "og:")
+        self.write({**MOCK, "exchange": {**MOCK["exchange"], "networks": 13}})
+        self.assertNotContains(self.get(), image)
+        self.write({**MOCK, "complete": False})
+        self.client.logout()
+        self.assertEqual(self.client.get(image).status_code, 404)
 
     def test_the_public_pages_hold_no_network_numbers(self):
         data = copy.deepcopy(MOCK)
@@ -143,6 +161,7 @@ class EditionTests(SimpleTestCase):
         for ed, data in self.editions():
             x = data["exchange"]
             some = [*data["networks"].values(), {**data["networks"]["64496"], "joined": "2026-09-01", "since": "2026-09-01"}]
+            self.assertNotRegex(json.dumps(ed.share(x)), r"\{[a-z_]+\}")
             for slides in (ed.exchange(x), ed.exchange({**x, "joined": x["joined"][:1]}), *(ed.network(n, x) for n in some)):
                 said = json.dumps([{k: v for k, v in s.items() if k != "words"} for s in slides if s.pop("art", 1)])
                 self.assertNotRegex(said, r"\{[a-z_]+\}")

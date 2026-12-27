@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% if network %}{{ network.name }}: {% endif %}{{ title }}</title>
+  <meta name="theme-color" content="{{ color }}">
+  {% if share %}{% include "wrapped/share.html" %}{% endif %}
   <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'wrapped/player.css' %}">
   {% with "wrapped/"|add:year_dir|add:"/theme.css" as theme %}<link rel="stylesheet" href="{% static theme %}">{% endwith %}
