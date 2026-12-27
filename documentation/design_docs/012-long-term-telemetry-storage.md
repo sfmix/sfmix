@@ -135,6 +135,8 @@ flowchart LR
   without edits. If scl04 is unreachable, queries return partial results
   from the sidecar with a warning instead of failing. The portal still
   queries Prometheus :9090 directly (its charts are short-range).
+  Its HTTP API has no login. The firewall lets only `thanos_query_allowed_clients` (the portal) reach port 10904,
+  ahead of the rules that admit whole networks.
 
 The compactor and store gateway sit next to the bucket because they move the
 most data; the querier sits next to Grafana. metrics.sfo02

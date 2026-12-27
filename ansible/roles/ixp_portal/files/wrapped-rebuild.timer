@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily SFMIX Wrapped rebuilds until New Year, and one when the last peers are in
+
+[Timer]
+OnCalendar=2026-12-28..31 06:00 America/Los_Angeles
+OnCalendar=2027-01-01 06:00 America/Los_Angeles
+OnCalendar=2027-01-15 06:00 America/Los_Angeles
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -289,3 +289,32 @@
   ansible.builtin.include_role:
     name: sfmix_server
     tasks_from: certbot_hooks.yml
+
+# --- SFMIX Wrapped rebuilds (design doc 024) ---
+- name: Install the SFMIX Wrapped rebuild script
+  become: true
+  ansible.builtin.copy:
+    src: wrapped-rebuild.sh
+    dest: /usr/local/sbin/wrapped-rebuild
+    mode: "0755"
+  tags: wrapped_rebuild
+
+- name: Install the SFMIX Wrapped rebuild units
+  become: true
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - wrapped-rebuild.service
+    - wrapped-rebuild.timer
+  tags: wrapped_rebuild
+
+- name: Schedule the SFMIX Wrapped rebuilds
+  become: true
+  ansible.builtin.systemd_service:
+    name: wrapped-rebuild.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags: wrapped_rebuild

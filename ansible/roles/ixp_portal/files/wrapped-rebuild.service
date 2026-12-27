@@ -1,0 +1,8 @@
+[Unit]
+Description=Rebuild and publish SFMIX Wrapped
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wrapped-rebuild
+TimeoutStartSec=30min

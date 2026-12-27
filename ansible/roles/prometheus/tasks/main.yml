@@ -114,10 +114,39 @@
         '--store.limits.request-series=' ~ thanos_limits_request_series,
       ] +(['--shipper.upload-compacted'] if thanos_sidecar_upload_compacted | bool else []) }}
 
+# These go ahead of the rules that let whole networks reach every port. Each is
+# inserted at the top, so the reject ends up below the allows.
+- name: "Thanos: refuse other clients of query"
+  become: true
+  community.general.ufw:
+    rule: reject
+    proto: tcp
+    to_ip: "{{ item.any }}"
+    to_port: "{{ thanos_query_http_port }}"
+    insert: 0
+    insert_relative_to: "{{ item.first }}"
+  loop:
+    - {any: 0.0.0.0/0, first: first-ipv4}
+    - {any: "::/0", first: first-ipv6}
+  tags: thanos_query
+
+- name: "Thanos: let clients reach query"
+  become: true
+  community.general.ufw:
+    rule: allow
+    proto: tcp
+    src: "{{ item }}"
+    to_port: "{{ thanos_query_http_port }}"
+    insert: 0
+    insert_relative_to: first-ipv4
+  loop: "{{ thanos_query_allowed_clients }}"
+  tags: thanos_query
+
 # What Grafana's "Prometheus" datasource points at: recent raw data from the
 # sidecar, history (downsampled) from the store gateway on metrics01.scl04.
 # If scl04 is unreachable, queries return the sidecar's part with a warning.
 - name: "Thanos: query"
+  tags: thanos_query
   community.docker.docker_container:
     name: thanos-query
     image: "{{ prometheus_thanos_image }}"
@@ -130,7 +159,7 @@
       GOMEMLIMIT: "{{ thanos_query_gomemlimit }}"
     command:
       - query
-      - --http-address=127.0.0.1:{{ thanos_query_http_port }}
+      - --http-address=0.0.0.0:{{ thanos_query_http_port }}
       - --grpc-address=127.0.0.1:{{ thanos_query_grpc_port }}
       - --endpoint=127.0.0.1:{{ thanos_sidecar_grpc_port }}
       - --endpoint={{ telemetry_archive_host }}:{{ thanos_store_grpc_port }}

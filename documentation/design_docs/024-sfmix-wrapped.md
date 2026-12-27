@@ -1,6 +1,6 @@
 # 024 — SFMIX Wrapped
 
-Status: Live 2026-12-27 for everyone, 2026 edition, with data up to December 27. The final build follows in January 2027.
+Status: Live 2026-12-27 for everyone, 2026 edition, rebuilt daily until January 1, and a last time on January 15.
 
 ## What it is
 
@@ -146,8 +146,14 @@ flowchart LR
 - **An unfinished year is a preview.** The file says whether its year is over. Until then only IX Administrators can
   open it, so copying a trial file to production publishes nothing. `/wrapped/` leaves it out for everyone else, and is
   not found while there is no year to list.
-  To show a year early, set `"complete": true` in the file on the portal, as was done for 2026 on December 27. Building
-  it again before the year is over hides it.
+  To show a year early, set `"complete": true` in the file on the portal, as was done for 2026 on December 27. A file from
+  `build_wrapped` hides it again before the year is over; the scheduled rebuild keeps it as it was.
+- **Scheduled rebuilds.** `wrapped-rebuild.timer` on the portal VM runs at 06:00 Pacific on the dates listed in it
+  (`ansible/roles/ixp_portal/files/`, tag `wrapped_rebuild`). It builds inside the portal container, checks the result
+  against the live file, publishes it, and puts the old file back if the page breaks. January 15 is for the peers, whose
+  data trails by 11 days. The private inputs (`names.json`, `counters.json` and `args`) are on the portal's volume in
+  `/app/db/wrapped-inputs`, placed by hand. Try it with `wrapped-rebuild --dry-run`; its log is
+  `journalctl -u wrapped-rebuild`.
 - **The year is Pacific time**, from January 1 to December 31.
 - **Renumbered networks.** A participant that changed ASN during the year is merged through a mapping given to the
   builder at run time, and not committed.

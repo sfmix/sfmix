@@ -63,7 +63,10 @@ sfmix_node_exporter_basic_auth_password: !vault |
 
 # ── Long-term metrics (design doc 012) ─────────────────────────────────
 # Thanos sidecar (ships Prometheus blocks to the bucket) and query (what
-# Grafana's "Prometheus" datasource now points at). Loopback only.
+# Grafana's "Prometheus" datasource now points at). Loopback only, except
+# query's HTTP API, which has no login: the firewall lets in only these clients.
+thanos_query_allowed_clients:
+  - 192.33.255.72  # portal.sfmix.org: builds SFMIX Wrapped (doc 024)
 thanos_sidecar_grpc_port: 10901
 thanos_sidecar_http_port: 10902
 thanos_query_grpc_port: 10903
