@@ -116,7 +116,7 @@ groups:
               bird_protocol_uptime{proto="BGP"}, "peer", "$1", "name", "(.*)"),
               "device", "rs-linux", "", "")
             or label_replace(label_replace(
-              (sysUpTime{job="snmp-bgp"} - on (instance) group_right tBgpPeerNgLastChanged) / 100,
+              tBgpPeerFsmEstablishedTime,
               "peer", "$1", "tBgpPeerNgAddress", "(.*)"), "vrf", "$1", "vRtrName", "(.*)")
             or frr_bgp_peer_uptime_seconds)
 {% endraw %}

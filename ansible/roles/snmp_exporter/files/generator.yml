@@ -223,14 +223,13 @@ modules:
     walk:
       - tBgpPeerNgConnState
       - tBgpPeerNgShutdown
-      - tBgpPeerNgLastChanged              # sysUpTime at the last state change
+      - tBgpPeerFsmEstablishedTime         # seconds since the session last went up or down
       - tBgpPeerNgOperReceivedPrefixes
       - tBgpPeerNgOperActivePrefixes
       - tBgpPeerNgOperV6ReceivedPrefixes
       - tBgpPeerNgOperV6ActivePrefixes
       - tBgpPeerNgOperVpnRecvPrefixes
       - tBgpPeerNgOperVpnIpv6RecvPfxs
-      - sysUpTime
     lookups:
       - source_indexes: [tBgpPeerNgInstanceIndex]
         lookup: vRtrName
