@@ -170,7 +170,7 @@ are designed for a phone first, checked from 320 px wide and in landscape. A sli
 4. **Review.** Build the final file after December 31. An operator reads the exchange story and a sample of
    participants: large, small, new, renumbered and nearly idle.
 5. **Launch.** Deploy the portal, copy the file, and check the live pages both signed out and signed in. The portal's
-   navigation links to it, and its logo replaces the one in the sfmix.org header until January 15, 2027
+   navigation links to it, and its logo replaces the ones in the sfmix.org header and homepage until January 15, 2027
    (`website/layouts/partials/nav.html`, which lists what to remove afterwards).
 
 Aim to launch in the week of January 4, 2027. If time runs short, launch the exchange story first: it is useful alone.
