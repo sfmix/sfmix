@@ -57,6 +57,8 @@ Rules for the copy:
 - A slide with too little data is left out. A nearly idle network gets the opening and its card.
 - "Joined this year" is a NetBox tenant created in the year. Someone checks the list, and `--not-joined` drops mistakes.
   PeeringDB dates are no use here: it reuses old records.
+- A newcomer is only announced if its port carried traffic in the last two weeks of the period. That leaves out one that
+  has already left, and one that is set up but has never connected.
 
 ## The 2026 edition
 
@@ -100,7 +102,7 @@ To keep it fresh:
   tile behind a logo that would be hard to read, or that has a background of its own. Without it, the logo sits straight on the slide.
 - `from` says where it came from: PeeringDB, the network's own site, Wikimedia Commons or Simple Icons.
 - They are WebP pictures, never SVG, because a file from someone else's site could carry a script. Each fits in 640x280.
-- A network without a good logo shows its name. Check that a site really belongs to the network before taking its logo.
+- A network without a good logo gets a plain box beside its name. Check that a site really belongs to the network before taking its logo.
 - Logos belong to their networks. Replace or remove one if they ask.
 
 ## Privacy

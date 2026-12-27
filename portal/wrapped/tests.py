@@ -81,6 +81,7 @@ class PageTests(TestCase):
             r = self.get("AS64496/")
         self.assertContains(r, 'style="background:#ffffff"><img src="/static/wrapped/logos/b.webp"', count=1)
         self.assertContains(r, "logos/a.webp")
+        self.assertContains(r, '<span class="logo blank"></span>')  # a peer without one
 
     def test_an_unfinished_year_shows_to_administrators_only(self):
         self.write({**MOCK, "complete": False})
@@ -181,6 +182,7 @@ class FakeThanos:
     """Steady traffic from July 14 for AS64496 (sending 8 Gbps) and AS64497."""
 
     since = datetime(2026, 7, 14, tzinfo=build.TZ).timestamp()
+    newcomer_left = float("inf")
 
     def span(self, query, start, end, step, resolution="5m", chunk=None):
         if "sflow" in query:
@@ -201,7 +203,8 @@ class FakeThanos:
         cut = datetime(2026, 9, 1, tzinfo=build.TZ).timestamp()
         return {(("asn", "64511"),): {t: 8e9 for t in ts if t <= cut},
                 (("asn", "64496"),): {t: 8e9 for t in ts if t > cut},
-                (("asn", "64497"),): {t: 2e9 for t in ts}}
+                (("asn", "64497"),): {t: 2e9 for t in ts},
+                (("asn", "64499"),): {t: 1e6 for t in ts if t <= self.newcomer_left}}
 
     def ports(self, query, ts):
         return {}
@@ -240,6 +243,14 @@ class BuildTests(SimpleTestCase):
         self.assertEqual(n["peers"]["count"], 2)
         self.assertEqual([p["name"] for p in n["peers"]["new"]], ["Newcomer"])
         self.assertEqual(n["peers"]["top"][0]["name"], "Friendly")
+
+    def test_a_newcomer_that_already_left_is_not_announced(self):
+        thanos = FakeThanos()
+        for left, announced in ((datetime(2026, 12, 25, tzinfo=build.TZ), [64499]), (datetime(2026, 11, 1, tzinfo=build.TZ), []),
+                                (datetime(2026, 1, 1, tzinfo=build.TZ), [])):
+            thanos.newcomer_left = left.timestamp()
+            d = build.build(2026, thanos, self.IXF, self.TENANTS, now=datetime(2027, 1, 20, tzinfo=build.TZ).timestamp())
+            self.assertEqual([j["asn"] for j in d["exchange"]["joined"] if j["asn"] == 64499], announced)
 
     def test_a_year_in_progress(self):
         d = self.build(datetime(2026, 12, 27, 12, tzinfo=build.TZ))

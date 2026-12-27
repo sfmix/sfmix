@@ -1,3 +1,3 @@
 <h2>{{ slide.title }}</h2>
 <p class="big">{{ slide.text }}</p>
-<ol class="runners">{% for n in slide.joined %}<li>{% if n.logo %}{% include "wrapped/2026/logo.html" with logo=n.logo %}{% else %}<b>{{ n.name|slice:":1" }}</b>{% endif %}<span>{{ n.name }}<small>AS{{ n.asn }}</small></span></li>{% endfor %}</ol>
+<ol class="runners">{% for n in slide.joined %}<li>{% include "wrapped/2026/logo.html" with logo=n.logo %}<span>{{ n.name }}<small>AS{{ n.asn }}</small></span></li>{% endfor %}</ol>

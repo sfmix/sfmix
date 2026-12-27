@@ -54,6 +54,7 @@ button, .button { font: 600 1rem/1.2 Inter, system-ui, sans-serif; cursor: point
 .logo[style] { padding: .5rem .65rem; }
 .logo img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
 .stage:has(+ .logo) { width: min(100% + var(--edge), 50dvh, 46rem); margin-bottom: 1rem; }
+.blank { background: var(--dim); }
 .stage + .logo { width: fit-content; height: clamp(2.5rem, 8dvh, 3.75rem); margin-bottom: 1rem; }
 .stage + .logo img { width: auto; max-width: min(15rem, 60vw); }
 .stage + .logo[style] { padding: .5rem .8rem; border-radius: 1rem; }
@@ -61,17 +62,12 @@ button, .button { font: 600 1rem/1.2 Inter, system-ui, sans-serif; cursor: point
 ol, ul { list-style: none; margin: 0 0 1rem; padding: 0; }
 .runners { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .8rem 1.4rem; }
 .runners li { display: flex; align-items: center; gap: .8rem; font-weight: 600; line-height: 1.25; min-width: 0; }
-.runners b { flex: none; display: grid; place-items: center; width: 3.25rem; height: 3.25rem; margin: 0 1.875rem; border-radius: .8rem; font: 400 1.5rem/1 Shrikhand, serif; color: #fff; background: var(--night); }
-.runners li:nth-child(5n+1) b { background: #c92a12; } .runners li:nth-child(5n+2) b { background: #fff; color: #20186b; }
-.runners li:nth-child(5n+3) b { background: #20186b; } .runners li:nth-child(5n+4) b { background: #ffb81c; color: #20186b; }
-.runners li:nth-child(5n+5) b { background: #5c1140; }
 .runners small { display: block; }
 
 .lanes li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; align-items: center; gap: .35rem 1rem; margin-bottom: .85rem; font-weight: 600; }
 .lanes i { grid-column: 1 / -1; height: .8rem; min-width: .8rem; border-radius: 99px;
   background: radial-gradient(circle at center, #c92a12 60%, transparent 64%) 0 0 / .8rem .8rem repeat-x; }
 .lanes .logo { width: 5.5rem; height: 2.5rem; border-radius: .6rem; } .lanes .logo[style] { padding: .35rem .5rem; }
-.lanes .name:first-child { grid-column: 1 / 3; }
 .lanes b { font-variant-numeric: tabular-nums; }
 .intro { margin-bottom: .6rem; }
 .scales li { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: 1rem; align-items: center; padding: .7rem 0; border-top: 2px dotted var(--light); line-height: 1.35; }
@@ -83,14 +79,11 @@ ol, ul { list-style: none; margin: 0 0 1rem; padding: 0; }
 .faces li:nth-child(even) { margin-top: .5rem; }
 .faces li:nth-child(3n) { animation-duration: 6.5s; animation-delay: -4s; } .faces li:nth-child(3n+1) { animation-duration: 4.2s; animation-delay: -2s; }
 @keyframes drift { from { transform: translate(-2px, -5px) rotate(-1.2deg); } to { transform: translate(3px, 5px) rotate(1.2deg); } }
-.faces button { font: 400 clamp(1.05rem, .85rem + 1vw, 1.6rem)/1.25 Shrikhand, serif; letter-spacing: .01em; padding: .6rem 1rem; border: 0; border-radius: 1.6rem;
-  background: var(--candle); color: #20186b; transition: transform .25s; }
-.faces li:nth-child(4n+2) button { background: var(--marigold); } .faces li:nth-child(4n+3) button { background: var(--night); color: var(--candle); }
-.faces li:nth-child(4n+4) button { background: var(--seafoam); }
+.faces button { display: grid; justify-items: center; gap: .45rem; padding: .85rem 1.1rem .7rem; border: 0; border-radius: 1.6rem;
+  background: #fff; color: #20186b; font: 600 .875rem/1.3 Inter, system-ui, sans-serif; transition: transform .25s; }
+.faces button.dark { color: var(--candle); }
+.faces img { height: 2.5rem; max-width: 9rem; object-fit: contain; }
 .faces button:hover { transform: scale(1.06); } .faces button:active { transform: scale(.92); }
-.faces li button.pictured { color: #20186b; } .faces li button.dark { color: var(--candle); }
-.faces .pictured { display: grid; justify-items: center; gap: .45rem; padding: .85rem 1.1rem .6rem; font: 600 .8125rem/1.3 Inter, system-ui, sans-serif; }
-.pictured img { height: 2.5rem; max-width: 9rem; object-fit: contain; }
 .facts { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.9rem 2rem; }
 .facts div { display: flex; flex-direction: column-reverse; gap: .35rem; }
 .facts dd { margin: 0; font: 400 clamp(2.4rem, 1.6rem + 4vw, 4rem)/1.15 Shrikhand, serif; }

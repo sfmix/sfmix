@@ -271,10 +271,14 @@ def build(year, thanos, ixf, tenants, renumbered=None, not_joined=(), now=None, 
     if weeks and weeks[0][0] > weeks_from:
         weeks = weeks[1:]  # recording began partway through this week
 
+    def running(asn):
+        """Has carried traffic lately. A newcomer whose port never came up, or who already left, is not announced."""
+        return any(v for k in ("sent", "received") for t, v in flows[k, "avg"].get(asn, {}).items() if t > end - 14 * 24 * HOUR)
+
     joined = {}
     for t in tenants:
         asn = (t.get("custom_fields") or {}).get("as_number")
-        if asn in names and t["created"][:4] == str(year) \
+        if asn in names and running(asn) and t["created"][:4] == str(year) \
                 and asn not in not_joined and asn not in renumbered.values():
             joined[asn] = t["created"][:10]
 

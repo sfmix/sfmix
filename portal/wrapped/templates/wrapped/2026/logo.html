@@ -1,1 +1,1 @@
-<span class="logo"{% if logo.paper %} style="background:{{ logo.paper }}"{% endif %}><img src="{{ logo.src }}" alt=""></span>
+{% if logo %}<span class="logo"{% if logo.paper %} style="background:{{ logo.paper }}"{% endif %}><img src="{{ logo.src }}" alt=""></span>{% else %}<span class="logo blank"></span>{% endif %}
