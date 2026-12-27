@@ -1,0 +1,4 @@
+<h2>{{ slide.title }}</h2>
+<canvas class="board" data-text="{{ slide.board.text }}" role="img" aria-label="{{ slide.said }}"></canvas>
+<p class="big">{{ slide.text }}</p>
+{% if slide.more %}<p>{{ slide.more }}</p>{% endif %}

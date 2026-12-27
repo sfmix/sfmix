@@ -1,0 +1,3 @@
+<h2>{{ slide.title }}</h2>
+<p class="big">{{ slide.text }}</p>
+<ol class="runners">{% for n in slide.joined %}<li><b>{{ forloop.counter }}</b><span>{{ n.name }}<small>AS{{ n.asn }}</small></span></li>{% endfor %}</ol>

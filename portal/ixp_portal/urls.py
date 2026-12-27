@@ -10,5 +10,6 @@ urlpatterns = [
     path("", include("circuits.urls")),
     path("", include("work.urls")),
     path("", include("voting.urls")),
+    path("", include("wrapped.urls")),
     path("", include("dashboard.urls")),
 ]

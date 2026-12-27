@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "circuits.apps.CircuitsConfig",
     "work.apps.WorkConfig",
     "voting.apps.VotingConfig",
+    "wrapped.apps.WrappedConfig",
 ]
 
 MIDDLEWARE = [
@@ -336,6 +337,11 @@ CIRCUITS_ROUTES_DIR = os.environ.get(
 CIRCUITS_BASEMAP_BUILD = os.environ.get("CIRCUITS_BASEMAP_BUILD", "")
 # DEBUG only: a local extract directory (holding <build>/) for Django to serve.
 CIRCUITS_BASEMAP_DEV_DIR = os.environ.get("CIRCUITS_BASEMAP_DEV_DIR", "")
+
+# --- SFMIX Wrapped (wrapped app, design doc 024) ---
+# One frozen <year>.json a year, holding every network's private numbers: on the
+# private db volume, never served by nginx and never committed.
+WRAPPED_DIR = os.environ.get("WRAPPED_DIR", str(BASE_DIR / "db" / "wrapped"))
 
 # --- Work tracking (work app, design doc 022) ---
 # Attachments: operators only, on the private db volume, never served by nginx.

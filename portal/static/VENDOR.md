@@ -11,6 +11,8 @@ require it). Pin an exact version; never a range.
 | `js/vendor/alpine.min.js` | Alpine.js | 3.17.6 | MIT | `https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js` |
 | `js/vendor/uPlot.iife.min.js`, `css/vendor/uPlot.min.css` | uPlot | 1.6.31 | MIT | `https://github.com/leeoniya/uPlot` (dist/) |
 | `js/vendor/maplibre-gl.js`, `css/vendor/maplibre-gl.css` | MapLibre GL JS | 5.24.0 | BSD-3-Clause | `https://unpkg.com/maplibre-gl@5.24.0/dist/` (same copy as `website/static/vendor/maplibre-gl/`) |
+| `wrapped/static/wrapped/2026/Shrikhand-Regular.ttf` | Shrikhand | 1.001 | OFL-1.1 (`OFL.txt` beside it) | `https://github.com/google/fonts/tree/main/ofl/shrikhand` |
+| `wrapped/static/wrapped/2026/horse.json` | Muybridge, *The Horse in Motion*, 1878, reduced to a grid of lights | n/a | Public domain | `https://commons.wikimedia.org/wiki/File:Muybridge_race_horse_animated.gif` |
 
 To upgrade: download the exact version, keep the one-line header naming it,
 delete any trailing `sourceMappingURL` line (collectstatic's manifest step fails

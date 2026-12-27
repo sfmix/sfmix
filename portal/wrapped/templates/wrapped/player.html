@@ -1,0 +1,36 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% if network %}{{ network.name }}: {% endif %}{{ title }}</title>
+  <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'wrapped/player.css' %}">
+  {% with "wrapped/"|add:year_dir|add:"/theme.css" as theme %}<link rel="stylesheet" href="{% static theme %}">{% endwith %}
+</head>
+<body>
+  <header class="bar">
+    <a class="home" href="https://sfmix.org/"><img src="{% static 'img/sfmix-logo-large.png' %}" alt="SFMIX"></a>
+    <ol class="strand" aria-hidden="true">{% for s in slides %}<li></li>{% endfor %}</ol>
+    <a class="close" href="{{ close }}" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+  </header>
+  {% if preview %}<p class="preview">Preview: the year is not over, and only IX Administrators can see this.</p>{% endif %}
+
+  <main id="story" class="story" tabindex="0" aria-label="{{ title }}, {{ slides|length }} slides">
+    {% for slide in slides %}
+    <section class="slide {{ slide.color }}" aria-label="{{ slide.label }}">
+      <div class="inner{% if slide.beside %} beside{% endif %}">{% include slide.template %}</div>
+      {% if slide.art %}{{ slide.art|json_script }}{% endif %}
+    </section>
+    {% endfor %}
+  </main>
+
+  <nav class="steps" aria-label="Slides">
+    <button type="button" id="back">Back</button>
+    <button type="button" id="next">Next</button>
+  </nav>
+  <script src="{% static 'wrapped/player.js' %}" defer></script>
+  {% with "wrapped/"|add:year_dir|add:"/art.js" as art %}<script src="{% static art %}" defer></script>{% endwith %}
+</body>
+</html>
