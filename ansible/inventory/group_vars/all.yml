@@ -309,7 +309,6 @@ as40271_as_set_members:
   - {member: AS396097, descr: "Sail Internet"}
   - {member: "AS137182:AS-CONE", descr: "Blue Wireless"}
   - {member: "AS35008:AS-KERFUFFLE", descr: "Kerfuffle"}
-  - {member: AS-AUKCOREUS, descr: "AirRabbit AS63129 (trial)"}
   - {member: AS56554, descr: "IETF-MEETING, PAID, cr1.scl02 (2026-11-11)"}
 # ARIN Reg-RWS API key (linked to MPE54-ARIN, the POC object for matt@sfmix.org);
 # used to publish IRR as-sets (AS-SFMIX-RS, AS-SFMIX-TRANSIT) via publish_as_set.py.
