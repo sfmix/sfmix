@@ -1,7 +1,9 @@
 # 011 — Management internet access: central egress with per-site OOB fallback
 
-Status: proposed (2026-11-09). Nothing below is built yet except the
-2026-11-09 interim fix (no defaults in management OSPF).
+Status: proposed (2026-11-09). Built so far: the 2026-11-09 interim fix (no
+defaults in management OSPF) and, on both edge-gws, the management isolation
+in "Managing the edge-gws themselves" (2026-12-27). VLAN 202 and everything
+that depends on it is not built.
 
 ## Why
 
@@ -74,6 +76,47 @@ Replies to a site's IPv6 space can enter at either edge (both announce the
 `/44`). Both are on VLAN 202 and both learn every `/56`, so either one
 delivers to the right mgmt-gw. That is why connection state lives on the
 mgmt-gw and not on the edges.
+
+## Managing the edge-gws themselves
+
+Live on fmt01 and sfo02 since 2026-12-27. The edges are internet-side
+routers, so their management ports must not connect the internet side to the
+management network. Before this, edge-gw.sfo02 had its management address in
+the main routing table and would route public-side hosts into it.
+
+- **VRF `MGMT` (table 100)** holds only the management port, with forwarding
+  off and one route, `10.0.0.0/8` via the local mgmt-gw. It is for managing
+  the edge itself and is never a path for other hosts.
+
+  | edge | interface | address |
+  |---|---|---|
+  | edge-gw.sfo02 | `eth3` | `10.1.1.30/24` |
+  | edge-gw.fmt01 | `eth1.301` | `10.2.1.31/24` (also reserved in DHCP on mgmt-gw.fmt01) |
+
+- **The main table blackholes** `10.0.0.0/8`, `172.16.0.0/12` and
+  `192.168.0.0/16`, so private destinations never follow a default route.
+- **SSH** listens in both the main table and the VRF. **SNMP** can only live
+  in one VRF on VyOS, so it stays in the main table and LibreNMS polls the
+  public loopbacks. Oxidized uses them too, so both keep working if the
+  management network is down.
+- **DNS and NTP** answer only `192.33.255.0/24` and `2620:11a:b000::/44`. The
+  DNS list also needs `127.0.0.0/8` and `::1/128`, because the edges resolve
+  through themselves.
+- **SSH and SNMP filter** on the input chain: accept
+  `ixp_admin_source_subnets` and `10.0.0.0/8`, drop tcp/22 and udp/161 from
+  everyone else, accept the rest. It must stay stateless: one `state` rule
+  turns on connection tracking for all the traffic the edge forwards.
+
+The address list comes from the partly vaulted `ixp_admin_source_subnets`,
+never from another device. After it changes, render `vyos/edge_firewall.j2`
+(command in its header) and apply it to one edge, then the other, with
+`commit-confirm`. Nothing pushes it automatically.
+
+Checked on both edges: no BGP, OSPF or VRRP session changed; SSH and SNMP are
+closed to an outside host and to hosted networks; LibreNMS and admin logins
+still work; connection tracking is at zero; the rendered template matches the
+live config. Anyone testing the internet path from an edge should ping from a
+loopback, because the default source is the unrouted peering LAN.
 
 ## mgmt-gw side (one template, per-site variables)
 

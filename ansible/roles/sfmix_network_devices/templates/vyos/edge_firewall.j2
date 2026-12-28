@@ -1,0 +1,47 @@
+{#
+  SSH/SNMP filter for edge-gw.fmt01 and edge-gw.sfo02. Same on both. Applied by
+  hand, one edge at a time with commit-confirm; the edges are not in the
+  inventory, so render it as any mgmt-gw (the output is not host-specific):
+
+    ansible mgmt-gw.fmt01 -c local -m template \
+      -a 'src=roles/sfmix_network_devices/templates/vyos/edge_firewall.j2 dest=/tmp/edge_firewall.txt mode=0600' \
+      --vault-password-file ~/.sfmix_ansible_vault
+
+  Never commit the output: it holds decrypted admin addresses. Re-render and
+  apply to both edges whenever ixp_admin_source_subnets changes.
+
+  Keep it stateless. Any `state` rule turns on connection tracking for all the
+  traffic the edge forwards.
+#}
+{% set never = mgmt_gw_wan_never_trusted | map('lower') | list %}
+{% set admin = ixp_admin_source_subnets | map('string') | map('trim') | map('lower') | reject('in', never) | unique | list %}
+delete firewall group network-group ADMIN4
+{% for p in admin | reject('search', ':') %}
+set firewall group network-group ADMIN4 network '{{ p if '/' in p else p ~ '/32' }}'
+{% endfor %}
+delete firewall group ipv6-network-group ADMIN6
+{% for p in admin | select('search', ':') %}
+set firewall group ipv6-network-group ADMIN6 network '{{ p if '/' in p else p ~ '/128' }}'
+{% endfor %}
+{% for family, group in [('ipv4', 'ADMIN4'), ('ipv6', 'ADMIN6')] %}
+{% set chain = 'firewall ' ~ family ~ ' input filter' %}
+
+delete {{ chain }}
+set {{ chain }} default-action 'accept'
+set {{ chain }} rule 10 description 'Our servers and admins'
+set {{ chain }} rule 10 action 'accept'
+set {{ chain }} rule 10 source group network-group '{{ group }}'
+{% if family == 'ipv4' %}
+set {{ chain }} rule 20 description 'Management network (VRF MGMT)'
+set {{ chain }} rule 20 action 'accept'
+set {{ chain }} rule 20 source address '10.0.0.0/8'
+{% endif %}
+set {{ chain }} rule 30 description 'SSH from anywhere else'
+set {{ chain }} rule 30 action 'drop'
+set {{ chain }} rule 30 protocol 'tcp'
+set {{ chain }} rule 30 destination port '22'
+set {{ chain }} rule 40 description 'SNMP from anywhere else'
+set {{ chain }} rule 40 action 'drop'
+set {{ chain }} rule 40 protocol 'udp'
+set {{ chain }} rule 40 destination port '161'
+{% endfor %}
