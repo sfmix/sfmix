@@ -36,6 +36,8 @@ thanos_limits_request_series: 200000
 
 # BGP speakers that must always report sessions (BgpMetricsMissing).
 prometheus_bgp_devices: [rs-linux, rs-openbsd, lg, cr1.sjc01.transit, cr1.scl02.transit]
-# frr_exporter on the edge gateways, as {device: edge-gw.sfo02, target: "host:9342"}.
-# Empty until the exporter is approved and running there.
-prometheus_frr_targets: []
+# Edge gateways, polled over SNMP for their BGP sessions. The targets are IPv4
+# loopbacks: the names prefer IPv6, which their snmpd does not answer from here.
+prometheus_edge_gateways:
+  - {device: edge-gw.sfo02, target: 192.33.255.252}
+  - {device: edge-gw.fmt01, target: 192.33.255.253}

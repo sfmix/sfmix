@@ -13,7 +13,7 @@
     quarantine      quarantine-lg              bgplgd /metrics; recorded, never alerted:
                                                a session is only up during a turn-up
     transit-router  cr1.*.transit (AS40271)    TIMETRA-BGP-MIB, all VPRNs (job snmp-bgp)
-    edge            edge-gw.* (AS12276)        frr_exporter; see prometheus_frr_targets
+    edge            edge-gw.* (AS12276)        BGP4V2-MIB (job snmp-bgp-edge)
 
   bird_exporter knows neither the peer address nor the participant name, so
   `peer` is the BIRD protocol name there and `description` is looked up by ASN
@@ -30,9 +30,10 @@
 {% set ours = '12276|40271|63055' %}
 {% set routers = 'role=~"transit-router|edge"' %}
 {% set participants = 'role=~"route-server|collector",asn!~"' ~ ours ~ '"' %}
-{# Losing one of these costs us transit: HE, Arelion and DRT, plus iBGP. #}
+{# Losing one of these costs us transit: HE, Arelion and DRT, AS40271 and iBGP. The
+   looking glass collector shares our ASN but carries no traffic. #}
 {% set upstream_cr1 = 'role="transit-router",asn=~"6939|40271"' %}
-{% set upstream_edge = 'role="edge",asn=~"1299|6939|36086|12276"' %}
+{% set upstream_edge = 'role="edge",asn=~"1299|6939|36086|40271|12276",description!~".*Looking Glass.*"' %}
 {% set not_ignored = 'unless on (device, peer) bgp:session_ignored' %}
 groups:
   - name: bgp-ignored-sessions
@@ -96,16 +97,19 @@ groups:
               "family", "ipv4", "tBgpPeerNgAddress", "[0-9.]+"),
               "family", "ipv6", "tBgpPeerNgAddress", ".*:.*"))
 
-      # FRR (edge-gw.*). frr_bgp_peer_state: 0 = down, 1 = up, 2 = shut.
+      # FRR (edge-gw.*). bgp4V2PeerAdminStatus: 1 = shut, 2 = in service.
       - record: bgp:session_up
         labels: {role: edge}
         expr: >-
-          max by (device, vrf, peer, asn, description, family) (
-            label_replace(label_replace(label_replace(
-              (frr_bgp_peer_state != 2) == bool 1,
-              "asn", "$1", "peer_as", "(.*)"),
-              "description", "$1", "peer_desc", "(.*)"),
-              "family", "$1", "afi", "(.*)"))
+          max by (device, peer, asn, description, family) (
+            label_replace(label_replace(label_replace(label_replace(label_replace(
+              (bgp4V2PeerState == bool 6)
+                and on (instance, bgp4V2PeerRemoteAddr) bgp4V2PeerAdminStatus == 2,
+              "peer", "$1", "bgp4V2PeerRemoteAddr", "(.*)"),
+              "asn", "$1", "bgp4V2PeerRemoteAs", "(.*)"),
+              "description", "$1", "bgp4V2PeerDescription", "(.*)"),
+              "family", "ipv4", "bgp4V2PeerRemoteAddr", "[0-9.]+"),
+              "family", "ipv6", "bgp4V2PeerRemoteAddr", ".*:.*"))
 
       # The four sources' own idea of time since the last state change.
       - record: bgp:session_age_seconds
@@ -118,7 +122,7 @@ groups:
             or label_replace(label_replace(
               tBgpPeerFsmEstablishedTime,
               "peer", "$1", "tBgpPeerNgAddress", "(.*)"), "vrf", "$1", "vRtrName", "(.*)")
-            or frr_bgp_peer_uptime_seconds)
+            or label_replace(bgp4V2PeerFsmEstablishedTime, "peer", "$1", "bgp4V2PeerRemoteAddr", "(.*)"))
 {% endraw %}
 
   - name: bgp-session-alerts
@@ -223,7 +227,7 @@ groups:
           description: "Peer {{ $labels.peer }}{{ with $labels.vrf }} in {{ . }}{{ end }} re-established within the last 10 minutes."
 {% endraw %}
 
-{% for device in prometheus_bgp_devices + prometheus_frr_targets | map(attribute='device') | list %}
+{% for device in prometheus_bgp_devices + prometheus_edge_gateways | map(attribute='device') | list %}
       - alert: BgpMetricsMissing
         expr: absent_over_time(bgp:session_up{device="{{ device }}"}[10m])
         for: 5m

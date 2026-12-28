@@ -1,0 +1,128 @@
+FRR-BGP4V2-MIB DEFINITIONS ::= BEGIN
+
+-- The part of BGP4V2-MIB that bgp.rules.yml reads, as FRR serves it. The MIB
+-- never left draft (draft-ietf-idr-bgp4-mibv2) and has no assigned OID; FRR
+-- puts it under experimental 5.1. FRR also leaves the length out of the address
+-- index, hence InetAddressMissingSize in generator.yml.
+--
+-- Do not walk all of 1.3.6.1.3.5.1: table 9 is every route in the BGP table.
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, Gauge32, Unsigned32, experimental
+        FROM SNMPv2-SMI
+    InetAddressType, InetAddress, InetAutonomousSystemNumber
+        FROM INET-ADDRESS-MIB
+    SnmpAdminString
+        FROM SNMP-FRAMEWORK-MIB;
+
+bgp4V2 MODULE-IDENTITY
+    LAST-UPDATED "202612280000Z"
+    ORGANIZATION "SFMIX"
+    CONTACT-INFO "https://sfmix.org"
+    DESCRIPTION "Subset of the draft BGP4V2-MIB at the OIDs that FRR uses."
+    ::= { experimental 5 1 }
+
+bgp4V2Objects OBJECT IDENTIFIER ::= { bgp4V2 1 }
+
+bgp4V2PeerTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF Bgp4V2PeerEntry
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "One entry per BGP peer."
+    ::= { bgp4V2Objects 2 }
+
+bgp4V2PeerEntry OBJECT-TYPE
+    SYNTAX Bgp4V2PeerEntry
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "A BGP peer."
+    INDEX { bgp4V2PeerInstance, bgp4V2PeerRemoteAddrType, bgp4V2PeerRemoteAddr }
+    ::= { bgp4V2PeerTable 1 }
+
+Bgp4V2PeerEntry ::= SEQUENCE {
+    bgp4V2PeerInstance       Unsigned32,
+    bgp4V2PeerRemoteAddrType InetAddressType,
+    bgp4V2PeerRemoteAddr     InetAddress,
+    bgp4V2PeerRemoteAs       InetAutonomousSystemNumber,
+    bgp4V2PeerAdminStatus    INTEGER,
+    bgp4V2PeerState          INTEGER,
+    bgp4V2PeerDescription    SnmpAdminString
+}
+
+bgp4V2PeerInstance OBJECT-TYPE
+    SYNTAX Unsigned32
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "The routing instance. FRR only answers for the default one, as 1."
+    ::= { bgp4V2PeerEntry 1 }
+
+bgp4V2PeerRemoteAddrType OBJECT-TYPE
+    SYNTAX InetAddressType
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "The address family of the peer's address."
+    ::= { bgp4V2PeerEntry 4 }
+
+bgp4V2PeerRemoteAddr OBJECT-TYPE
+    SYNTAX InetAddress
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "The peer's address."
+    ::= { bgp4V2PeerEntry 5 }
+
+bgp4V2PeerRemoteAs OBJECT-TYPE
+    SYNTAX InetAutonomousSystemNumber
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "The peer's AS number."
+    ::= { bgp4V2PeerEntry 10 }
+
+bgp4V2PeerAdminStatus OBJECT-TYPE
+    SYNTAX INTEGER { halted(1), running(2) }
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Whether the session is shut down in the configuration."
+    ::= { bgp4V2PeerEntry 12 }
+
+bgp4V2PeerState OBJECT-TYPE
+    SYNTAX INTEGER { idle(1), connect(2), active(3), opensent(4), openconfirm(5), established(6) }
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "The BGP session state."
+    ::= { bgp4V2PeerEntry 13 }
+
+bgp4V2PeerDescription OBJECT-TYPE
+    SYNTAX SnmpAdminString
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "The configured description of the peer."
+    ::= { bgp4V2PeerEntry 14 }
+
+bgp4V2PeerEventTimesTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF Bgp4V2PeerEventTimesEntry
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "Timers per BGP peer."
+    ::= { bgp4V2Objects 4 }
+
+bgp4V2PeerEventTimesEntry OBJECT-TYPE
+    SYNTAX Bgp4V2PeerEventTimesEntry
+    MAX-ACCESS not-accessible
+    STATUS current
+    DESCRIPTION "The timers of a BGP peer."
+    AUGMENTS { bgp4V2PeerEntry }
+    ::= { bgp4V2PeerEventTimesTable 1 }
+
+Bgp4V2PeerEventTimesEntry ::= SEQUENCE {
+    bgp4V2PeerFsmEstablishedTime Gauge32
+}
+
+bgp4V2PeerFsmEstablishedTime OBJECT-TYPE
+    SYNTAX Gauge32
+    UNITS "seconds"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Seconds since the session last entered or left Established."
+    ::= { bgp4V2PeerEventTimesEntry 1 }
+
+END

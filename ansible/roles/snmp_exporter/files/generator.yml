@@ -9,7 +9,8 @@
 #   #   PDU2-MIB     (Raritan, e.g. librenms mibs/raritan)
 #   # and ARISTA-SMI-MIB + ARISTA-ENTITY-SENSOR-MIB (librenms mibs/arista)
 #   # and TIMETRA-{BGP,GLOBAL,TC,TC-MG,VRTR,SYSTEM,CHASSIS}-MIB (librenms mibs/nokia)
-#   docker run --rm -v "$PWD:/opt/" prom/snmp-generator generate --no-fail-on-parse-errors
+#   # and FRR-BGP4V2-MIB from this directory
+#   docker run --rm -v "$PWD:/opt/" prom/snmp-generator:v0.30.1 generate --no-fail-on-parse-errors
 # then re-apply the Jinja auth block in templates/snmp.yml.j2
 # (community: SNMP_COMMUNITY_PLACEHOLDER -> {{ sfmix_snmp_community }}).
 # (--no-fail-on-parse-errors sidesteps a benign netsnmp quirk in stock
@@ -247,3 +248,19 @@ modules:
       tBgpPeerNgOperV6ActivePrefixes: {type: gauge}
       tBgpPeerNgOperVpnRecvPrefixes: {type: gauge}
       tBgpPeerNgOperVpnIpv6RecvPfxs: {type: gauge}
+
+  # BGP sessions on the edge gateways (FRR on VyOS), IPv4 and IPv6. Read by
+  # bgp.rules.yml.
+  frr_bgp:
+    walk:
+      - bgp4V2PeerState
+      - bgp4V2PeerAdminStatus
+      - bgp4V2PeerFsmEstablishedTime       # seconds since the session last went up or down
+    lookups:
+      - source_indexes: [bgp4V2PeerInstance, bgp4V2PeerRemoteAddr]
+        lookup: bgp4V2PeerDescription
+      - source_indexes: [bgp4V2PeerInstance, bgp4V2PeerRemoteAddr]
+        lookup: bgp4V2PeerRemoteAs
+    overrides:
+      bgp4V2PeerRemoteAddr: {type: InetAddressMissingSize}
+      bgp4V2PeerDescription: {type: DisplayString}

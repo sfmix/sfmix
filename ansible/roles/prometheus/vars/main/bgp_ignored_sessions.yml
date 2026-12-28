@@ -9,13 +9,9 @@
 #   bgp:session_up == 1 and on (device, peer) bgp:session_ignored
 #
 # `device` and `peer` are the labels of bgp:session_up (bgp.rules.yml): the BIRD
-# protocol name on rs-linux, and the full uppercase form of IPv6 on cr1.
+# protocol name on rs-linux, and the full uppercase form of IPv6 on cr1
+# and edge-gw.
 prometheus_bgp_ignored_sessions:
-  - device: cr1.sjc01.transit
-    reason: AirRabbit ended its transit trial; sessions are being removed
-    peers:
-      - "149.112.188.35"  # AS63129
-      - "2620:011A:B002:0000:0000:0000:0000:001D"  # AS63129
   - device: cr1.sjc01.transit
     reason: customer side down for months
     peers:

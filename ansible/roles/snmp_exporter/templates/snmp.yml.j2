@@ -3586,3 +3586,87 @@ modules:
         labelname: tBgpPeerNgPeerAS4Byte
         oid: 1.3.6.1.4.1.6527.3.1.2.14.4.7.1.66
         type: gauge
+  frr_bgp:
+    walk:
+    - 1.3.6.1.3.5.1.1.2.1.10
+    - 1.3.6.1.3.5.1.1.2.1.12
+    - 1.3.6.1.3.5.1.1.2.1.13
+    - 1.3.6.1.3.5.1.1.2.1.14
+    - 1.3.6.1.3.5.1.1.4.1.1
+    metrics:
+    - name: bgp4V2PeerAdminStatus
+      oid: 1.3.6.1.3.5.1.1.2.1.12
+      type: gauge
+      help: Whether the session is shut down in the configuration. - 1.3.6.1.3.5.1.1.2.1.12
+      indexes:
+      - labelname: bgp4V2PeerInstance
+        type: gauge
+      - labelname: bgp4V2PeerRemoteAddr
+        type: InetAddressMissingSize
+      lookups:
+      - labels:
+        - bgp4V2PeerInstance
+        - bgp4V2PeerRemoteAddr
+        labelname: bgp4V2PeerDescription
+        oid: 1.3.6.1.3.5.1.1.2.1.14
+        type: DisplayString
+      - labels:
+        - bgp4V2PeerInstance
+        - bgp4V2PeerRemoteAddr
+        labelname: bgp4V2PeerRemoteAs
+        oid: 1.3.6.1.3.5.1.1.2.1.10
+        type: gauge
+      enum_values:
+        1: halted
+        2: running
+    - name: bgp4V2PeerState
+      oid: 1.3.6.1.3.5.1.1.2.1.13
+      type: gauge
+      help: The BGP session state. - 1.3.6.1.3.5.1.1.2.1.13
+      indexes:
+      - labelname: bgp4V2PeerInstance
+        type: gauge
+      - labelname: bgp4V2PeerRemoteAddr
+        type: InetAddressMissingSize
+      lookups:
+      - labels:
+        - bgp4V2PeerInstance
+        - bgp4V2PeerRemoteAddr
+        labelname: bgp4V2PeerDescription
+        oid: 1.3.6.1.3.5.1.1.2.1.14
+        type: DisplayString
+      - labels:
+        - bgp4V2PeerInstance
+        - bgp4V2PeerRemoteAddr
+        labelname: bgp4V2PeerRemoteAs
+        oid: 1.3.6.1.3.5.1.1.2.1.10
+        type: gauge
+      enum_values:
+        1: idle
+        2: connect
+        3: active
+        4: opensent
+        5: openconfirm
+        6: established
+    - name: bgp4V2PeerFsmEstablishedTime
+      oid: 1.3.6.1.3.5.1.1.4.1.1
+      type: gauge
+      help: Seconds since the session last entered or left Established. - 1.3.6.1.3.5.1.1.4.1.1
+      indexes:
+      - labelname: bgp4V2PeerInstance
+        type: gauge
+      - labelname: bgp4V2PeerRemoteAddr
+        type: InetAddressMissingSize
+      lookups:
+      - labels:
+        - bgp4V2PeerInstance
+        - bgp4V2PeerRemoteAddr
+        labelname: bgp4V2PeerDescription
+        oid: 1.3.6.1.3.5.1.1.2.1.14
+        type: DisplayString
+      - labels:
+        - bgp4V2PeerInstance
+        - bgp4V2PeerRemoteAddr
+        labelname: bgp4V2PeerRemoteAs
+        oid: 1.3.6.1.3.5.1.1.2.1.10
+        type: gauge

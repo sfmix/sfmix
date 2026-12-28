@@ -349,20 +349,32 @@ scrape_configs:
           - source_labels: [__name__]
             regex: bgpd_peer_(state_raw|last_change_seconds|prefixes_receive|prefixes_transmit)
             action: keep
-{% if prometheus_frr_targets %}
-    # BGP sessions on the edge gateways.
-    - job_name: frr
+    # BGP sessions on the edge gateways, from FRR's BGP4V2-MIB. Read by
+    # bgp.rules.yml.
+    - job_name: snmp-bgp-edge
       scrape_interval: 60s
-      scrape_timeout: 15s
-      basic_auth:
-        username: {{ sfmix_node_exporter_basic_auth_user | default('prometheus') }}
-        password: {{ sfmix_node_exporter_basic_auth_password }}
+      scrape_timeout: 30s
+      metrics_path: /snmp
+      params:
+          module: [frr_bgp]
+          auth: [sfmix_v2c]
       static_configs:
-{% for t in prometheus_frr_targets %}
+{% for t in prometheus_edge_gateways %}
           - targets: ["{{ t.target }}"]
             labels: {device: {{ t.device }}}
 {% endfor %}
-{% endif %}
+      relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: 127.0.0.1:9116
+      metric_relabel_configs:
+          # FRR sends the string's terminating NUL.
+          - source_labels: [bgp4V2PeerDescription]
+            regex: '(.*)\x00'
+            target_label: bgp4V2PeerDescription
     # lg-neighborhood-watch on rs-linux (mgmt IP): ARP/NDP sensor health plus
     # the LAN-hygiene (BUM) detection counters that drive the
     # lan-hygiene.rules.yml alerts (design doc 008).
