@@ -266,6 +266,7 @@ Never walk all of `1.3.6.1.3.5.1` on these routers: one of its tables is the ent
 | 2026-12-28 20:36 | mgmt-gw.scl02 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 3 min 35 s, no faults. cr1.scl02.transit's BGP sessions did not reset. |
 | 2026-12-28 20:57 | mgmt-gw.sjc01 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 4 min. The LLDP section was dropped at boot because it named `switch0`, which does not exist; restored without that line. cr1.sjc01.transit's BGP sessions did not reset. |
 | 2026-12-28 21:20 | mgmt-gw.scl01 | 1.5-sfmix-2 to 1.5-sfmix-5, after converting the menu and rebooting once into 1.5-sfmix-2 (21:14). Back in 3 min 30 s, no faults. |
+| 2026-12-28 21:33 | mgmt-gw.fmt01 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in about 4 min, no faults. Log forwarding took a further 4 min to reconnect. |
 
 On sfo02, `service console-server` and `system console` both used `usb0b1p1.0`. In the failed boot, the VyOS config
 daemon exited in the same second that the login console opened that port. We did not reproduce this in isolation, but
