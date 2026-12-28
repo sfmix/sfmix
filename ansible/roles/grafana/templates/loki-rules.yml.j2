@@ -62,6 +62,28 @@ groups:
             minutes. Check the syslog-ng and promtail containers on
             metrics.sfo02 (`docker logs --since 30m syslog-ng`).
 
+      # syslog-ng names senders by source IP, from a map built out of NetBox.
+      # A name outside sfmix.org (a bare IP, or an ISP's reverse DNS) means
+      # NetBox lacks that address, so the logs are split from their device.
+      # "localhost" is the IXP event log, sent from the log server itself.
+      - alert: SyslogSenderUnmapped
+        expr: >
+          sum by (host) (
+            count_over_time({job="syslog", host!~".+[.]sfmix[.]org|localhost"}[1h])
+          ) > 0
+        for: 30m
+        labels: {severity: warning, component: logging}
+        annotations:
+          dashboard: >-
+            https://grafana.sfmix.org/d/sfmix-device-logs/network-device-logs?var-host={{ $labels.host }}&from=now-6h&to=now
+          summary: "Syslog from {{ $labels.host }} has no device name"
+          description: >-
+            Logs are being filed under {{ $labels.host }} because NetBox has no
+            device for the sender's address. Add the address to the right
+            interface in NetBox; netbox-hostmap-sync on metrics.sfo02 picks it
+            up within 15 minutes. If it is already there, look for the same
+            address on two devices (`journalctl -u netbox-hostmap-sync`).
+
       # Protects the metrics host's I/O: the point of centralizing is not to
       # have one runaway sender turn Loki into the bottleneck. Alloy already
       # rate-limits containers at the source; this catches journald/syslog

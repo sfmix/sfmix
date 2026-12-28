@@ -71,12 +71,10 @@ def fetch_ip_hosts() -> "dict[str, set]":
     owners: "dict[str, set]" = {}
     for r in _graphql(_GQL, {})["ip_address_list"]:
         obj = r.get("assigned_object") or {}
-        host = (r.get("dns_name") or "").strip()
-        if not host:
-            vm = obj.get("virtual_machine")
-            dev = obj.get("device")
-            host = (vm or dev or {}).get("name", "") if (vm or dev) else ""
-        host = host.strip()
+        owner = obj.get("virtual_machine") or obj.get("device") or {}
+        # Owner first: dns_name can be per-interface (wan.mgmt-gw...), which
+        # would split one host's logs across several names.
+        host = (owner.get("name") or r.get("dns_name") or "").strip()
         if not host:
             continue
         if host != DOMAIN and not host.endswith("." + DOMAIN):
