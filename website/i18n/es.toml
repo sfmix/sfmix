@@ -20,7 +20,7 @@
 "participant" = "participante"
 "participants" = "participantes"
 "Port Speed" = "Velocidad del puerto"
-"Prefer 10G with rate limit over multiple 1G ports" = "Se prefiere 10G con límite de tasa antes que varios puertos de 1G"
+"New connections use a 10G port, rate-limited to 1G" = "Las conexiones nuevas usan un puerto de 10G con velocidad limitada a 1G"
 "Privacy Policy" = "Política de privacidad"
 "Route Browser" = "Explorador de rutas"
 "Services" = "Servicios"

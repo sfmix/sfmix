@@ -43,7 +43,7 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 
 ## Technische Anforderungen
 
-- **Nur Singlemode-Faser** — kein Kupfer oder Multimode-Faser.
+- **Nur Singlemode-Faser** — kein Kupfer oder Multimode-Faser. Den bevorzugten Typ je Geschwindigkeit finden Sie unter [Optiken](#optics).
 - Eine öffentliche, von einer RIR zugewiesene ASN ist erforderlich ([RFC 1930](https://datatracker.ietf.org/doc/html/rfc1930), [RFC 6996](https://datatracker.ietf.org/doc/html/rfc6996)). Keine privaten ASNs.
 - Ein gepflegter [PeeringDB](https://peeringdb.org/)-Eintrag ist erforderlich.
 - **Eine MAC-Adresse pro logischer Verbindung.** Die Port-Sicherheit erlaubt vorübergehend 2 MACs für Router-Migrationen, langfristig jedoch nur 1.
@@ -53,6 +53,23 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 - Propagieren Sie die SFMIX-Peering-Subnetze (206.197.187.0/24, 2001:504:30::/64) nicht über Ihren Edge-Router hinaus. Verwenden Sie bei Bedarf ACLs.
 - Keine statischen oder Standardrouten zu anderen Teilnehmern oder SFMIX-Ressourcen ohne Genehmigung.
 - Peering mit dem [Route-Server](/route-servers/) wird empfohlen, ist aber nicht erforderlich.
+
+## Optiken {#optics}
+
+Ihre Optik muss mit der Optik auf der SFMIX-Seite der Verbindung kompatibel sein. Sofern nichts anderes vereinbart ist, planen Sie mit dem bevorzugten Typ für Ihre Port-Geschwindigkeit:
+
+| Port-Geschwindigkeit | Bevorzugte Optik | Weitere Optionen |
+|---|---|---|
+| 10G | 10GBASE-LR | BiDi, nach Absprache |
+| 100G | 100GBASE-LR4 | BiDi oder 100G-LR1, nach Absprache |
+| 400G | 400GBASE-FR4 | — |
+
+- **1G:** Wir stellen keine neuen 1G-Ports mehr bereit. Wenn Sie nur 1G Kapazität benötigen, verbinden Sie sich mit 10G über 10GBASE-LR, und wir begrenzen die Rate des Ports auf 1G. Bestehende 1G-Ports werden weiterhin unterstützt.
+- **100G-LR1:** LR1 und LR4 sind nicht interoperabel, daher müssen beide Enden übereinstimmen. Fast alle unsere 100G-Ports sind LR4, und LR1 ist nur sehr begrenzt verfügbar. Fragen Sie uns, bevor Sie LR1-Optiken kaufen.
+- **400G-FR4:** FR4 hat eine Reichweite von 2 km, im Gegensatz zu 10 km bei LR und LR4. Klären Sie die Verfügbarkeit von 400G-Ports mit uns, bevor Sie Optiken kaufen.
+- **200 Paul DWDM mux:** Hier sind stattdessen durchstimmbare oder farbige DWDM-Optiken erforderlich. Siehe [Standorte](/locations/).
+
+Wenn Sie einen anderen als den bevorzugten Typ verwenden möchten, schreiben Sie an [tech-c@sfmix.org](mailto:tech-c@sfmix.org), bevor Sie Optiken bestellen.
 
 ## LLDP & Überwachung der optischen Leistung
 

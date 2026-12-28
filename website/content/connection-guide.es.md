@@ -43,7 +43,7 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 
 ## Requisitos técnicos
 
-- **Solo fibra monomodo** — sin cobre ni fibra multimodo.
+- **Solo fibra monomodo** — sin cobre ni fibra multimodo. Consulta [Óptica](#optics) para ver el tipo preferido para cada velocidad.
 - Se requiere un ASN público asignado por un RIR ([RFC 1930](https://datatracker.ietf.org/doc/html/rfc1930), [RFC 6996](https://datatracker.ietf.org/doc/html/rfc6996)). No se permiten ASN privados.
 - Se requiere una entrada de [PeeringDB](https://peeringdb.org/) mantenida.
 - **Una dirección MAC por enlace lógico.** La seguridad de puertos permite 2 MAC de forma temporal para migraciones de routers, pero solo 1 a largo plazo.
@@ -53,6 +53,23 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 - No propagues las subredes de intercambio de SFMIX (206.197.187.0/24, 2001:504:30::/64) más allá de tu router de borde. Usa ACL si es necesario.
 - No se permiten rutas estáticas ni predeterminadas hacia otros participantes o recursos de SFMIX sin autorización.
 - Se recomienda, pero no se exige, el intercambio con los [servidores de rutas](/route-servers/).
+
+## Óptica {#optics}
+
+Tu óptica debe ser compatible con la del lado de SFMIX del enlace. Salvo que hayamos acordado otra cosa, cuenta con el tipo preferido para la velocidad de tu puerto:
+
+| Velocidad del puerto | Óptica preferida | Otras opciones |
+|---|---|---|
+| 10G | 10GBASE-LR | BiDi, previo acuerdo |
+| 100G | 100GBASE-LR4 | BiDi o 100G-LR1, previo acuerdo |
+| 400G | 400GBASE-FR4 | — |
+
+- **1G:** Ya no aprovisionamos puertos nuevos de 1G. Si solo quieres 1G de capacidad, conéctate a 10G con 10GBASE-LR y limitaremos la velocidad del puerto a 1G. Los puertos de 1G existentes siguen siendo compatibles.
+- **100G-LR1:** LR1 y LR4 no interoperan, por lo que ambos extremos deben coincidir. Casi todos nuestros puertos de 100G son LR4 y la disponibilidad de LR1 es muy limitada. Consúltanos antes de comprar óptica LR1.
+- **400G-FR4:** FR4 tiene un alcance de 2 km, a diferencia de los 10 km de LR y LR4. Confirma con nosotros la disponibilidad de puertos de 400G antes de comprar la óptica.
+- **200 Paul DWDM mux:** Se requiere en su lugar óptica DWDM sintonizable o coloreada. Consulta [Ubicaciones](/locations/).
+
+Para acordar un tipo distinto del preferido, escribe a [tech-c@sfmix.org](mailto:tech-c@sfmix.org) antes de pedir la óptica.
 
 ## Monitoreo de LLDP y potencia óptica
 

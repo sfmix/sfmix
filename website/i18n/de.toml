@@ -20,7 +20,7 @@
 "participant" = "Teilnehmer"
 "participants" = "Teilnehmer"
 "Port Speed" = "Port-Geschwindigkeit"
-"Prefer 10G with rate limit over multiple 1G ports" = "10G mit Ratenbegrenzung gegenüber mehreren 1G-Ports bevorzugen"
+"New connections use a 10G port, rate-limited to 1G" = "Neue Anschlüsse nutzen einen 10G-Port mit Ratenbegrenzung auf 1G"
 "Privacy Policy" = "Datenschutzerklärung"
 "Route Browser" = "Route-Browser"
 "Services" = "Dienste"

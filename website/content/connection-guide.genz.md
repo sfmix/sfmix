@@ -42,7 +42,7 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 
 ## technical requirements
 
-- **single-mode fiber only** — no copper or multi-mode fiber. we don't do that here.
+- **single-mode fiber only** — no copper or multi-mode fiber. we don't do that here. peep [optics](#optics) for the preferred type at each speed.
 - a public RIR-assigned ASN is required ([RFC 1930](https://datatracker.ietf.org/doc/html/rfc1930), [RFC 6996](https://datatracker.ietf.org/doc/html/rfc6996)). no private ASNs.
 - a maintained [PeeringDB](https://peeringdb.org/) entry is required. keep it fresh ✨.
 - **one MAC address per logical link.** port security allows 2 MACs temporarily for router migrations, but only 1 long-term.
@@ -52,6 +52,23 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 - do not propagate SFMIX peering subnets (206.197.187.0/24, 2001:504:30::/64) beyond your edge router. use ACLs if needed.
 - no static or default routes toward other participants or SFMIX resources without permission. ask first 🙏.
 - [route server](/route-servers/) peering is encouraged but not required.
+
+## optics 🔦 {#optics}
+
+your optic has gotta be compatible with the one on the SFMIX side of the link. unless we've agreed otherwise, plan on the preferred type for your port speed:
+
+| port speed | preferred optic | other options |
+|---|---|---|
+| 10G | 10GBASE-LR | BiDi, by arrangement |
+| 100G | 100GBASE-LR4 | BiDi or 100G-LR1, by arrangement |
+| 400G | 400GBASE-FR4 | — |
+
+- **1G:** we don't provision new 1G ports anymore. only want 1G of capacity? connect at 10G with 10GBASE-LR and we'll rate-limit the port to 1G. existing 1G ports are still supported.
+- **100G-LR1:** LR1 and LR4 do not interoperate, so both ends gotta match. nearly all our 100G ports are LR4, and LR1 availability is very limited. check with us before buying LR1 optics fr.
+- **400G-FR4:** FR4 has a 2 km reach, unlike the 10 km LR and LR4 optics. confirm 400G port availability with us before buying optics.
+- **200 Paul DWDM mux:** tunable or colored DWDM optics are required instead. see [locations](/locations/).
+
+want anything other than the preferred type? email [tech-c@sfmix.org](mailto:tech-c@sfmix.org) before ordering optics 🙏.
 
 ## LLDP & optical power monitoring 💡
 

@@ -43,7 +43,7 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 
 ## Technical Requirements
 
-- **Single-mode fiber only** — no copper nor multi-mode fiber.
+- **Single-mode fiber only** — no copper nor multi-mode fiber. See [Optics](#optics) for th' preferred type at each speed.
 - A public RIR-assigned ASN be required ([RFC 1930](https://datatracker.ietf.org/doc/html/rfc1930), [RFC 6996](https://datatracker.ietf.org/doc/html/rfc6996)). No private ASNs.
 - A maintained [PeeringDB](https://peeringdb.org/) entry be required.
 - **One MAC address per logical link.** Port security allows 2 MACs temporarily for router migrations, but only 1 long-term.
@@ -53,6 +53,23 @@ mobile_image: "img/mobile-fiber-cables.jpg"
 - Do not propagate SFMIX peering subnets (206.197.187.0/24, 2001:504:30::/64) beyond yer edge router. Use ACLs if needed.
 - No static or default routes toward other mateys or SFMIX resources without permission.
 - [Route server](/route-servers/) peering be encouraged but not required.
+
+## Optics {#optics}
+
+Yer optic must be compatible with th' one on th' SFMIX side o' th' link. Unless we've agreed otherwise, plan on th' preferred type for yer port speed:
+
+| Port speed | Preferred optic | Other options |
+|---|---|---|
+| 10G | 10GBASE-LR | BiDi, by arrangement |
+| 100G | 100GBASE-LR4 | BiDi or 100G-LR1, by arrangement |
+| 400G | 400GBASE-FR4 | — |
+
+- **1G:** We no longer provision new 1G ports. If ye only want 1G o' capacity, connect at 10G with 10GBASE-LR an' we'll rate-limit th' port to 1G. Existing 1G ports remain supported.
+- **100G-LR1:** LR1 an' LR4 do not interoperate, so both ends must match. Nearly all o' our 100G ports be LR4, an' LR1 availability be very limited. Check with us before buyin' LR1 optics.
+- **400G-FR4:** FR4 has a 2 km reach, unlike th' 10 km LR an' LR4 optics. Confirm 400G port availability with us before buyin' optics.
+- **200 Paul DWDM mux:** Tunable or colored DWDM optics be required instead. See [Locations](/locations/).
+
+To arrange anythin' other than th' preferred type, email [tech-c@sfmix.org](mailto:tech-c@sfmix.org) before orderin' optics.
 
 ## LLDP & Optical Power Monitoring
 

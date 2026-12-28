@@ -11,6 +11,6 @@ To climb aboard, place a cross-connection order with th' facility operator at ye
 
 All ports o' call offer **10, 100, or 400Gbps** fiber connectivity.
 
-*Single-mode fiber only (10km 1310nm optics). No multi-mode fiber nor copper. BiDi available for 10G an' 100G.*
+*Single-mode fiber only (1310nm-band optics). No multi-mode fiber nor copper. BiDi available for 10G an' 100G. See [preferred optics by speed](/connection-guide/#optics).*
 
 Ye needn't be moored in one o' th' buildings below. SFMIX be also available from neighborin' buildings, listed under each port. At 200 Paul, SFMIX be also reachable over a passive DWDM mux in a nearby suite (tunable or colored DWDM optics required).

@@ -11,6 +11,6 @@ to connect, drop a cross-connection order with the facility operator at your cho
 
 all locations offer **10, 100, or 400Gbps** fiber connectivity. hella fast fr ⚡.
 
-*single-mode fiber only (10km 1310nm optics). no multi-mode fiber or copper. BiDi available for 10G and 100G.*
+*single-mode fiber only (1310nm-band optics). no multi-mode fiber or copper. BiDi available for 10G and 100G. see [preferred optics by speed](/connection-guide/#optics).*
 
 not in one of the buildings below? no stress. SFMIX is also available from buildings next door (listed under each spot). at 200 Paul, SFMIX is also reachable over a passive DWDM mux in a nearby suite (tunable or colored DWDM optics required).

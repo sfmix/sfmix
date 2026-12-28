@@ -11,6 +11,6 @@ Para conectarte, realiza un pedido de interconexión con el operador de la insta
 
 Todas las ubicaciones ofrecen conectividad de fibra de **10, 100 o 400Gbps**.
 
-*Solo fibra monomodo (óptica de 10km 1310nm). Sin fibra multimodo ni cobre. BiDi disponible para 10G y 100G.*
+*Solo fibra monomodo (óptica en la banda de 1310nm). Sin fibra multimodo ni cobre. BiDi disponible para 10G y 100G. Consulta la [óptica preferida por velocidad](/connection-guide/#optics).*
 
 No necesitas estar en uno de los edificios de abajo. SFMIX también está disponible desde edificios adyacentes, indicados bajo cada ubicación. En 200 Paul, SFMIX también es accesible mediante un MUX DWDM pasivo en una suite cercana (se requiere óptica DWDM sintonizable o coloreada).

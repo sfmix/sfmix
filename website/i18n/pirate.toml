@@ -19,7 +19,7 @@
 "Page Not Found" = "Page Lost at Sea"
 "participant" = "matey"
 "participants" = "mateys"
-"Prefer 10G with rate limit over multiple 1G ports" = "Favor 10G with a rate limit over a mess o' 1G ports"
+"New connections use a 10G port, rate-limited to 1G" = "New connections use a 10G port, rate-limited to 1G, arr"
 "Privacy Policy" = "Privacy Code"
 "SFMIX Participants" = "SFMIX Mateys"
 "Skip to main content" = "Skip to th' main content"
