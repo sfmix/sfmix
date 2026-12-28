@@ -214,6 +214,12 @@ until the next upgrade.
 The same method (sections 2, 5 and 6) works on the `mgmt-gw` routers, without the BGP drain. The differences:
 
 - They are slower: expect about 5 minutes from reboot to SSH.
+- **Check the GRUB menu first.** `grep -c '^load_env' /usr/lib/live/mount/persistence/boot/grub/grub.cfg` must print 1.
+  If it prints 0, a 1.4 image is still installed, and VyOS keeps a legacy menu that ignores `next_entry`: the router
+  reboots into the old version. To convert it, `delete system image` the 1.4 image, run
+  `sudo /usr/libexec/vyos/system/grub_update.py`, check the result with `grub-script-check`, and reboot once into the
+  current version before adding the new image. mgmt-gw.scl01 still needs this.
+- After any reboot, check `show version` before anything else.
 - `mgmt-gw.sfo02` normally holds the shared management gateway (priority 110, fmt01 has 100). Before rebooting it,
   raise `SFMIX-MGMT-V4` and `SFMIX-MGMT-V6` to 120 on fmt01 with `commit-confirm`, do not save, and set them back after.
 - After accepting, `set system console device ttyS0 kernel`, commit and save. Older versions reject this line. It puts
@@ -250,6 +256,8 @@ Never walk all of `1.3.6.1.3.5.1` on these routers: one of its tables is the ent
 | 2026-12-28 08:00 | sfo02 | Same procedure, after removing `service console-server`. Back in 2 min 30 s. No loss to VLAN 110, and gaps of up to 6 s to some internet destinations. |
 | 2026-12-28 18:02 | mgmt-gw.sfo02 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 5 min, no faults. |
 | 2026-12-28 18:16 | mgmt-gw.scl05 | 1.5-sfmix-3 to 1.5-sfmix-5. Back in 4 min, no faults. |
+| 2026-12-28 18:26 | mgmt-gw.sjc02 | **Not upgraded.** It has a legacy GRUB menu, so it ignored `next_entry` and came back on 1.5-sfmix-3. |
+| 2026-12-28 19:50 | mgmt-gw.sjc02 | 1.5-sfmix-3 to 1.5-sfmix-5, after converting the menu and rebooting once into 1.5-sfmix-3 (19:45). Back in 3 min 30 s, no faults. |
 
 On sfo02, `service console-server` and `system console` both used `usb0b1p1.0`. In the failed boot, the VyOS config
 daemon exited in the same second that the login console opened that port. We did not reproduce this in isolation, but
