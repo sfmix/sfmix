@@ -1,6 +1,4 @@
-# 025 — Upgrading the edge gateways
-
-Status: In use. Both edge gateways have run VyOS 1.5-sfmix-5 since 2026-12-28.
+# Upgrading the edge gateways
 
 `edge-gw.sfo02` and `edge-gw.fmt01` are AS12276's border routers. This is the procedure to upgrade one of them
 remotely with little or no loss, and with a way back that needs nobody on site. Do one router per window, and leave

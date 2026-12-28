@@ -57,8 +57,9 @@ Run the tests of every component you touch before committing.
 
 - Work lands on `main` with linear history (rebase, then fast-forward push);
   no pull requests needed. Do parallel or agent work in a git worktree.
-- Non-trivial designs, their reasoning, rollout records and runbooks go in
+- Non-trivial designs, their reasoning and rollout records go in
   `documentation/design_docs/` (`NNN-slug.md`, `# NNN — Title`, a `Status:`
-  line), and the doc is kept current with reality.
+  line). Repeatable operational procedures go in `documentation/runbooks/`
+  (`slug.md`). Both are kept current with reality.
 - No AI attribution in commits (no `Co-Authored-By: Claude`, no "Generated
   with" lines).

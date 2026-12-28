@@ -47,7 +47,7 @@ Handy Python utilities for day-to-day IXP operations:
 
 ## 📖 `documentation/`
 
-Public SFMIX docs — BGP community references, Nokia SR OS cheatsheet, NetBox conventions, and design docs. Private documentation lives in [sfmix/documentation](https://github.com/sfmix/documentation).
+Public SFMIX docs — BGP community references, Nokia SR OS cheatsheet, NetBox conventions, runbooks, and design docs. Private documentation lives in [sfmix/documentation](https://github.com/sfmix/documentation).
 
 ## 🌡️ `sensors/`
 
