@@ -220,6 +220,8 @@ The same method (sections 2, 5 and 6) works on the `mgmt-gw` routers, without th
   `sudo /usr/libexec/vyos/system/grub_update.py`, check the result with `grub-script-check`, and reboot once into the
   current version before adding the new image. mgmt-gw.scl01 still needs this.
 - After any reboot, check `show version` before anything else.
+- Then check `/tmp/vyos-config-status`: it must be 0. If it is 1, part of the config was rejected. Compare
+  `/config/config.boot` with the running config to find it, and do not save before it is fixed.
 - `mgmt-gw.sfo02` normally holds the shared management gateway (priority 110, fmt01 has 100). Before rebooting it,
   raise `SFMIX-MGMT-V4` and `SFMIX-MGMT-V6` to 120 on fmt01 with `commit-confirm`, do not save, and set them back after.
 - After accepting, `set system console device ttyS0 kernel`, commit and save. Older versions reject this line. It puts
@@ -261,6 +263,7 @@ Never walk all of `1.3.6.1.3.5.1` on these routers: one of its tables is the ent
 | 2026-12-28 20:17 | mgmt-gw.scl04 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 3 min 40 s, no faults. rs-openbsd's BGP sessions and the k3s cluster were not affected. |
 | 2026-12-28 20:28 | mgmt-gw.sfo01 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 3 min 45 s, no faults. |
 | 2026-12-28 20:36 | mgmt-gw.scl02 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 3 min 35 s, no faults. cr1.scl02.transit's BGP sessions did not reset. |
+| 2026-12-28 20:57 | mgmt-gw.sjc01 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 4 min. The LLDP section was dropped at boot because it named `switch0`, which does not exist; restored without that line. cr1.sjc01.transit's BGP sessions did not reset. |
 
 On sfo02, `service console-server` and `system console` both used `usb0b1p1.0`. In the failed boot, the VyOS config
 daemon exited in the same second that the login console opened that port. We did not reproduce this in isolation, but
