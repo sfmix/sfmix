@@ -229,8 +229,9 @@ The same method (sections 2, 5 and 6) works on the `mgmt-gw` routers, without th
   the boot messages on the serial port at 115200.
 - The `commit-confirm` question can take 20 seconds to appear.
 - Rsyslog fails to resolve the log server during boot, and recovers by itself about a minute later.
-  Check its source address with `sudo ss -ntp | grep rsyslogd`. If it connected before the tunnels were up, it uses
-  the WAN address, and the log server files the logs under that IP instead of the hostname. Restart rsyslog to fix it.
+  If it connected before the tunnels were up, it sends from the WAN address. The log server still names it
+  correctly as long as NetBox has that address (alert `SyslogSenderUnmapped` if not). Restart rsyslog to move the
+  logs back inside the tunnels; check with `sudo ss -ntp | grep rsyslogd`.
 
 ## Serial console
 
