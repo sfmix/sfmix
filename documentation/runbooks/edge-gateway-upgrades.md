@@ -249,6 +249,7 @@ Never walk all of `1.3.6.1.3.5.1` on these routers: one of its tables is the ent
 | 2026-12-28 07:25 | sfo02 | **Failed.** The config load stalled in `system_console.py`. The fallback timer brought the old image back after 22 minutes, with sfo02's own networks down throughout. |
 | 2026-12-28 08:00 | sfo02 | Same procedure, after removing `service console-server`. Back in 2 min 30 s. No loss to VLAN 110, and gaps of up to 6 s to some internet destinations. |
 | 2026-12-28 18:02 | mgmt-gw.sfo02 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 5 min, no faults. |
+| 2026-12-28 18:16 | mgmt-gw.scl05 | 1.5-sfmix-3 to 1.5-sfmix-5. Back in 4 min, no faults. |
 
 On sfo02, `service console-server` and `system console` both used `usb0b1p1.0`. In the failed boot, the VyOS config
 daemon exited in the same second that the login console opened that port. We did not reproduce this in isolation, but
