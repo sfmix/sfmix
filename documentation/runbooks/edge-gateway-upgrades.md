@@ -258,6 +258,7 @@ Never walk all of `1.3.6.1.3.5.1` on these routers: one of its tables is the ent
 | 2026-12-28 18:16 | mgmt-gw.scl05 | 1.5-sfmix-3 to 1.5-sfmix-5. Back in 4 min, no faults. |
 | 2026-12-28 18:26 | mgmt-gw.sjc02 | **Not upgraded.** It has a legacy GRUB menu, so it ignored `next_entry` and came back on 1.5-sfmix-3. |
 | 2026-12-28 19:50 | mgmt-gw.sjc02 | 1.5-sfmix-3 to 1.5-sfmix-5, after converting the menu and rebooting once into 1.5-sfmix-3 (19:45). Back in 3 min 30 s, no faults. |
+| 2026-12-28 20:17 | mgmt-gw.scl04 | 1.5-sfmix-2 to 1.5-sfmix-5. Back in 3 min 40 s, no faults. rs-openbsd's BGP sessions and the k3s cluster were not affected. |
 
 On sfo02, `service console-server` and `system console` both used `usb0b1p1.0`. In the failed boot, the VyOS config
 daemon exited in the same second that the login console opened that port. We did not reproduce this in isolation, but
