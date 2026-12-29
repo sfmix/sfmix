@@ -72,7 +72,7 @@ def main() -> int:
     for noisy in ("paramiko", "ncclient", "urllib3", "pyeapi"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    nb = pynetbox.api(os.environ["NETBOX_API_ENDPOINT"], token=os.environ["NETBOX_API_TOKEN"])
+    nb = pynetbox.api(os.environ["NETBOX_API_ENDPOINT"], token=os.environ["NETBOX_API_TOKEN"], strict_filters=True)
     devices: List[Any] = []
     if args.device:
         for name in args.device:

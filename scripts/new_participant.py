@@ -420,7 +420,8 @@ def next_available_port_channel_for_device_id(
 
 def netbox_client(operator_config) -> pynetbox.core.api.Api:
     return pynetbox.api(
-        operator_config["netbox_api_endpoint"], token=operator_config["netbox_api_key"]
+        operator_config["netbox_api_endpoint"], token=operator_config["netbox_api_key"],
+        strict_filters=True,
     )
 
 

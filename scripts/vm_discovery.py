@@ -667,7 +667,7 @@ def get_netbox_api(env_path: Optional[str] = None):
     except ImportError:
         logger.warning("pynetbox not installed")
         return None
-    return pynetbox.api(endpoint, token=token)
+    return pynetbox.api(endpoint, token=token, strict_filters=True)
 
 
 def load_netbox_names(env_path: Optional[str]) -> Optional[Set[str]]:

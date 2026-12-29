@@ -230,7 +230,8 @@ def check_participant_ports_have_services(netbox: pynetbox.api) -> None:
 
 def netbox_client(operator_config) -> pynetbox.core.api.Api:
     return pynetbox.api(
-        operator_config["netbox_api_endpoint"], token=operator_config["netbox_api_key"]
+        operator_config["netbox_api_endpoint"], token=operator_config["netbox_api_key"],
+        strict_filters=True,
     )
 
 
@@ -245,7 +246,7 @@ def check_participant_has_ports(netbox: pynetbox.core.api.Api) -> None:
     print("[!!] Check that each participant has some `peering_port` ports")
     for participant in netbox.tenancy.tenants.filter(tag="ixp_participant"):
         participant_interfaces = netbox.dcim.interfaces.filter(
-            cf__participant=participant.id, tag="peering_port"
+            cf_participant=participant.id, tag="peering_port"
         )
         if not participant_interfaces:
             print(

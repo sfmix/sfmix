@@ -33,6 +33,11 @@ Run the tests of every component you touch before committing.
 
 - NetBox is the source of truth. Fix data there instead of hard-coding
   around it.
+- NetBox silently ignores filters it does not know and returns every row. Create
+  pynetbox clients with `strict_filters=True` (it does not check `cf_*` names).
+- Bulk deletes and updates in NetBox: act on exactly the list of ids the dry
+  run printed, abort if the count differs, and compare the table's total count
+  before and after.
 - This repo is public. Never commit secrets, tokens, `.env` files or
   unencrypted vault material. `*.kmz` and `network-map/atlas_precise/` hold
   NDA'd fiber paths and are never committed.

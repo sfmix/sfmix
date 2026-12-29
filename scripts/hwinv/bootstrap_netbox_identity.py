@@ -22,7 +22,7 @@ USER = "hardware-inventory"
 
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else None  # omit to only (re)apply permissions
-    nb = pynetbox.api(os.environ["NETBOX_API_ENDPOINT"], token=os.environ["NETBOX_API_TOKEN"])
+    nb = pynetbox.api(os.environ["NETBOX_API_ENDPOINT"], token=os.environ["NETBOX_API_TOKEN"], strict_filters=True)
 
     u = nb.users.users.get(username=USER)
     if not u:
@@ -71,7 +71,7 @@ def main() -> None:
     os.write(fd, key.encode())
     os.close(fd)
 
-    check = pynetbox.api(os.environ["NETBOX_API_ENDPOINT"], token=key)
+    check = pynetbox.api(os.environ["NETBOX_API_ENDPOINT"], token=key, strict_filters=True)
     print("token written to", out, "- modules visible:", check.dcim.modules.count())
 
 

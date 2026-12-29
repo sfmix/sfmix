@@ -135,7 +135,7 @@ def get_netbox_api_endpoint() -> str:
 
 
 def netbox_api_client() -> pynetbox.core.api.Api:
-    return pynetbox.api(get_netbox_api_endpoint(), token=get_netbox_api_token())
+    return pynetbox.api(get_netbox_api_endpoint(), token=get_netbox_api_token(), strict_filters=True)
 
 
 # ── Tenant (participant) resolution ──────────────────────────────────

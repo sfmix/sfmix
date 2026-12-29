@@ -273,7 +273,7 @@ def main():
     if not ep or not tok:
         sys.exit("set NETBOX_API_ENDPOINT and NETBOX_API_TOKEN (or --env-file)")
     web = re.sub(r"/api/?$", "", ep)
-    nb = pynetbox.api(ep, token=tok)
+    nb = pynetbox.api(ep, token=tok, strict_filters=True)
     sess = requests.Session(); sess.headers = {"Authorization": "Token %s" % tok}
     configs, links = parse_configs(args.configs_dir), parse_link_state(args.configs_dir)
     if configs or links:
