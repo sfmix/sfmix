@@ -298,9 +298,9 @@ int mapped_16bit_asn;
 # This function prepends the left-most ASN <times> times.
 function do_prepend(int times) {
 	case times {
-		1: bgp_path.prepend(bgp_path.first);
-		2: bgp_path.prepend(bgp_path.first); bgp_path.prepend(bgp_path.first);
-		3: bgp_path.prepend(bgp_path.first); bgp_path.prepend(bgp_path.first); bgp_path.prepend(bgp_path.first);
+		1: { bgp_path.prepend(bgp_path.first); }
+		2: { bgp_path.prepend(bgp_path.first); bgp_path.prepend(bgp_path.first); }
+		3: { bgp_path.prepend(bgp_path.first); bgp_path.prepend(bgp_path.first); bgp_path.prepend(bgp_path.first); }
 	}
 }
 
