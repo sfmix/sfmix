@@ -64,6 +64,21 @@ A /16 of space from the management network /11 will be assigned to each site, an
 
 10.255.200.0/24 will be used for the "in-band" management network peering LAN over the exchange fabric
 
+#### OSPF DR priorities on the peering LAN (VLAN 200)
+
+The two WireGuard head-end sites are also the designated routers on this LAN. Set the priority on the gateway's VLAN 200 interface, for OSPFv2 and OSPFv3 alike:
+
+| Gateway          | Priority    | Role          |
+|------------------|-------------|---------------|
+| mgmt-gw.sfo02    | 200         | DR            |
+| mgmt-gw.fmt01    | 100         | BDR           |
+| every other site | 1 (default) | fallback only |
+
+- Leave the other sites at the default, not 0: with 0 they could never become DR, and losing both head-ends would take down every adjacency on the LAN.
+- With equal priorities the highest router ID wins, so a new or rejoining site could take over as DR.
+- OSPF does not preempt: a returning head-end does not take its role back by itself. To move it, set the current DR/BDR to priority 0, then delete the setting again.
+- This only affects OSPF's own traffic. Which path packets take is set by interface cost (VLAN 200 = 10, WireGuard = 20).
+
 ### IPv6
 
 2620:11a:b00f::/48 will be assigned to the management network. While we globally route the /44, this /48 should remain distinct and unrouted from the default-free zone / Internet.
