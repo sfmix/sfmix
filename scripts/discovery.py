@@ -522,6 +522,31 @@ def update_netbox_ip_participant_lag(
 # ── Nokia NETCONF helpers ─────────────────────────────────────────────
 
 
+def _run_netconf_ssh(
+    management_host: str, username: str, password: str, payload: str
+) -> subprocess.CompletedProcess:
+    """Send a NETCONF payload over SSH.
+
+    The password goes through the environment (sshpass -e): argv is visible in
+    `ps` and is included in subprocess exception messages, which get logged.
+    """
+    return subprocess.run(
+        [
+            "sshpass", "-e",
+            "ssh",
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-p", "830",
+            f"{username}@{management_host}",
+            "-s", "netconf",
+        ],
+        input=payload.encode(),
+        capture_output=True,
+        timeout=60,
+        env={**os.environ, "SSHPASS": password},
+    )
+
+
 def _nokia_netconf_get_ports(
     management_host: str, username: str, password: str
 ) -> List[Dict[str, str]]:
@@ -547,19 +572,8 @@ def _nokia_netconf_get_ports(
         f'<close-session/></rpc>{NETCONF_EOM}'
     )
 
-    result = subprocess.run(
-        [
-            "sshpass", f"-p{password}",
-            "ssh",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-p", "830",
-            f"{username}@{management_host}",
-            "-s", "netconf",
-        ],
-        input=(hello + rpc + close_rpc).encode(),
-        capture_output=True,
-        timeout=60,
+    result = _run_netconf_ssh(
+        management_host, username, password, hello + rpc + close_rpc
     )
     if result.returncode != 0:
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
@@ -637,19 +651,8 @@ def _nokia_netconf_get_vprn_interfaces(
         f'<close-session/></rpc>{NETCONF_EOM}'
     )
 
-    result = subprocess.run(
-        [
-            "sshpass", f"-p{password}",
-            "ssh",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-p", "830",
-            f"{username}@{management_host}",
-            "-s", "netconf",
-        ],
-        input=(hello + rpc + close_rpc).encode(),
-        capture_output=True,
-        timeout=60,
+    result = _run_netconf_ssh(
+        management_host, username, password, hello + rpc + close_rpc
     )
     if result.returncode != 0:
         stderr = result.stderr.decode("utf-8", errors="replace").strip()
