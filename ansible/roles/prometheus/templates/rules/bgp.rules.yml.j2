@@ -20,7 +20,9 @@
   from rs-openbsd. Sessions shut down in config on cr1/edge-gw are not recorded;
   shutting a dead session is the clean way to quiet it.
 
-  Sessions known to be down are listed, per peer, in
+  Route server and collector peers alert only once they have been Established
+  (bgp:session_seen_up), so a newly configured participant stays quiet until its
+  first session. Other sessions known to be down are listed, per peer, in
   roles/prometheus/vars/main/bgp_ignored_sessions.yml.
 
   Alerts read last_over_time(...[10m]) because bird_exporter returns a truncated
@@ -35,6 +37,7 @@
 {% set upstream_cr1 = 'role="transit-router",asn=~"6939|40271"' %}
 {% set upstream_edge = 'role="edge",asn=~"1299|6939|36086|40271|12276",description!~".*Looking Glass.*"' %}
 {% set not_ignored = 'unless on (device, peer) bgp:session_ignored' %}
+{% set seen_up = 'and on (device, peer, asn) last_over_time(bgp:session_seen_up[10m])' %}
 groups:
   - name: bgp-ignored-sessions
     interval: 1m
@@ -111,6 +114,17 @@ groups:
               "family", "ipv4", "bgp4V2PeerRemoteAddr", "[0-9.]+"),
               "family", "ipv6", "bgp4V2PeerRemoteAddr", ".*:.*"))
 
+      # Has been Established since it was configured. Carries itself forward for as
+      # long as the session exists; forgotten a day after the session is removed.
+      # Keyed by ASN too, so a reassigned address starts afresh.
+      - record: bgp:session_seen_up
+        expr: >-
+          group by (device, peer, asn) (
+            bgp:session_up{role=~"route-server|collector"} == 1
+            or
+            bgp:session_up{role=~"route-server|collector"}
+              and on (device, peer, asn) last_over_time(bgp:session_seen_up[1d]))
+
       # The four sources' own idea of time since the last state change.
       - record: bgp:session_age_seconds
         expr: >-
@@ -165,7 +179,7 @@ groups:
       - alert: BgpParticipantSessionDown
         expr: >-
           last_over_time(bgp:session_up{{ '{' }}{{ participants }}{{ '}' }}[10m]) == 0
-          {{ not_ignored }}
+          {{ seen_up }}
         for: 15m
         labels: {severity: info, component: bgp}
 {% raw %}
@@ -179,7 +193,7 @@ groups:
         expr: >-
           count by (device) (
             last_over_time(bgp:session_up{role=~"route-server|collector"}[10m]) == 0
-            {{ not_ignored }}) >= 15
+            {{ seen_up }}) >= 15
         for: 3m
         labels: {severity: critical, component: bgp}
 {% raw %}
@@ -188,7 +202,7 @@ groups:
           summary: "{{ $labels.device }}: {{ $value }} BGP sessions are down at once"
           description: >-
             More than a participant or two: suspect the BGP daemon, its host, a peering
-            switch or the peering LAN. Sessions on the ignore list are not counted.
+            switch or the peering LAN. Sessions that have never been up are not counted.
 
       # The age resets on every transition, so a bounce between two scrapes counts.
       - alert: BgpSessionFlapping
@@ -209,7 +223,7 @@ groups:
         expr: >-
           bgp:session_up{role=~"route-server|collector"}
           and on (device, peer) resets(bgp:session_age_seconds[1h]) >= 6
-          {{ not_ignored }}
+          {{ seen_up }}
         labels: {severity: info, component: bgp}
         annotations: *flapping
 
