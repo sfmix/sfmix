@@ -91,8 +91,8 @@ vmbr2 peering).
 
 lg-ng has only Arista EOS and Nokia SR-OS drivers, so nothing in lg-server talks to the
 collector today. The nginx proxy of the legacy paths is what keeps the collector's routes
-visible to the public and to Alice. A native bgplgd backend in lg-server is the intended
-replacement, after which the proxy locations can go.
+visible to the public. lg-server will read the collector through Alice (design doc 004), so
+the proxy then only serves the summary page and bgplg.
 
 ## Addresses
 
@@ -254,8 +254,8 @@ touched and the down/up bracket is the same either way.
   `lg-ng.sfmix.org` with a 308 to `lg.sfmix.org` (`looking_glass_web_redirect_domains`), so any
   remembered alias URL resolves to the canonical resource. `sfmix.org` links to `lg.sfmix.org`
   from the Services menu and the statistics page.
-- **OpenBGPD backend in lg-server** talking to bgplgd over mgmt, replacing the nginx compat
-  proxy.
+- **Collector routes in lg-server**, read through Alice
+  ([design doc 004](004-looking-glass.md#6-routing-backend-alice)).
 - **Summary page (done 2026-11-04).** `/` on lg.sfmix.org is a static page from the role
   (`files/index.html`): headline figures, a peering board with one tile per participant and a
   lamp per address family, a sortable session table, and the tools hub. It reads `/api/summary`,
