@@ -1,8 +1,13 @@
 # 014 — Platform strata and Kubernetes
 
-Status: partly built. Node VMs k8s01.{sfo02,scl04,fmt01} and VLAN 203 exist
-(2026-11-23, see Bootstrap runbook); east-west routing revised 2026-11-26.
-Everything else below is a proposal.
+Status: draft for review (2026-12-31); partly built. The cluster running today
+(k8s01.{sfo02,scl04,fmt01}, VLAN 203, built 2026-11-23) has an older layout
+that puts internal traffic on the fabric; see "What is running today". The
+private/public design below replaces it and is not built. The S2 platform
+services are a proposal.
+
+This document has grown long. We plan to compress it later, once the design has
+settled.
 
 ## Why
 
@@ -33,20 +38,24 @@ addresses ordinary routed prefixes.
   should be able to read the repo and the routing table and understand what
   is happening. This rules out designs whose debugging requires specialist
   tooling.
-- **The management domain is the primary path for everything internal.**
-  etcd, kubelet, pod-to-pod, internal VIPs and pod internet egress all route
-  via the site mgmt-gw. This trades throughput for reliability deliberately —
-  see "Why the management domain is the primary path".
-- **The fabric carries public service traffic only.** VLAN 203 gives nodes at
-  sites without an edge router an address-efficient path into AS 12276 space.
-  Nothing internal depends on it.
+- **Private by default.** Workloads, etcd, kubelet and internal VIPs live in
+  the management domain, which is more resilient than the exchange fabric.
+  See "Why the management domain is the primary path".
+- **Public by choice.** A workload that serves the internet runs on separate
+  public worker VMs and uses the WAN for its traffic. A pod is private or
+  public, never both.
+- **The boundary is crossed on purpose.** Every flow between the two is listed
+  in the repo. Anything not listed is dropped.
+- **Overload on one side does not stop the other.** The two sides share no
+  kernel, and the link between them is capped.
 - **Same pattern everywhere:** the two core sites (sfo02, fmt01) are hubs that
-  accept BGP clients from a `bgp listen range`; every client lists just the
-  two hubs. Adding a node or a site never touches existing config.
-- **One private ASN per site.** No iBGP anywhere.
+  accept BGP clients from a `bgp listen range`; every spoke lists just the two
+  hubs. Adding a site never touches another site's config.
+- **Use the networks we have.** One management LAN per site; no new VLANs.
+- **One private ASN per site and pool.** No iBGP anywhere in this design.
 - **Plain Linux routing on the nodes:** FRR does all routing; the CNI does
-  only local bridging and IPAM. No overlay, no stretched-L2 dependency, no
-  CNI-specific BGP layer.
+  only local bridging and address assignment. No overlay, no stretched-L2
+  dependency, no CNI-specific BGP layer.
 
 ## Why the management domain is the primary path
 
@@ -70,31 +79,33 @@ does not scale. The exchange is built on L3 routing and the cluster's
 internals should be too.
 
 **The accepted cost: the mgmt-gws are all-CPU and top out around 200 Mbit.**
-Every internal flow, including cross-site pod-to-pod, passes through one. That
-is acceptable for this workload set — stateless web services, exporters and
-bots — and the ceiling is a known, documented limit rather than a surprise.
+Private traffic between nodes, including cross-site pod-to-pod, passes through
+one. That is acceptable for private workloads, which are mostly small HTTP
+services, exporters and bots. Public traffic does not take this path: it goes
+straight between the edge-gws and the public workers.
 
-**The future fast path.** When it earns its complexity, nodes can route L3 over
-the fabric directly and prefer that path, falling back to the management
-domain when it is unavailable. That is additive — a second BGP relationship
-and a route preference — not a rebuild, and deliberately not day-one work.
+**The fabric is still involved, as one of two paths.** The inband path (VLAN
+200) rides the same exchange fabric as VLAN 203. Losing the fabric therefore
+moves private traffic to WireGuard rather than leaving it untouched. That case
+has to be tested, not assumed (see Rollout).
 
 **A degraded path is not a partition, and can be worse.** When the inband path
 drops and traffic shifts to a tunnel, etcd keeps exchanging heartbeats over a
 far slower link. If that tunnel congests, latency can cross the election
 timeout and the cluster flaps leaders instead of failing cleanly. Mark etcd and
-API traffic and schedule it ahead of bulk at every congestion point — the scl04
-LAG and the tunnel path both qualify. See "QoS and MTU".
+API traffic and schedule it ahead of bulk on the tunnel path. See "QoS and
+MTU".
 
 ## Infrastructure strata
 
 ```
 ┌─ S4  pods ────────────────────────────────────────────────────┐
-│  portal · lg-http · obscreen · exporters · bots               │
+│  private and public pods, never on the same node              │
 │  identity: SPIFFE ID from namespace/ServiceAccount            │
 └──────────────────────────┬────────────────────────────────────┘
 ┌─ S3  kubernetes nodes (VMs) ─────────────────────────────────┐
-│  k8s01.sfo02 · k8s01.fmt01 (witness) · k8s01.scl04            │
+│  private: k8s01.{sfo02,scl04} · k8s01.fmt01 (witness)         │
+│  public:  k8s-pub01.{sfo02,scl04}                             │
 │  identity: SPIFFE ID per node                                 │
 └──────────────────────────┬────────────────────────────────────┘
 ┌─ S2  platform VMs ───────────────────────────────────────────┐
@@ -320,61 +331,181 @@ internal registry is reproducible from the monorepo.
 
 ### Shape
 
+One cluster, two pools of nodes:
+
 ```
-                       internet
-                          │
-          edge-gw.sfo02 ──┴── edge-gw.fmt01        AS 12276, fabric hubs
-               │   listen range on VLAN 203   │
- ══════════════╧══ VLAN 203 K8S-FABRIC (stretched, 10G) ═╧══════════════
-      │                         │                         │
- k8s01.sfo02               k8s01.fmt01               k8s01.scl04
- AS 65201                  AS 65202 (etcd witness)   AS 65206
-      │                         │                         │
- K8S-NODES (site VLAN)     K8S-NODES                 K8S-NODES
-      │                         │                         │
- mgmt-gw.sfo02 ◄─────────► mgmt-gw.fmt01             mgmt-gw.scl04
- AS 65101   hub            AS 65102   hub            AS 65106  spoke
-      ▲                         ▲                         │
-      └──── route-server hubs; every spoke peers with both ┘
+                internet                 |        management domain
+                   │                     |
+   edge-gw.sfo02 ──┴── edge-gw.fmt01     |   mgmt-gw.sfo02 ◄──► mgmt-gw.fmt01 (hubs)
+         │    AS 12276     │             |         ▲                  ▲
+ ════════╧══ VLAN 203 ═════╧════════     |         └─ mgmt-gw.scl04 ──┘ (spoke)
+      │ WAN leg        │ WAN leg         |         │ existing site management LANs
+ k8s-pub01.sfo02   k8s-pub01.scl04       |   k8s01.sfo02  k8s01.scl04  k8s01.fmt01
+      │ inner leg      │ inner leg       |   (server)     (server)     (etcd witness)
+      └────────────────┴─ site mgmt LAN ─┼─► hypervisor firewall ─► listed crossings only
+         public pods                     |      private pods
 ```
+
+Why separate nodes rather than both kinds of pod on shared nodes: pods on one
+node share its kernel, so a flood that exhausts packet processing or connection
+tracking starves etcd and kubelet however the routes are arranged. A VM is also
+a stronger security boundary than a container.
+
+Why one cluster rather than two: a second control plane is a lot to run for a
+handful of services. The cost is that public workers are cluster members; see
+Security. Moving the public pool to its own cluster later would not change the
+addressing or the crossings.
 
 ### Nodes
 
 | node | host | role | vCPU | RAM | disk |
 |---|---|---|---|---|---|
-| k8s01.sfo02 | pve01.sfo02 (DL360) | server + workloads | 32–48 | balance of the node (16 GiB today) | 200 GiB on `tank-vms` |
-| k8s01.scl04 | pve02.scl04 (DL360) | server + workloads | 32–48 | ~24 GiB | 200 GiB on `tank-vms` |
-| k8s01.fmt01 | pve01-fmt (Atom) | etcd only, no workloads | 2 | 4 GiB | 32 GiB on `local-zfs` |
+| k8s01.sfo02 | pve01.sfo02 (DL360) | server + private pods | 16 | 10 GiB | 200 GiB |
+| k8s01.scl04 | pve02.scl04 (DL360) | server + private pods | 16 | 16 GiB | 200 GiB |
+| k8s01.fmt01 | pve01-fmt (Atom) | etcd only, no pods | 2 | 4 GiB | 32 GiB |
+| k8s-pub01.sfo02 | pve01.sfo02 | agent, public pods | 8 | 6 GiB | 50 GiB |
+| k8s-pub01.scl04 | pve02.scl04 | agent, public pods | 8 | 8 GiB | 50 GiB |
 
-Each node VM has two NICs:
+The DL360 RAM figures divide what the two existing node VMs hold today (16 and
+24 GiB). They are starting points.
 
-- **fabric leg** on the host's fabric bridge: pve01.sfo02 and pve02.scl04
-  `vmbr2` (bond2, FlexLOM 10G to the fabric switches, today
-  `allowed vlan none`); pve01-fmt `vmbr2` (eno4 trunk, already carries fabric
-  VLANs 100/101/997/998). pve02.scl04 has no in-band 10G for now: its fabric
-  leg is `vmbr1` (bond1, 2x1G to mgmt-switch.scl04) rather than `vmbr2`
-  (bond2, FlexLOM, uncabled) — see below.
-- **mgmt leg** on the site's new `K8S-NODES` VLAN.
+| node type | NIC | network | use |
+|---|---|---|---|
+| private | single | site management LAN | everything |
+| public | WAN leg | VLAN 203 `K8S-FABRIC` | public traffic, default route |
+| public | inner leg | site management LAN, filtered by the hypervisor | API, node administration, listed crossings |
+
+- **Private nodes have no fabric leg at all.** They cannot bridge the two
+  domains by mistake.
+- **Nodes use the site's existing management LAN,** like every other internal VM.
+  A separate node VLAN was considered and dropped: it would mean switch, bridge
+  and mgmt-gw changes at each site to isolate VMs we already trust.
+- **Public workers are the exception that needs a fence,** because that LAN also
+  holds iLOs, PDUs and hypervisors, and neighbours on a LAN reach each other
+  without passing the mgmt-gw. The fence is the Proxmox firewall on the VM's
+  inner NIC. It runs on the hypervisor, so a compromised VM cannot change it.
+- **The inner leg is capped at about 100 Mbit** with Proxmox's `rate=` on the
+  VM NIC, below the mgmt-gw's ~200 Mbit ceiling. Verify the cap applies in both
+  directions.
+- **Public VMs get a lower CPU weight** (`cpuunits`) than the private VM on the
+  same host. The DL360s have 64 threads, so this only matters under a flood.
 
 Sizing notes:
 
-- **RAM is the constraint, not CPU.** The node VM gets whatever the host has
-  left over; there is no target figure. Measured on pve01.sfo02 2026-11-23:
-  31 GiB total, less 3.1 GiB ARC max, ~2 GiB for Proxmox and 6 GiB of existing
-  guests (metrics01 4 GiB, teleport 2 GiB), leaves ~20 GiB assignable — so
-  16 GiB for the node with slack for spikes. pve02.scl04 is empty and can take
-  24 GiB. More DDR4 RDIMMs is the cheapest upgrade and the only real fix.
-- **`tank-vms` is a single consumer 2 TB SSD** on both DL360s. Losing it
-  means rebuilding that node from the cluster: fine for stateless workloads
-  and etcd, not for local persistent volumes. Keep state off the cluster at
-  first.
+- **RAM is the constraint, not CPU.** Both DL360s have 31 GiB. pve01.sfo02 also
+  runs metrics01 and teleport and has about 10 GiB free. More DDR4 RDIMMs is the
+  cheapest upgrade.
+- **pve01.sfo02 needs a new SSD first.** Its 2 TB `tank` SSD hung twice on
+  2026-12-02 and is to be retired. Guest disks were moved to the 117 GB root
+  pool (67% full on 2026-12-31), which cannot hold this layout.
+- **Local disks have no redundancy** on either DL360. Losing one means
+  rebuilding that node from the cluster: fine for stateless workloads and etcd,
+  not for persistent volumes. Keep state off the cluster at first.
 
 **Why not pve02-fmt** for any member: its Samsung 870 QVO pair was at ~90%
 endurance used on 2026-09-20, burning ~0.9 P/E cycles per day — roughly five
 months of life left at that rate. Both drives have taken identical writes
 over identical hours, so the mirror protects against an independent failure,
 not the correlated one that is actually coming. It also runs librenms.
-pve01-fmt's QVOs are at 40–41% and it has 42 of 62 GiB free.
+pve01-fmt's QVOs are at 40–41% and it has 39 of 62 GiB free.
+
+#### What each host needs
+
+| host | management LAN | VLAN 203 |
+|---|---|---|
+| pve01.sfo02 | `vmbr0`, in place | `vmbr2`, in place (10G, two switches); public VM only |
+| pve02.scl04 | `vmbr0`, in place | `vmbr1`, in place (bond1/`ae1`, 2x1G); public VM only |
+| pve01-fmt | `vmbr0`, in place | remove from the witness |
+
+No switch or bridge changes. The one host change is turning on the Proxmox
+firewall on both DL360s:
+
+- Enabling it for the datacenter also enables it for the host, with a
+  default-drop input policy. Set `enable: 0` in `host.fw` **first**, so only
+  guest rules take effect.
+- It acts only on NICs with `firewall=1`. Set that on the public VMs' inner NIC
+  and nowhere else, so metrics01 and teleport are untouched.
+- Keep the iLO console open for the change.
+
+### Placing workloads
+
+| kind | where it runs | examples |
+|---|---|---|
+| **Private** (default) | private pool | bots, exporters, internal tools |
+| **Public** | public pool only | self-contained public services |
+| **Split** | public frontend, private backend, one listed crossing | looking glass: `lg-http` in front of `lg-server` |
+
+An app that serves the public but cannot be split stays private behind a small
+shared reverse proxy, which is itself a public workload. That proxy is for
+those apps only. Other public services are reached directly.
+
+Enforcement:
+
+- Public nodes carry the taint `sfmix.org/domain=public:NoSchedule` and a
+  matching label. Without a toleration, a pod cannot land there.
+- A namespace is labelled `sfmix.org/domain: public` or `private`; no label
+  means private. A `ValidatingAdmissionPolicy` (built in, no extra controller)
+  requires pods in a public namespace to select the public pool, and rejects
+  pods in any other namespace that tolerate the taint or set `nodeName`.
+- System DaemonSets that must run on both pools are named exceptions.
+
+**High-bandwidth services stay on VMs, starting with snappy.** It is all-public
+in spirit, but:
+
+- It has AS40271 addresses and its own link to cr1. In the cluster it would sit
+  behind the AS12276 edge-gws and measure a different path.
+- A speed test could fill the public pool's links and starve its neighbours.
+  scl04 has 2x1G, with 1 Gbit per flow.
+- Its role tunes the host's network stack.
+
+### Crossing the boundary
+
+One file in the repo lists every allowed flow: source, destination, port and
+why. It is the source for all three enforcement points:
+
+| where | what it enforces |
+|---|---|
+| **Proxmox firewall** on the public VM's inner NIC | default drop, both directions. Allows listed addresses and ports only |
+| **public node** firewall | pods may use the inner leg only for listed flows |
+| **`NetworkPolicy`** on the private backend | which public pods may connect |
+
+The first is the fence that holds if the node itself is compromised. No mgmt-gw
+firewall change is needed.
+
+**What the hypervisor can and cannot see.** Inside the cluster, kube-proxy
+rewrites a service address to a backend pod address before the packet leaves
+the public node. For a backend in the cluster the Proxmox firewall therefore
+sees a pod address that changes on every deploy, and can only match "private pod
+ranges on port X". The `NetworkPolicy`, enforced on the private node, is what
+ties the flow to one backend. For a destination outside the cluster (NetBox,
+`lg-server`), the Proxmox firewall matches the exact address and port.
+
+Flows every public node needs:
+
+| from | to | port | why |
+|---|---|---|---|
+| public nodes | private server nodes, API VIP | tcp/6443 | kubelet, kube-proxy, k3s agent tunnel |
+| public CoreDNS | private server nodes | tcp/6443 | service discovery |
+| public nodes | site mgmt-gw | BGP, BFD | inner-leg routes |
+| private nodes, Prometheus | public nodes and pods | kubelet and listed metrics ports | monitoring |
+| admin hosts | public nodes | tcp/22 | operations |
+| public nodes | internal registry, log collector | listed ports | images, logs |
+
+#### Private pods reaching the internet
+
+- Each private namespace has a default-deny egress `NetworkPolicy`. Internet
+  access is allowed per namespace.
+- It goes via the site mgmt-gw, which translates IPv4 as it does for the rest
+  of the management network. The rule is source-agnostic, so pods need no new
+  NAT rule.
+- **Today that is the site's OOB circuit**, measured at about 8 Mb/s at sfo02.
+  Image pulls should come from the internal registry, filled by a job on a host
+  with a public uplink.
+- **IPv6 has no internet path yet at the three cluster sites.** Doc 011 (VLAN
+  202) provides one, and faster IPv4. It is not a prerequisite. When built,
+  management internet access crosses the edge-gws; congestion there does not
+  trigger the OOB fallback, only a lost BGP session does. Internal traffic is
+  unaffected either way.
 
 ### etcd and the fmt01 witness
 
@@ -451,32 +582,57 @@ scl02 5, scl04 6.
 
 | what | IPv4 | IPv6 | routed where |
 |---|---|---|---|
-| fabric VLAN 203 `K8S-FABRIC` | `192.33.255.144/28` | `2620:11a:b000:203::/64` | connected on edges |
+| all nodes' management address | `10.N.1.0/24` | `2620:11a:b00f:N01::/64` | connected on the site mgmt-gw |
+| VLAN 203 `K8S-FABRIC` (public nodes' WAN leg) | `192.33.255.144/28` | `2620:11a:b000:203::/64` | connected on the edges |
 | — edge-gw.sfo02 / .fmt01 | `.145` / `.146` | `::1` / `::2` | |
-| — nodes | `.150` up | `::150` up | |
-| pods | `10.42.0.0/16` (k3s default), `/24` per node | `2620:11a:b000:a00::/56`, `/64` per node | v6: edges + mgmt-gws; v4: mgmt-gws only |
+| — public nodes | `.150` up | `::150` up | |
+| private pods | `10.42.0.0/17`, `/24` per node | `2620:11a:b00f:N20::/64` per site | mgmt-gws only |
+| public pods | `10.42.128.0/17`, `/24` per node | `2620:11a:b000:a00::/56`, `/64` per node | v6: edges and mgmt-gws; v4: mgmt-gws only |
 | public service VIPs | `192.33.255.128/28` | `2620:11a:b000:120::/64` | edges |
 | internal service VIPs | `10.255.20.0/24` | `2620:11a:b00f:ff20::/64` | mgmt-gws |
 | API VIP | `10.255.20.1` | `2620:11a:b00f:ff20::1` | mgmt-gws, name `api.k8s.sfmix.org` (internal) |
-| mgmt leg `K8S-NODES` | `10.N.10.0/24` | `2620:11a:b00f:N10::/64` | connected on the site mgmt-gw |
-| ClusterIP services | `10.43.0.0/16` (k3s default) | `2620:11a:b000:43::/112` | not routed |
+| ClusterIP services | `10.43.0.0/16` | `2620:11a:b000:43::/112` | not routed |
 
-- **Pod IPv6 is public GUA** from the publicly routed `2620:11a:b000::/48`,
-  inside the `/44` we already announce. Edges are stateless, so return
-  traffic arriving at either edge just follows the node's `/64`. No NAT.
-- **Pod IPv4 is private** and masqueraded by the node to its own fabric
-  address on the way to the internet (flannel's default), so the mgmt-gws
-  never translate it.
-- **ClusterIP IPv6 comes from our own GUA, not a ULA.** These addresses never
-  appear on the wire outside a node — kube-proxy rewrites them — so ULA versus
-  GUA makes no reachability difference, and taking a slice of
-  `2620:11a:b000::/48` keeps every SFMIX address identifiable on sight instead
-  of leaving one unexplained `fd00::` range in the logs. Kubernetes caps an
-  IPv6 service CIDR at /108, so /112 is comfortably inside the limit. The edge
-  import filters accept only the fabric, VIP and pod ranges, so a leaked
-  ClusterIP would not be carried anywhere regardless.
-- **Public VIPs and pod `/64`s are tagged `no-export`** on the edges. The
-  outside world keeps seeing only the `/24` and `/44`.
+Pod ranges per node:
+
+| node | IPv4 | IPv6 |
+|---|---|---|
+| k8s01.sfo02 | `10.42.4.0/24` | `2620:11a:b00f:120::/64` |
+| k8s01.fmt01 (witness, runs no pods) | `10.42.8.0/24` | `2620:11a:b00f:220::/64` |
+| k8s01.scl04 | `10.42.24.0/24` | `2620:11a:b00f:620::/64` |
+| k8s-pub01.sfo02 | `10.42.132.0/24` | `2620:11a:b000:a10::/64` |
+| k8s-pub01.scl04 | `10.42.152.0/24` | `2620:11a:b000:a60::/64` |
+
+The pattern leaves room for more nodes per site: IPv4 `4N + i` (plus 128 for
+public), IPv6 `N2i` and `aNi`, where `i` counts from 0.
+
+- **The address shows the pool.** That is what lets routers filter on a prefix
+  instead of a list of pods.
+- **Private pod IPv6 comes from the site's management `/56`,** which doc 011
+  already routes and protects. It is not announced separately to anyone.
+- **Ranges are set per node by Ansible, not by Kubernetes.** The built-in
+  allocator hands out ranges from one pool in join order, which cannot keep
+  private and public apart. See Node software.
+- **Public VIPs and public pod `/64`s are tagged `no-export`** on the edges.
+  The outside world keeps seeing only the `/24` and `/44`.
+- Private nodes keep their current `.41` addresses. Public nodes need one address
+  each on their site's management LAN. Check the pod prefixes against NetBox
+  before reserving them; so far only the repo has been checked.
+
+#### NAT
+
+| traffic | translated? |
+|---|---|
+| pod to pod, pod to hosts with a management address | never |
+| private pod to SFMIX hosts with only a public address, IPv4 | at the site mgmt-gw, like the internet |
+| private pod to internet, IPv4 | at the site mgmt-gw |
+| public pod to internet, IPv4 | on the node, to its WAN address |
+| IPv6 | never |
+
+The public-pod row is the one exception to "no NAT in Kubernetes" (decided
+2026-11-23). Public pods' IPv4 addresses are private, and their traffic must
+not go through a mgmt-gw. The node rule matches only the WAN leg as output, so
+crossings keep the pod's own address.
 
 ### Cluster DNS domain
 
@@ -489,108 +645,30 @@ scl02 5, scl04 6.
 - For resolution from outside the cluster, the internal recursors forward
   `k8s.sfmix.org` to the CoreDNS service VIP. Forwarding rather than NS
   delegation, because it degrades more gracefully.
+- **The public pool runs its own CoreDNS**, one per node, with its own service
+  address and `internalTrafficPolicy: Local`. Public kubelets point their pods
+  at it. Otherwise every public DNS lookup would cross the boundary, and a
+  management outage would break public pods. A running CoreDNS keeps answering
+  from memory when the API is unreachable.
 
-### Fabric leg: data plane, public
-
-VLAN 203 is a new Exchange Fabric VLAN, stretched to every site with a node,
-like VLANs 200 and 201. Both edges get `eth4.203`, as they have `eth4.10x`
-for hosted networks today.
-
-#### scl04's interim fabric path
-
-pve02.scl04's FlexLOM is not cabled, and will not be for a while. Until it is,
-scl04 reaches VLAN 203 through **mgmt-switch.scl04 over a 2x1G LAG**, which
-trunks the fabric VLAN up to the site fabric. Functionally this is identical —
-same stretched L2, same `host-gw` routes, same edge sessions — with three
-consequences:
-
-Observed 2026-11-23: the path already exists end to end. mgmt-switch.scl04 is
-an **EX3400-48P** (Junos 23.4R2-S5.8). pve02.scl04's four 1G NICs are already
-bonded into two LAGs — `ae0` (gige0/1) access on `SCL04-MGMT` as the mgmt leg,
-and `ae1` (gige2/3) described as *"Trunk: pve02.scl04 bond1 frontend/WAN"*,
-LACP-up with `periodic fast` and parked on VLAN `PARKING` (3999). On the host
-these are `vmbr0` and `vmbr1`, the latter VLAN-aware with `bridge-vids 2-4094`.
-The switch's uplink `xe-0/2/0` is already a 10G LR trunk to switch01.scl04,
-carrying VLANs 200 and 106. So enabling the interim path is purely a matter of
-adding VLAN 203 to `ae1` and `xe-0/2/0`.
-
-- **2 Gbit aggregate, 1 Gbit per flow.** LACP hashes per flow, so any single
-  image pull, etcd stream or participant-facing transfer tops out at 1 Gbit.
-- **etcd shares the link with bulk egress.** This is the combination most
-  likely to make the cluster flaky: a saturated LAG adds latency to etcd
-  heartbeats (100 ms heartbeat, 1 s election), and scl04 is the compute-heavy
-  site. Prioritise etcd and API traffic on the LAG, and watch
-  `etcd_network_peer_round_trip_time_seconds` against link utilisation.
-- **mgmt-switch.scl04 becomes a single point of failure for that node**, which
-  now has both legs behind it. The failure is at least clean — both sessions
-  drop, BFD withdraws in about a second, etcd falls to 2/3 — but the two legs
-  are no longer independent, and the mgmt switches have no remote syslog
-  today.
-
-Note that public traffic now crosses a management switch, which the "never
-across a mgmt-gw" principle does not forbid (that is about the small CPU
-routers) but is against its spirit. **Treat 2x1G as the design point, not a stopgap.** scl04 is roughly a two-hour
-drive and the optics are not on hand, so the cluster must work properly over
-this path for the foreseeable future. Size and test accordingly.
-
-Recorded for whenever a trip and the hardware coincide: the EX3400's PIC 2 has
-four SFP+ ports with only two populated (`xe-0/2/0` the 10G uplink, `ge-0/2/2`
-a 1G LX to mgmt-gw.scl04), leaving `xe-0/2/1` and `xe-0/2/3` free, plus both
-40G QSFP ports. pve02.scl04's FlexLOM could patch straight into a spare SFP+
-on this same switch rather than waiting for a cross-connect to switch01.scl04,
-which would remove the per-flow cap, the etcd contention and the shared failure
-domain in one step.
-
-#### East-west does not ride the fabric
-
-**Superseded 2026-11-26.** East-west — etcd, kubelet and pod-to-pod — routes
-through the management domain, not this VLAN. The fabric leg exists so that a
-node at a site without an edge router can reach AS 12276 space efficiently; it
-carries public service traffic and nothing internal.
-
-This removes the stretched-L2 dependency entirely. `host-gw` required all nodes
-to share one segment, and was validated working on 2026-11-23 (see the bootstrap
-runbook) before the architecture changed — those findings are kept because the
-`--flannel-iface` lesson still applies to any flannel deployment, but `host-gw`
-is no longer the chosen path.
-
-#### North-south: edges as hubs
-
-- **Edges:** `bgp listen range` for `192.33.255.144/28` and
-  `2620:11a:b000:203::/64` into peer-group `K8S`, `remote-as external`, BFD,
-  session password. A new node needs no edge change.
-- **Import:** public VIPs (`192.33.255.128/28 le 32`,
-  `2620:11a:b000:120::/64 le 128`) and pod `/64`s
-  (`2620:11a:b000:a00::/56 ge 64 le 64`) only, tagged `no-export`.
-  Max-prefix. Nothing else; never IPv4 pod space.
-- **Export to nodes:** `0.0.0.0/0` and `::/0` only, conditional on the edge
-  having upstream routes (same `default-originate` + route-map as doc 011).
-  Nodes' default route is therefore the fabric; they can ECMP across both
-  edges.
-- **Long-lived graceful restart works here as intended:** every node peers
-  directly with both edges, so each edge compares all announcers of a VIP
-  itself. A stale path is least preferred and loses to any healthy one.
-
-Not needed now, but available: with `route-server-client` on the `K8S`
-peer-group the edges could also hand pod routes between nodes (next hop
-unchanged on the shared VLAN), replacing flannel's routes. We don't, to keep
-east-west independent of the edges.
-
-### Mgmt leg: internal everything
+### Private side: nodes and mgmt-gws
 
 #### Node ↔ its site's mgmt-gw
 
-- mgmt-gw: `bgp listen range` for the site's `K8S-NODES` subnet into
-  peer-group `K8S`, `remote-as external`, BFD.
-- **Node announces:** internal VIPs, its pod IPv4 `/24`, its pod IPv6 `/64`.
-  Since 2026-11-26 these are also how **east-west** works: a node reaches
-  another node's pods by the route its mgmt-gw learned, not over a shared
-  segment. Internal clients reach pods directly and replies return the same
-  way.
-- **Node receives nothing.** Internal destinations (`10.0.0.0/8`,
-  `2620:11a:b00f::/48`) are static routes on the node via the mgmt-gw; the
-  default stays on the fabric.
-- **mgmt-gw import:** exactly those ranges at those lengths, max-prefix.
+- mgmt-gw: one explicit BGP neighbor per node, in peer-group `K8S` or `K8S-PUB`,
+  with BFD and a session password. Not a listen range: the LAN is shared with
+  other hosts, and there are one or two nodes per site.
+- **Private nodes announce** internal VIPs and their pod ranges, and receive
+  nothing. Their default route is the mgmt-gw, for everything.
+- **Public nodes announce** only their own pod ranges, so replies to crossings
+  and metrics scrapes find their way back. They receive nothing, and have
+  static routes for `10.0.0.0/8` and `2620:11a:b00f::/48` via the mgmt-gw.
+- **mgmt-gw import:** per peer-group, exactly those ranges at those lengths,
+  with max-prefix. A public node can never announce an internal VIP or a
+  private pod range.
+- Pod traffic between nodes goes through the mgmt-gw even within a site, limited
+  by its CPU. Traffic between node addresses at one site goes directly over the
+  LAN.
 
 #### Between mgmt-gws: route-server hubs
 
@@ -611,7 +689,7 @@ A full mesh grows with every site, so instead the core sites are hubs:
   config is identical at every site except its own ASN; a new site needs no
   hub change.
 - `route-server-client` means hubs don't prepend their AS or change the next
-  hop. A spoke learns `10.42.6.0/24 via 10.6.0.0` (scl04's loopback) and
+  hop. A spoke learns `10.42.24.0/24 via 10.6.0.0` (scl04's loopback) and
   forwards along OSPF straight to scl04, not through the hub. Hubs carry
   control plane only.
 - Sessions run between loopbacks, which OSPF reaches over VLAN 200 or the
@@ -621,112 +699,93 @@ A full mesh grows with every site, so instead the core sites are hubs:
   IGP cost to the next hop, so it picks the closest site.
   `bestpath as-path multipath-relax` + `maximum-paths` gives ECMP instead.
 - One hub down: the other carries everything. Both down: each site keeps its
-  local node's routes; cross-site internal reachability to k8s is lost (the
-  fabric leg and public services are unaffected).
-- Overlapping listen ranges on a hub (`10.0.0.0/11` for spokes and its own
-  `10.N.10.0/24` for local nodes): FRR should pick the longest match. Verify,
-  or give spoke loopbacks their own range.
+  local node's routes, but private pods at different sites cannot reach each
+  other. etcd is unaffected, because node addresses are in OSPF. Public
+  services are unaffected.
+- The hub's listen range also covers its own management LAN. Limit it to the
+  spoke ASNs, and require the session password.
 
 These mgmt-gw BGP sessions use the doc 011 ASNs (`65100 + N`) and live in
 the same BGP instance, but do not depend on doc 011 being built.
 
-### The node is an originator, never a transit router
+### Public side: public nodes and edge-gws
 
-Each node is dual-homed between the DFZ and the management network, which is
-the classic shape of an accidental bridge. Two independent defences:
+VLAN 203 is an Exchange Fabric VLAN stretched to every site with a public node,
+like VLANs 200 and 201. It is live on the switches and the node hosts. Both
+edges still need `eth4.203`.
 
-- **In BGP:** the node only ever redistributes connected routes from `vip0`
-  and `cni0`. Nothing learned on one leg can be exported to the other. Enforce
-  it twice — outbound prefix-lists matching only the owned ranges per
-  neighbor, independent of the `redistribute` route-map.
-- **In the forwarding plane:** `ip_forward` is necessarily on for pods, so a
-  packet arriving on the fabric leg destined for `10.0.0.0/8` would otherwise
-  be forwarded out the mgmt leg. An explicit nftables `forward` drop for
-  fabric↔mgmt-leg transit, separate from the pod policy rules, is required.
-  Do not pin `ip_forward` in sysctl; it is dockerd-owned.
+- **Edges:** `bgp listen range` for `192.33.255.144/28` and
+  `2620:11a:b000:203::/64` into peer-group `K8S`, `remote-as external`, BFD,
+  session password. A new node needs no edge change.
+- **Import:** public VIPs (`192.33.255.128/28 le 32`,
+  `2620:11a:b000:120::/64 le 128`) and public pod `/64`s
+  (`2620:11a:b000:a00::/56 ge 64 le 64`) only, tagged `no-export`.
+  Max-prefix. Nothing else; never IPv4 pod space.
+- **Export to nodes:** `0.0.0.0/0` and `::/0` only, conditional on the edge
+  having upstream routes (same `default-originate` + route-map as doc 011).
+  Public nodes can use both edges at once.
+- **Keep VLAN 203 in the edges' OSPF** (passive), as every other edge network
+  is, so either edge can deliver to it.
+- **Graceful restart:** every public node peers directly with both edges, so
+  each edge compares all announcers of a VIP itself. A stale path is least
+  preferred and loses to any healthy one.
 
-`rp_filter` strict will misfire given ECMP across two edges and anycast VIPs;
-use loose or off and let the forward policy do the work.
+#### scl04's WAN leg
+
+pve02.scl04's 10G FlexLOM is not cabled. Its WAN leg runs over `ae1`, a 2x1G LAG
+to mgmt-switch.scl04 (EX3400-48P), then the switch's 10G uplink `xe-0/2/0` to
+switch01.scl04. **Treat this as the design point, not a stopgap:** scl04 is
+roughly a two-hour drive and the optics are not on hand.
+
+- 2 Gbit in total, 1 Gbit per flow.
+- A flood toward the public node congests `ae1`. The private node is on `ae0`,
+  a separate LAG, so etcd does not share that link.
+- **The switch and its uplink are still shared.** `xe-0/2/0` carries VLAN 200,
+  the site's inband management path, as well as VLAN 203. If that 10G link
+  filled, management would need its WireGuard path, and OSPF moves only when
+  hellos are lost. Giving VLAN 200 a scheduler class on this uplink is worth
+  doing when the public side is turned up.
+- mgmt-switch.scl04 is a single point of failure for both nodes at the site.
+
+For whenever a trip and the hardware coincide: the EX3400 has two free SFP+
+ports (`xe-0/2/1`, `xe-0/2/3`) and two 40G QSFP ports. pve02.scl04's FlexLOM
+could patch straight into it.
+
+### Nodes are originators, never transit routers
+
+Private nodes have one leg, so the question only arises on public nodes. Two
+independent defences there:
+
+- **In BGP:** the node only redistributes connected routes from `vip0` and
+  `cni0`. Outbound prefix-lists per neighbor match only the owned ranges, and
+  nothing learned on one leg can be exported to the other.
+- **In forwarding:** `ip_forward` is necessarily on for pods. An explicit
+  firewall rule drops anything arriving on the WAN leg that would leave by the
+  inner leg, and the reverse. Pod traffic to the inner leg is dropped unless
+  listed as a crossing. Do not pin `ip_forward` in sysctl.
+
+Strict `rp_filter` will misfire on public nodes given two edges and anycast
+VIPs; use loose or off and let the forward policy do the work.
 
 ### QoS and MTU
 
-#### MTU: provision for jumbo, run 1500
-
-The two legs have different MTU characteristics, which resolves most of the
-tension:
-
-- **Fabric leg (VLAN 203)** carries pod east-west, etcd and kubelet, and rides
-  the exchange fabric only. A stretched L2 VLAN has no WireGuard fallback: if
-  the fabric partitions, VLAN 203 partitions. Its MTU is therefore stable, and
-  it is the path that would benefit from jumbo frames.
-- **Mgmt leg** carries internal VIPs, pod IPv4 to internal destinations,
-  scraping and admin, and is the only path that can fail over to the mgmt-gw
-  WireGuard mesh. Low volume, mostly short-lived HTTP.
-
-So the traffic that wants jumbo never touches the tunnel, and the traffic that
-touches the tunnel does not want jumbo.
-
-**Decision: provision the underlay for jumbo** (switch ports at 9216 on
-VLAN 203 and the scl04 LAG) **but run node interfaces and pod MTU at 1500.**
-Raising it later is then a host config change rather than a re-cabling
-conversation. Revisit once pve02.scl04's FlexLOM is cabled.
-
-**ICMP PTB must be permitted** in the node nftables rules and the mgmt-gw
-firewall zones. This is a hard requirement, not a nicety:
-
-- TCP MSS is fixed in the SYN/SYN-ACK and never renegotiated, so MSS clamping
-  on the tunnel only helps flows whose SYN crossed the tunnel. A flow
-  established over the fabric and then failed over mid-stream was never
-  clamped, and clamping cannot fix it retroactively.
-- Such flows depend entirely on PMTUD: ICMP "fragmentation needed" or
-  ICMPv6 Packet Too Big shrinking the sender's cached path MTU for that
-  destination.
-- WireGuard's MTU is ~1420, so this applies at 1500 just as at 9000. Running
-  1500 makes the mid-flow step smaller, not absent.
-
-#### DSCP marking
-
-| traffic | mark | why |
-|---|---|---|
-| etcd peer and client (2380/2379) | CS6 | infrastructure control, same tier as routing |
-| BGP and BFD from FRR | CS6/CS7 | already marked by FRR |
-| API server (6443) | AF31 | latency-sensitive, not control |
-| image pulls, pod egress, bulk | CS0 | should yield |
-
-etcd cannot set socket DSCP itself, so mark it with an nftables output rule
-(`ip dscp set cs6` on tcp dport 2379/2380) rather than looking for a k3s flag.
-
-**Marking without a scheduler is decoration.** The only congestion point in
-this design is the scl04 2x1G LAG, so that is where the work is:
-
-- **mgmt-switch.scl04 (Junos):** an L2 trunk takes the `ieee-802.1` classifier
-  by default, which reads PCP, not DSCP. A Linux host sending on a VLAN
-  subinterface emits **PCP 0 regardless of DSCP** — 802.1p comes from
-  `skb->priority` via the VLAN interface's `egress-qos-map`, which is not
-  populated from DSCP. The default path therefore puts CS6 etcd traffic in the
-  same best-effort class as bulk image pulls. Configure a DSCP classifier on
-  the `ae` interface **and** an explicit scheduler-map giving the control class
-  a real share. Optionally also set `egress-qos-map` on the nodes' VLAN
-  interfaces so PCP mirrors DSCP.
-  **Confirmed on the box 2026-11-23:** `show class-of-service interface ae1`
-  reports `Scheduler map: <default>` and classifier `ieee8021p-default` on
-  `ae1.0`, with 12 usable queues and 8 in use (best-effort, expedited-
-  forwarding, assured-forwarding, network-control plus multicast variants).
-  DSCP is ignored on this path today exactly as described.
-- The default Junos scheduler is best-effort heavy: expedited- and
-  assured-forwarding classes typically get no guaranteed share, so marking into
-  them *without* a scheduler-map can be worse than leaving traffic
-  best-effort.
-- **Arista fabric:** interfaces default to trusted, and that path is 10G and
-  uncongested, so no scheduling work is needed. The concern there is
-  preservation, not trust — the 7280CR3 VXLAN decap bug zeroed DSCP and ECN
-  until the fleet-wide fix in `e460473`. Any newly added CR3 needs the same
-  config or marking disappears at that site.
-
-Verify on the device rather than trusting platform defaults:
-`show class-of-service interface ae0`, `show class-of-service classifier`, and
-`show interfaces queue ae0` under load, to see which queue etcd lands in and
-whether anything is tail-dropping.
+- **Private nodes use MTU 1420 for pods and for the default route.** The mgmt
+  WireGuard tunnels are 1420 (checked 2026-12-31), and any private flow can move
+  to one mid-connection. Starting at 1420 means that move needs no path-MTU
+  discovery.
+- **Public nodes use 1500.** VLAN 203 has no tunnel fallback, and its path was
+  verified at exactly 1500.
+- **ICMP "packet too big" must be permitted** on the nodes and in the mgmt-gw
+  rules regardless. Clients that start at 1500 depend on it.
+- **Mark etcd (tcp/2379-2380) CS6** with an nftables output rule, since etcd
+  cannot set it, and the API (tcp/6443) AF31. BGP and BFD are already marked.
+- **Marking needs a scheduler to matter.** The place that needs one is the
+  mgmt-gw's OOB uplink, which carries etcd when the inband path is down and is
+  slow. Whether WireGuard copies the inner mark to the outer packet on VyOS is
+  an open item.
+- mgmt-switch.scl04 ignores DSCP today: `ae1.0` uses the default 802.1p
+  classifier and scheduler (checked 2026-11-23). It needs a classifier and a
+  scheduler map before any marking helps there.
 
 ### Failure detection
 
@@ -742,7 +801,7 @@ its share of traffic into a blackhole for the whole hold time. Instead:
 | **Long-lived graceful restart** (RFC 9494), stale time hours | longer control-plane outages | routes kept but least preferred; healthy announcers win, single-announcer prefixes (a node's pod `/64`) keep working |
 
 FRR on the nodes supports all three as the restarting side. To verify:
-whether VyOS 1.4 (FRR 9.1.1 underneath, LLGR since FRR 8.2) exposes LLGR in
+whether the mgmt-gws' VyOS 1.5-sfmix-5 (FRR 10.7.1) exposes LLGR in
 its configuration, and how FRR treats BFD-down during GR
 (`bfd check-control-plane-failure`).
 
@@ -750,17 +809,20 @@ its configuration, and how FRR treats BFD-down during GR
 
 - **One dummy interface, `vip0`, per node.** Anything the node should announce
   is an address there; FRR `redistribute connected` with a route-map matching
-  the VIP ranges. Pods' `/24` and `/64` come the same way from flannel's
-  `cni0` bridge. FRR needs no Kubernetes integration.
-- **API VIP:** a systemd timer on each server node checks
+  the VIP ranges. Pod ranges come the same way from `cni0`. FRR needs no
+  Kubernetes integration.
+- **API VIP:** a systemd timer on each private server node checks
   `https://127.0.0.1:6443/readyz` and adds or removes `10.255.20.1` /
   `2620:11a:b00f:ff20::1` on `vip0`. It does not depend on Kubernetes being
   healthy to withdraw. The witness never announces it.
-- **Service VIPs:** kube-vip-cloud-provider assigns `LoadBalancer` IPs from
-  the two VIP pools; something puts each IP on `vip0` only on nodes with a
-  ready local endpoint (`externalTrafficPolicy: Local`). Candidates:
-  kube-vip's routing-table mode (writes VIPs into a kernel table; FRR
-  `ip import-table`, verify IPv6) or a ~100-line controller. Open item.
+- **Public VIPs use the same timer pattern:** each public node checks the
+  service locally and adds or removes its address. This is a requirement, not a
+  preference: a public node cut off from the API must keep announcing services
+  that work and withdraw ones that do not. Anything that elects a leader
+  through the API fails that test.
+- **Internal service VIPs** have no such requirement. How services are tied to
+  VIPs on either side (kube-vip, `hostPort`, or a small controller) is an open
+  item.
 - **Planned maintenance:** cordon, drain, then graceful-shutdown community
   (RFC 8326) or shut the sessions, then reboot.
 
@@ -770,123 +832,134 @@ withdrawal.
 
 ### Node software
 
-- **k3s with embedded etcd**, three servers. Witness:
-  `--disable-apiserver --disable-controller-manager --disable-scheduler`.
-  `--flannel-backend=none` with the stock `bridge` + `host-local` CNI plugins
-  doing only local bridging and IPAM (FRR advertises the resulting `cni0`
-  connected route), dual-stack `--cluster-cidr` and
-  `--service-cidr` from the table, `--cluster-domain=k8s.sfmix.org`,
-  `--flannel-ipv6-masq` off (pods are public), servicelb and traefik
-  disabled, k3s's built-in network policy controller kept. `--tls-san` for the
-  API VIP and `api.k8s.sfmix.org`. Per-node IPv6 sizing goes through
-  `--kube-controller-manager-arg=node-cidr-mask-size-ipv6=64`.
+- **k3s with embedded etcd.** Three servers on the private side; the witness
+  runs `--disable-apiserver --disable-controller-manager --disable-scheduler`
+  and keeps its `NoExecute` taint. Public nodes join as **agents**, so they hold
+  no etcd data and no control-plane keys.
+- **`--node-ip` is the management address:** `10.N.1.x` and its IPv6
+  counterpart, on both kinds of node.
+- **`--flannel-backend=none`** with the stock `bridge`, `host-local` and
+  `portmap` CNI plugins. Ansible writes each node's CNI config with the ranges
+  from the table above. FRR announces the resulting `cni0` route.
+- Because pod ranges are not allocated by Kubernetes, turn that allocator off
+  (`--kube-controller-manager-arg=allocate-node-cidrs=false`) and have
+  kube-proxy recognise local pods by bridge rather than by range
+  (`--kube-proxy-arg=detect-local-mode=BridgeInterface`,
+  `--kube-proxy-arg=pod-bridge-interface=cni0`). **Not tested.** Check that k3s
+  accepts these and that its network policy controller works without allocated
+  ranges before rebuilding the cluster.
+- Also set: dual-stack `--service-cidr`, `--cluster-domain=k8s.sfmix.org`,
+  `--tls-san` for the API VIP and `api.k8s.sfmix.org`, and `--disable` for
+  traefik and servicelb. Keep the built-in network policy controller.
 - **FRR** from Debian packages, managed by Ansible (`sfmix_server` plus a k8s
-  role), `frr defaults datacenter`. Sketch for k8s01.sfo02 (not tested):
+  role). ASNs are `65200 + N` for private nodes and `65300 + N` for public
+  ones. Sketch for k8s-pub01.sfo02 (not tested):
 
 ```
-router bgp 65201
+router bgp 65301
  bgp router-id 192.33.255.150
  bgp graceful-restart
  bgp long-lived-graceful-restart stale-time 21600
+ no bgp default ipv4-unicast
  neighbor EDGES peer-group
  neighbor EDGES remote-as 12276
  neighbor EDGES bfd
  neighbor 192.33.255.145 peer-group EDGES
  neighbor 192.33.255.146 peer-group EDGES
- neighbor 2620:11a:b000:203::1 peer-group EDGES
- neighbor 2620:11a:b000:203::2 peer-group EDGES
  neighbor MGMT peer-group
  neighbor MGMT remote-as 65101
  neighbor MGMT bfd
- neighbor 10.1.10.1 peer-group MGMT
- neighbor 2620:11a:b00f:110::1 peer-group MGMT
+ neighbor 10.1.1.1 peer-group MGMT
  address-family ipv4 unicast
   redistribute connected route-map ANNOUNCE   ! vip0 + cni0 only
+  neighbor EDGES activate
   neighbor EDGES route-map EDGES-OUT out      ! public VIPs
   neighbor EDGES route-map DEFAULT-ONLY in
-  neighbor MGMT route-map MGMT-OUT out        ! internal VIPs, pod /24
+  neighbor MGMT activate
+  neighbor MGMT route-map MGMT-OUT out        ! own pod range
   neighbor MGMT route-map DENY-ALL in
- address-family ipv6 unicast
-  (same shape; pod /64 to both EDGES and MGMT)
+ ! IPv6: same shape over IPv6 sessions; pod /64 to both groups
 ```
 
-**Validated 2026-11-23** on a throwaway single-node VM (`k8s-scratch`, VM 130
-on pve02.scl04, mgmt leg only) running **k3s v1.37.2+k3s1**:
-
-- **Dual-stack `host-gw` works.** The node was allocated
-  `["10.42.0.0/24","2620:11a:b000:a00::/64"]` and `cni0` came up with both
-  `10.42.0.1/24` and `2620:11a:b000:a00::1/64`. The log shows
-  `Starting flannel with backend host-gw` and that it selected the node's IPv6
-  address. Cross-node route programming still needs a second node to prove.
-- **`--cluster-domain=k8s.sfmix.org` works end to end.** A pod's `resolv.conf`
-  search list is `default.svc.k8s.sfmix.org svc.k8s.sfmix.org k8s.sfmix.org
-  sfmix.org`, and `kubernetes.default.svc.k8s.sfmix.org` resolves to the
-  ClusterIP.
-- **IPv6 pod egress is not masqueraded** — no flannel v6 POSTROUTING
-  masquerade, only kube-proxy's service rules — matching the public-pod
-  design. IPv4 is masqueraded as intended. `FLANNEL_MTU=1500`.
-- traefik and servicelb are absent as requested. `local-path-provisioner` and
-  `metrics-server` remain as k3s defaults and should be reviewed before
-  production.
-- **Gotcha: `--node-cidr-mask-size-ipv6` is not a k3s server flag.** Passing it
-  directly makes k3s exit with `flag provided but not defined`; it must go
-  through `--kube-controller-manager-arg`.
+A private node has only the `MGMT` group, and its `MGMT-OUT` also allows
+internal VIPs.
 
 - **Why not Calico or Cilium:** both can route natively without an overlay
   (Calico is BIRD underneath), but each brings its own control plane, CRDs
-  and BGP configuration model on top. Here FRR already does all the routing
-  and the CNI does nothing clever — `bridge` + `host-local` allocate from the
-  node's podCIDR onto `cni0` and stop there. FRR is the same routing stack the
-  mgmt-gws and edges run, which matters when the operators are volunteer
-  network engineers. That is *more* in the plain-Linux spirit than flannel
-  was, not less.
+  and BGP configuration model on top. Here FRR already does all the routing and
+  the CNI does nothing clever. FRR is the same routing stack the mgmt-gws and
+  edges run, which matters when the operators are volunteer network engineers.
 
 ### Security
 
-- **Nodes are on the internet** (public fabric addresses). Host nftables:
-  BGP and BFD only from the edges and the mgmt-gw; etcd, kubelet and API
-  ports only from the fabric `/28` and the `K8S-NODES` / admin ranges; plus
-  the fabric↔mgmt forward drop above.
-- **Pods have public IPv6.** Default-deny `NetworkPolicy` per namespace, and
-  a host forward rule that only lets new inbound connections reach service
-  VIP ports.
-- **mgmt-gw:** `K8S-NODES` in its own interface group. Allowed from k8s:
-  DNS on the mgmt-gw, NetBox API, Loki, Prometheus as needed. Admin and
-  metrics to k8s: allowed. Internet egress does not go this way at all.
+- **Host firewall on every node, before VLAN 203 reaches the edges.** An
+  address on VLAN 203 becomes reachable from the internet as soon as the edges
+  route it, so check each node's input policy first.
+  - Private nodes: etcd only from the other servers; API from nodes and admin
+    ranges; kubelet from private nodes and monitoring.
+  - Public nodes, WAN leg: BGP and BFD from the edges, and published service
+    ports. No SSH, kubelet or API.
+- **Public pods have public IPv6.** The node drops new inbound connections to
+  pod addresses from the WAN leg; the internet reaches services through VIPs.
+- **A public node is the most exposed cluster member.** Escaping a container
+  there yields that node's credentials and the secrets of the pods on it, plus
+  whatever API access a node has. So:
+  - public namespaces hold only the secrets they need;
+  - no private pod ever runs there, which the admission policy enforces;
+  - k3s's `NodeRestriction` stays on, so a node cannot change other nodes;
+  - the Proxmox firewall limits what the node can reach at all.
+- **Private pods can reach the management LAN,** iLOs and PDUs included, unless
+  told otherwise. The default-deny egress `NetworkPolicy` covers this: a
+  namespace lists the internal destinations it needs.
 - **API authentication** via OIDC against `login.sfmix.org`, giving volunteers
   SSO'd `kubectl` with real RBAC, on the same group mapping as OpenBao.
 
 ### Failure behavior
 
-| failure | etcd | API (internal) | public services |
-|---|---|---|---|
-| none | 3/3 | VIP → nearest healthy DL360 node | nearest healthy announcer, either edge |
-| one DL360 node or its site down | 2/3; writes wait on fmt01 disk until the Optane is in | other DL360 node | BFD withdraws in ~1 s; other node serves |
-| fmt01 witness down | 2/3, fast | unaffected | unaffected |
-| two members down | no quorum; no changes possible | down | running pods keep serving |
-| one edge-gw down | unaffected | unaffected | the other edge |
-| one mgmt-gw hub down | unaffected | the other hub carries routes | unaffected |
-| a spoke mgmt-gw down | that site's member unreachable; 2/3 remains | that site's node unreachable | unaffected (fabric is independent) |
-| fabric (VLAN 200/203) down, tunnels up | degraded: control plane rides tunnels, needs DSCP priority | works, slowly | public VIP path down |
-| mgmt-switch.scl04 down (interim path) | 2/3 | scl04 node unreachable on both legs | BFD withdraws in ~1 s; sfo02 node serves |
-| FRR restart on a node | unaffected | GR holds routes | GR holds routes |
-| OpenBao sealed or down | unaffected | unaffected | running workloads keep their delivered secrets |
+| failure | private side | public side |
+|---|---|---|
+| public side flooded | etcd, API and private pods on separate VMs and links; crossings capped | slow or down at the site hit |
+| a mgmt-gw overloaded or down | that site's private node cut off; 2/3 etcd remains | keeps serving; split services lose their backend from that site |
+| management domain down everywhere | no quorum; running pods continue | all-public services keep serving; split services fail |
+| fabric (VLANs 200 and 203) down | moves to WireGuard; slower, needs etcd priority | down |
+| both edge-gws down | unaffected | down |
+| one edge-gw down | unaffected | the other edge |
+| one mgmt-gw hub down | that site's node cut off; the other hub carries routes | as for a mgmt-gw down |
+| private DL360 node down | 2/3; writes wait on fmt01's disk until the Optane is in | keeps serving |
+| fmt01 witness down | 2/3, fast | unaffected |
+| public node down | unaffected | BFD withdraws in ~1 s; the other site serves |
+| a DL360 host down | as for a private node down | as for a public node down |
+| mgmt-switch.scl04 down | 2/3 | sfo02 serves |
+| FRR restart on a node | graceful restart holds routes | same |
+| OpenBao sealed or down | running workloads keep their delivered secrets | same |
 
-## Bootstrap runbook
+Limits of "keeps serving" when public nodes cannot reach the API:
 
-> **Historical record, partly superseded.** This section documents the
-> 2026-11-23 bring-up as it actually happened, including the `host-gw`
-> validation. The architecture changed on 2026-11-26: east-west now routes
-> through the management domain, so a rebuild uses `--flannel-backend=none`
-> with `bridge` + `host-local`, and `--node-ip` on the **mgmt** leg rather
-> than the fabric. The `--flannel-iface` and witness-taint lessons below still
-> apply. Steps 1 and 2 (trunk ports, layer-2 proof) are unaffected.
+- Containers that crash are restarted, but nothing can be scheduled or changed.
+- **A public node that reboots does not get its pods back** until the API
+  returns.
+- After about five minutes the cluster marks those pods for replacement, and
+  they are replaced once the node is back. Public services should run as
+  DaemonSets, or tolerate `unreachable` and `not-ready` indefinitely.
 
-State as of 2026-11-23. VLAN 203 and `vxlan vlan 203 vni 203` are configured
-and verified on 14 of 15 peering switches; `switch01.sjc01` does not resolve in
-DNS and appears decommissioned after the sjc01 cabinet migration to
-switch03/04. Both node VMs exist and boot. What remains before the cluster can
-form is three trunk ports.
+## What is running today
+
+The cluster built on 2026-11-23 is up and idle. Checked 2026-12-31: three nodes
+Ready on k3s v1.37.2+k3s1, running only CoreDNS, metrics-server and
+local-path-provisioner. It differs from the design above:
+
+- **Internal traffic is on the fabric.** Node addresses are on VLAN 203, so
+  etcd, kubelet and pod traffic (flannel `host-gw`) all depend on it. This is
+  the opposite of the design, and is why the cluster is to be rebuilt.
+- **Every node has both legs**, including the witness. Private nodes should have
+  only the management one.
+- **No routing integration.** FRR is staged on the nodes, but all sessions are
+  down: the mgmt-gws have no BGP and the edges have no `eth4.203`.
+- **k8s01.sfo02 has no host firewall** (the others were not checked). VLAN 203
+  is not routed by the edges, so it is not reachable from the internet yet.
+
+The rest of this section records the bring-up. Trunk ports, layer-2 results and
+the witness rules still apply; the k3s commands, addresses and FRR peers do not.
 
 ### 0. What exists
 
@@ -1168,36 +1241,17 @@ This is desirable, not a fault: a node advertises its pod range only when it
 can actually carry pod traffic. The tainted fmt01 witness will never announce a
 pod CIDR, which is correct.
 
-### Mgmt-leg IPv6 — added 2026-11-23
+### Mgmt-leg IPv6 — not live
 
-The nodes initially had **IPv4 only** on the mgmt leg. That was not a network
-gap: every site's management LAN already carries IPv6 exactly as doc 001
-specifies (`2620:11a:b00f:N01::1/64` on the mgmt-gw — verified at sfo02, fmt01
-and scl04). The cause was that cloud-init was given only `ip=` for net0, and
-SLAAC could not fill the gap because **SFMIX servers run `accept_ra=0`
-fleet-wide** — `pve01.sfo02` on the same LAN is likewise link-local only.
+The nodes came up with IPv4 only on the mgmt leg, because cloud-init was given
+only `ip=` for net0 and SFMIX servers run `accept_ra=0` fleet-wide. IPv6
+addresses (`2620:11a:b00f:{101,201,601}::41`) were reserved in NetBox and set in
+each VM's `ipconfig0`.
 
-Addresses assigned to match each node's v4 `.41`, reserved in NetBox:
-
-| node | mgmt IPv6 | gateway |
-|---|---|---|
-| k8s01.sfo02 | `2620:11a:b00f:101::41/64` | `…:101::1` |
-| k8s01.fmt01 | `2620:11a:b00f:201::41/64` | `…:201::1` |
-| k8s01.scl04 | `2620:11a:b00f:601::41/64` | `…:601::1` |
-
-Applied live and persisted in each VM's `ipconfig0` so they survive a rebuild.
-No IPv6 default route was added — the v6 default is to come from the edges over
-the fabric, per the design; the mgmt leg carries internal traffic only.
-
-Each node now also stages a `MGMT6` peer-group to its local mgmt-gw v6 address,
-with `MGMT-OUT-V6` (pod `/64` plus internal v6 VIPs) outbound and `DENY-ALL`
-inbound — six staged neighbors per node in total.
-
-Note for whoever builds the mgmt-gw side: the nodes sit on each site's existing
-management LAN, **not** the `K8S-NODES` VLAN the addressing table describes
-(`10.N.10.0/24` + `2620:11a:b00f:N10::/64`). Whether to build that VLAN later or
-keep the nodes on the site mgmt LAN is still open, and it determines which
-subnet the mgmt-gw `bgp listen range` must cover.
+**They are not on the interfaces.** On 2026-12-31 all three nodes had only a
+link-local address on `eth0`, and k8s01.sfo02's own network config did not
+contain the management address. The rebuild should set both families at creation
+and check them after a reboot.
 
 ### Serving cluster names to the rest of SFMIX
 
@@ -1248,157 +1302,47 @@ Corefile is written by k3s and marked `DO NOT EDIT`, but it ends with
 `import /etc/coredns/custom/*.override` and `*.server`, so changes belong in
 the `coredns-custom` ConfigMap and survive k3s upgrades.
 
-### NAT: where it still happens, and why that is wrong
+### NAT as it behaves today
 
-Measured on the live cluster 2026-11-23.
-
-**IPv6 is already completely NAT-free.** There is no `FLANNEL-POSTRTG` chain in
-`ip6tables` at all. Pods hold public GUA addresses and reach everything, inside
-and outside, with their own source address. This is the design working as
-intended.
-
-**IPv4 pod-to-pod is NAT-free**, via explicit `RETURN` rules for traffic
-between pod CIDRs.
-
-**IPv4 pod-to-anything-else is masqueraded**, which is broader than this
-document intends. The operative rule is:
-
-    -A FLANNEL-POSTRTG -s 10.42.0.0/16 ! -d 224.0.0.0/4 -j MASQUERADE --random-fully
-
-"Not another pod and not multicast" includes **every internal destination** —
-NetBox, Loki, Prometheus, the mgmt-gws, every other SFMIX VM. Confirmed by
-counter: a pod on k8s01.sfo02 pinging `10.1.1.1` incremented that rule.
-
-This defeats the premise. The point of announcing each node's pod `/24` to the
-mgmt-gws is that internal clients and pods reach each other **directly, both
-directions**. Today inbound is direct but outbound is translated, so internal
-services see node addresses instead of pod addresses: no per-workload ACLs, no
-meaningful source identity in audit logs, and the pod `/24` advertisement only
-does half its job. The text elsewhere in this document says masquerade happens
-"on the way to the internet" — flannel's default is simply broader than that.
-
-kube-proxy is *not* a contributor: `--masquerade-all` is off and
-`KUBE-SERVICES` carries no masquerade marks. The remaining structural case is
-an off-cluster client reaching a **ClusterIP**, which needs SNAT so replies
-return via the same node — and that case disappears for real consumers once
-services are exposed on LoadBalancer VIPs with `externalTrafficPolicy: Local`,
-which preserves the client address.
-
-**Decision (user, 2026-11-23): no NAT in Kubernetes at all.** Pods egress the
-cluster as their pod addresses, and the site's mgmt-gw performs SNAT for IPv4
-internet egress — the box that already does exactly this for the rest of the
-management domain (doc 011). IPv6 needs no translation anywhere, as it already
-does not get any.
-
-This is cheaper than it looks: `mgmt-gw.sfo02`'s source NAT is a single
-**source-agnostic** rule —
-
-    nat source rule 1  outbound-interface eth2.31  translation address masquerade
-
-— so it masquerades anything leaving the WAN interface regardless of source.
-Once the mgmt-gw has a route to the pod `/24`s, pod IPv4 internet egress is
-covered with **no NAT rule change on the router**.
-
-**Resulting routing shape: both families egress via the mgmt domain.**
-
-Egress path follows the **workload's domain, not its address family**. A
-mgmt-domain pod reaches the internet through its site's mgmt-gw for IPv4 *and*
-IPv6; it does not peel off onto the fabric merely because a flow is v6. One
-path per workload means one set of firewall and policy decisions, and traffic
-that is reasoned about once rather than twice.
-
-| leg | carries |
-|---|---|
-| mgmt leg -> site mgmt-gw | node management, internal VIPs, **pod internet egress, both families** |
-| fabric leg -> edges | east-west pod/etcd/kubelet, **public service VIP ingress** |
-
-IPv4 is SNATed by the mgmt-gw; IPv6 is routed unchanged, since pods already
-hold public GUA and need no translation anywhere.
-
-**Consequence: pod `/64`s should stop being announced to the edges.** If pod
-egress leaves via the mgmt domain, announcing the pod `/64`s to the edges would
-pull *return* traffic back in over the fabric — egress one way, ingress the
-other. That asymmetry is tolerable for stateless forwarding but defeats any
-stateful policy on the egress path, and it is simply harder to reason about.
-
-Dropping pod `/64`s from the edge export makes the picture symmetric and has a
-second benefit: pods stop being directly reachable from the internet at all.
-Public consumers reach services through the public VIPs
-(`192.33.255.128/28`, `2620:11a:b000:120::/64`), never through pod addresses,
-so nothing is lost — and the "pods have public IPv6, so default-deny hard"
-exposure concern elsewhere in this document largely evaporates, because the
-exposure stops being routed rather than merely filtered.
-
-This requires editing `EDGES-OUT-V6` on each node, which currently permits the
-pod `/56` alongside the public VIP range.
-
-**The real cost, stated plainly.** This makes a mgmt-gw the egress path for
-*all* pod internet traffic, including IPv6, which was meant to be the
-high-volume family on the 10G fabric. That is in direct tension with this
-document's own principle that bulk and public traffic never cross a mgmt-gw,
-and the mgmt-gws are small CPU routers. The trade is deliberate — coherent
-policy and one reasoning path, bought with egress throughput — but it means
-egress bandwidth is now a mgmt-gw property, and a traffic-heavy workload is the
-signal to revisit rather than something to discover from a saturated APU.
-
-Also worth confirming before relying on it: the management domain's own IPv6
-internet path has known weak points from the doc 011 work (notably the fmt01
-`::/0`-into-OSPF blackhole), so mgmt-domain v6 egress should be verified at
-each site rather than assumed.
-
-**Ordering matters, and getting it backwards breaks the cluster.** Flannel's
-IPv4 masquerade must be disabled **only after** the mgmt-gws have BGP sessions
-up and have learned the pod `/24`s. Disable it first and pod IPv4 egress stops
-working immediately — including CoreDNS's upstream forwarding to `ns1`
-(`192.33.255.3`), because ns1 would have no route back to `10.42.0.0/16`. The
-correct sequence is:
-
-1. mgmt-gw BGP sessions up; mgmt-gws learn each node's pod `/24`.
-2. Confirm internal reachability to a pod address from off-cluster.
-3. Disable flannel IPv4 masquerade on the nodes (custom flannel conf —
-   flannel owns and rewrites `FLANNEL-POSTRTG`, so editing that chain is not
-   durable).
-4. Re-verify pod egress and CoreDNS upstream resolution.
-
-**One tension to keep an eye on.** This routes pod IPv4 internet traffic across
-a mgmt-gw, which the "bulk and public traffic never crosses a mgmt-gw"
-principle warns against. It is acceptable because the high-volume path is meant
-to be IPv6 via the edges, and IPv4 egress should be modest — but a v4-heavy
-workload would violate the principle, and that is the signal to revisit.
+Measured 2026-11-23. IPv6 is not translated. IPv4 between pods is not
+translated. IPv4 from a pod to anything else is, including to internal hosts,
+because flannel's default rule covers every destination that is not a pod. The
+new design has no flannel, so this goes away with the rebuild; "NAT" under
+Addressing describes what replaces it.
 
 ### 7. Teardown
 
     /usr/local/bin/k3s-uninstall.sh        # on a server
     /usr/local/bin/k3s-agent-uninstall.sh  # on an agent
 
-and `qm destroy 130` for the scratch VM once it has served its purpose.
-
 ## Rollout
 
-Platform first only where it gates the cluster. Of the S2 layers, DNS already
-exists and the registry is the only true prerequisite; SPIRE and OpenBao are
-parallel work, because swapping Ansible-rendered Secrets for SPIFFE-authenticated
-OpenBao is a producer change, not an architecture change.
+Private side first. The cluster is useful after step 5, before any WAN work.
+Router and switch changes are applied by hand with `commit-confirm`, one device
+at a time, each with approval.
 
-1. NetBox: VLAN 203, prefixes above, `K8S-NODES` per site, ASNs
-   65201/65202/65206 (65200 + N).
-2. **Registry**: Garage-backed Distribution, one frontend per core site,
-   promotion job from ghcr.io, mirrors of third-party images.
-3. Fabric: VLAN 203 to both edge ports and the node hosts' fabric ports. At
-   scl04, trunk VLAN 203 to mgmt-switch.scl04 and build the 2x1G LAG to
-   pve02.scl04; confirm MTU end to end. Cabling the FlexLOM is a follow-up,
-   not a blocker.
-4. Witness: k8s01.fmt01 on pve01-fmt, out of pvesr. Optane when bought.
-5. VMs on pve01.sfo02 and pve02.scl04; FRR; k3s with `--flannel-backend=none` (see Node software).
-   Verify pod-to-pod across sites over VLAN 203.
-6. Edges: `eth4.203`, `K8S` listen range, filters, conditional defaults.
-   `commit-confirm`. Nodes take their default from the edges.
-7. mgmt-gws: `K8S-NODES` VLAN and `K8S` listen range at the three sites;
-   hub/spoke sessions (hubs first). `commit-confirm` each.
-8. API VIP health check; test BFD pull, FRR restart, node drain against the
-   failure table. Verify the fabric↔mgmt forward drop.
-9. Service VIPs (kube-vip or controller), firewall zone, first workload —
-   stateless web services only (portal, lg-http, obscreen).
+1. **Test the untested parts** on a throwaway VM: the k3s flags under Node
+   software, network policy without allocated ranges, and long-lived graceful
+   restart in the VyOS version the mgmt-gws run. Also the Proxmox firewall: that
+   it filters and rate-limits one NIC, passes pod source addresses, and leaves
+   the host alone.
+2. **NetBox:** pod prefixes, VIP ranges, public nodes' addresses, ASNs.
+3. **mgmt-gw BGP:** hubs first (sfo02, fmt01), then scl04.
+4. **Rebuild the cluster** with the three private nodes, host firewall included.
+   Check pod-to-pod across sites in both families, then the API VIP.
+   **Fabric-down test:** take VLAN 200 away at one site, in an agreed window, and
+   confirm etcd stays healthy on WireGuard alone.
+5. **Registry**, then the **first private app**, end to end.
+6. **Public workers** at sfo02 and scl04, joined as agents: Proxmox firewall,
+   taint, admission policy, public CoreDNS. No edge routing yet.
+7. **Edges:** `eth4.203`, `K8S` listen range, filters, conditional defaults.
+   Scan the public nodes from outside before publishing anything.
+8. **First public app:** small and stateless. Then the first split app.
+9. **Prove the split,** both ways:
+    - load the public VIP until it degrades, while watching etcd round-trip time
+      and API latency;
+    - cut the public nodes' inner legs, and confirm the public app still serves
+      and still withdraws when it is unhealthy.
 10. SPIRE: trust domain, internal CA, NetBox reconciler, `x509pop` for VMs,
     PSAT and controller-manager for pods.
 11. OpenBao: three VMs, auto-unseal, OIDC against login.sfmix.org, two audit
@@ -1407,19 +1351,35 @@ OpenBao is a producer change, not an architecture change.
     static credentials.
 13. Third DL360 racked: add member, remove witness.
 
+Separate from this sequence:
+
+- **Before step 4:** a new SSD for pve01.sfo02.
+- **Before relying on the cluster:** the Optane for pve01-fmt.
+- **Any time:** doc 011's VLAN 202, for faster management internet access.
+
 ## Open items
 
-- How service VIPs get onto `vip0` (kube-vip routing-table mode vs a small
-  controller).
-- VyOS 1.4: LLGR configuration, BFD control-plane-failure handling,
-  overlapping listen ranges.
-- Edge forwarding headroom for k8s egress (the edges are software routers
-  too, but they already carry all transit).
-- RAM upgrade for both DL360s; Optane for pve01-fmt.
+- **Private pods and SFMIX hosts that have only a public address** (`ns1` is
+  `192.33.255.3`). Traffic out goes via the site's OOB circuit and arrives from
+  the ISP's address, which host allowlists will not expect. Traffic in cannot
+  work: the edge-gws have blackholed private ranges since 2026-12-27 (doc 011),
+  so `ns1` cannot reach a CoreDNS VIP in `10.255.20.0/24` through them. List
+  which services the first private apps need, and whether each has a management
+  address.
+- How services are tied to VIPs (kube-vip, `hostPort`, or a small controller),
+  given the requirement under "Announce only when healthy".
+- Format and location of the crossing list, and what renders from it.
+- Whether the k3s network policy controller works with pod ranges Kubernetes did
+  not allocate. If not, the fallback is `NetworkPolicy` from another component
+  or ranges pinned on the Node objects.
+- VyOS: LLGR configuration, BFD control-plane-failure handling, restricting a
+  listen range by ASN. The mgmt-gws now run FRR 10.7.1.
 - Whether WireGuard copies inner DSCP to the outer header on the mgmt-gw mesh.
-- Whether to pin etcd to the mgmt leg at scl04 while the interim path is in
-  use, at the cost of node homogeneity.
-- Cabling pve02.scl04's FlexLOM, which retires the interim path.
+- mgmt-gw throughput with pod traffic and crossings.
+- Edge forwarding headroom for public workloads (the edges are software routers
+  too, but they already carry all transit).
+- RAM for both DL360s.
+- Cabling pve02.scl04's FlexLOM.
 - Whether the deployed OpenBao has a native static seal, and its exact OIDC
   redirect-URI paths.
 - Which charts in the first workload set hardcode `cluster.local`.
