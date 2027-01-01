@@ -177,6 +177,11 @@ looking-glass design docs for the visibility rules):
   `Transit:` ports with no ASN, Nokia/Juniper SAPs that are not tenant-named).
   Visible to IX administrators only.
 
+The `ospf_cost` interface field records a deliberately set OSPF cost, on each
+end of the link. Empty means auto-cost from the link speed. The EOS template and
+the portal's backbone failure model (design doc 021) both read it, so set it
+here in the same change as the switch.
+
 ## SFMIX-Specific Objects and Relationships
 
 ### Participants as Netbox Tenants

@@ -29,7 +29,10 @@
     "ifname": "Ethernet1/1"
    },
    "speed_bps": 400000000000.0,
-   "cost": 8,
+   "cost": {
+    "a_to_z": 8,
+    "z_to_a": 8
+   },
    "cids": [
     "EXF-1001"
    ],
@@ -56,7 +59,10 @@
     "ifname": "Ethernet49/1"
    },
    "speed_bps": 100000000000.0,
-   "cost": 32,
+   "cost": {
+    "a_to_z": 32,
+    "z_to_a": 32
+   },
    "cids": [],
    "circuits": [],
    "predicted": {
@@ -79,7 +85,10 @@
     "ifname": "Ethernet6/1"
    },
    "speed_bps": 400000000000.0,
-   "cost": 8,
+   "cost": {
+    "a_to_z": 8,
+    "z_to_a": 8
+   },
    "cids": [
     "EXF-1002"
    ],
@@ -106,7 +115,10 @@
     "ifname": "Ethernet9/1"
    },
    "speed_bps": 100000000000.0,
-   "cost": 32,
+   "cost": {
+    "a_to_z": 32,
+    "z_to_a": 32
+   },
    "cids": [
     "SMP-2001",
     "SMP-2002"
@@ -135,7 +147,10 @@
     "ifname": "Ethernet5/1"
    },
    "speed_bps": 400000000000.0,
-   "cost": 8,
+   "cost": {
+    "a_to_z": 8,
+    "z_to_a": 8
+   },
    "cids": [
     "EXF-1002"
    ],
@@ -162,7 +177,10 @@
     "ifname": "Ethernet3/1"
    },
    "speed_bps": 10000000000.0,
-   "cost": 320,
+   "cost": {
+    "a_to_z": 320,
+    "z_to_a": 320
+   },
    "cids": [
     "DMO-3002"
    ],
@@ -191,7 +209,10 @@
     "ifname": "Ethernet10/1"
    },
    "speed_bps": 100000000000.0,
-   "cost": 32,
+   "cost": {
+    "a_to_z": 32,
+    "z_to_a": 32
+   },
    "cids": [
     "DMO-3001"
    ],

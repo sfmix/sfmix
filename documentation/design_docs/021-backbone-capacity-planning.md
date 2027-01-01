@@ -142,8 +142,8 @@ This is at most a few thousand series. Thanos (doc 012) keeps the history.
 A portal background job, scheduled like the map build, runs every five minutes:
 
 1. **Topology:** links and the circuits under them from the portal's NetBox cable traces (doc 020), checked against
-   LLDP from the looking glass. OSPF costs come from the switches through the looking glass, and speeds from
-   Prometheus.
+   LLDP from the looking glass. Speeds come from NetBox, and so do OSPF costs: each port's `ospf_cost` field, or
+   auto-cost from the speed where it is empty.
 2. **Demand:** the last five minutes of `sfmix_backbone_demand_bytes_total`, through the portal's Prometheus client.
 3. **Simulate** with pyNTM: no failure, each link, each circuit, each DWDM line system, each shared-risk group
    (next section), and each switch. A switch's failure includes any line system whose amplifier it hosts (doc 020).
@@ -156,8 +156,6 @@ Running in the portal means the model reads circuits, links and shared-risk grou
 them. It also means planning a new circuit can rerun the model with the planned links added. The job runs for seconds
 on a model of tens of links, so its memory is set by the topology, not by traffic.
 
-If the looking glass has no call yet for OSPF interface costs, one is needed.
-
 **As built (step 4).** `portal/circuits/failure.py`, run by the `circuits-failures` schedule every five minutes, results
 in `db/circuits/failures.json`, page at `/admin/circuits/failures/` (circuit viewers; "Run now" for administrators).
 Names on the page are links: circuits to the Circuits page, groups to their shared-risk page, links to their row in the
@@ -165,9 +163,10 @@ links table, switches and ports to NetBox.
 
 - Topology: the snapshot's `backbone` list, every traced link between two IXP switches, intra-site links included,
   AS40271 routers left out. A link whose ends report LLDP but not each other is left out and listed.
-- Cost: OSPF auto-cost from the link speed, reference bandwidth 3.2 Tbps (400G = 8, 100G = 32). The looking glass
-  has no OSPF call yet, so a cost set by hand on a switch would go unseen. The predicted-against-actual gap catches
-  that, since one changed cost moves traffic between links.
+- Cost: the port's `ospf_cost` in NetBox, per direction, else OSPF auto-cost from the link speed, reference bandwidth
+  3.2 Tbps (400G = 8, 100G = 32). NetBox is where a cost is decided: the EOS template renders the same field. Nothing
+  compares it with the switches yet. A cost set only on a switch shows up as a predicted-against-actual gap if it moves
+  traffic, but not on a link that is idle until something fails.
 - Demand: `sum by (src, dst)` of the 5-minute rate, so every VNI together. Each pair is scaled up by the destination
   switch's datagram loss from the sequence gaps, since that is where `sflow-demand` counts it.
 - Cases: nothing failed, each link, each circuit, each shared-risk group or open proposal, each switch. No line

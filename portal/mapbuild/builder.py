@@ -234,6 +234,8 @@ def netbox_topology(nb, S, api):
     patch panel with no onward path is skipped — the same gap the backbone lint
     reports.
 
+    A link's ``cost1``/``cost2`` are each port's ``ospf_cost`` field, None for auto-cost.
+
     Returns (topology, speeds, circuits): ``circuits`` maps each traced
     (device, ifname) to every circuit on its path, in trace order, as
     {"id", "cid"} dicts — more than one when the path chains circuits through a
@@ -244,12 +246,13 @@ def netbox_topology(nb, S, api):
             continue  # decommissioned kit kept in NetBox for history
         devs[d.name] = d.site.slug if d.site else ""
 
-    speeds, ports = {}, []
+    speeds, costs, ports = {}, {}, []
     for i in nb_get_all(S, api, "/dcim/interfaces/", tag="core_port"):
         dev = i["device"]["name"]
         if dev not in devs or not i.get("cable"):
             continue
         ports.append((dev, i["name"], i["id"]))
+        costs[(dev, i["name"])] = i["custom_fields"].get("ospf_cost")
         if i.get("speed"):
             speeds[(dev, i["name"])] = i["speed"] * 1000  # NetBox kbps -> bps
 
@@ -299,7 +302,8 @@ def netbox_topology(nb, S, api):
             continue
         seen.add(key)
         links["%s:%s|%s:%s" % (dev, ifn, fdev, fifn)] = {
-            "node1": dev, "port1": ifn, "node2": fdev, "port2": fifn}
+            "node1": dev, "port1": ifn, "node2": fdev, "port2": fifn,
+            "cost1": costs.get((dev, ifn)), "cost2": costs.get(far)}
     return {"nodes": {n: {"ports": {}} for n in devs}, "links": links}, speeds, circuits
 
 

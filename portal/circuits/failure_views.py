@@ -90,7 +90,7 @@ def failures(request):
         for l in res["links"]:
             row = {"id": _anchor(l["key"]), "ends": _ends(l, netbox),
                    "circuits": [_circuit(cid, ids) for cid in l["cids"]],
-                   "speed_gbps": _gbps(l["speed_bps"]), "cost": l["cost"], "dirs": []}
+                   "speed_gbps": _gbps(l["speed_bps"]), "cost": " / ".join(str(c) for c in dict.fromkeys(l["cost"].values())), "dirs": []}
             for d in failure.DIRECTIONS:
                 p, a = l["predicted"].get(d), l["actual"].get(d)
                 row["dirs"].append({"dir": d, "pred": _gbps(p), "act": _gbps(a),

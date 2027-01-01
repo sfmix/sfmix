@@ -9,8 +9,8 @@ Inputs, all read in-process or from our own Prometheus:
 
 - links: the circuits snapshot's ``backbone`` list (NetBox cable traces, with
   LLDP from the looking glass). A link LLDP says is down is left out.
-- cost: OSPF auto-cost from the link speed, as the switches set it
-  (reference bandwidth REF_BPS). Not read from the switches yet: see doc 021.
+- cost: each port's ospf_cost in NetBox, else OSPF auto-cost from the link
+  speed, as the switches work it out (reference bandwidth REF_BPS).
 - demand: the last five minutes of sfmix_backbone_demand_bytes_total from
   sflow-demand, scaled up by each destination switch's sFlow datagram loss.
 - shared risk: circuits.shared_risk.counted(), group names and circuit ids.
@@ -56,12 +56,13 @@ def link_key(link):
 
 def topology(snap):
     """(links in the model, links left out). Each link: key, a, z, speed_bps,
-    cost, circuits (NetBox ids), cids, and why it was left out if it was."""
+    cost (per direction: the sending port's), circuits (NetBox ids), cids, and why it was left out if it was."""
     ids = {c["cid"]: c["id"] for c in snap.get("circuits", [])}
     used, left_out = [], []
     for l in snap.get("backbone", []):
         link = {"key": link_key(l), "a": l["a"], "z": l["z"], "speed_bps": l["speed_bps"],
-                "cost": cost(l["speed_bps"]), "cids": list(l["path"]),
+                "cost": {d: l[e].get("ospf_cost") or cost(l["speed_bps"]) for d, e in zip(DIRECTIONS, "az")},
+                "cids": list(l["path"]),
                 "circuits": [ids[c] for c in l["path"] if c in ids]}
         if l.get("lldp") is False:
             left_out.append(dict(link, reason="no LLDP neighbour"))
@@ -124,7 +125,7 @@ def simulate(links, demand, failed=(), down_switch=None):
         a, z = l["a"], l["z"]
         for here, there, direction in ((a, z, "a_to_z"), (z, a, "z_to_a")):
             intfs.append({"name": here["ifname"], "node": here["device"], "remote_node": there["device"],
-                          "cost": l["cost"], "capacity": l["speed_bps"], "circuit_id": i, "failed": False})
+                          "cost": l["cost"][direction], "capacity": l["speed_bps"], "circuit_id": i, "failed": False})
             names[(here["device"], here["ifname"])] = (l["key"], direction)
     # Fresh sets: pyNTM's defaults are shared between instances.
     model = FlexModel(set(), set(), set(), set())

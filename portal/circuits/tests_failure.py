@@ -64,6 +64,12 @@ class TopologyTests(SimpleTestCase):
         self.assertEqual((failure.cost(400 * G), failure.cost(100 * G), failure.cost(10 * G)), (8, 32, 320))
         self.assertEqual(failure.cost(0), 65535)
 
+    def test_cost_set_in_netbox_wins_per_direction(self):
+        l = link("sw1.a", "Et1", "sw1.b", "Et1", 100)
+        l["a"]["ospf_cost"], l["z"]["ospf_cost"] = 50, None
+        used, _ = failure.topology(snap_of([l]))
+        self.assertEqual(used[0]["cost"], {"a_to_z": 50, "z_to_a": 32})
+
     def test_links_down_by_lldp_or_without_speed_are_left_out(self):
         snap = snap_of(RING + [link("sw1.a", "Et9", "sw1.c", "Et9", 100, lldp=False),
                                link("sw1.b", "Et9", "sw1.d", "Et9", 0, lldp=None)], CIRCUITS)
@@ -74,7 +80,7 @@ class TopologyTests(SimpleTestCase):
 
     def test_snapshot_backbone_skips_transit_and_reads_lldp(self):
         topo = {"links": {
-            "1": {"node1": "switch01.b", "port1": "Et1", "node2": "switch01.a", "port2": "Et1"},
+            "1": {"node1": "switch01.b", "port1": "Et1", "node2": "switch01.a", "port2": "Et1", "cost1": 50, "cost2": 40},
             "2": {"node1": "switch01.a", "port1": "Et2", "node2": "ar1.a.transit", "port2": "xe-0/0/1"},
             "3": {"node1": "switch01.a", "port1": "Et3", "node2": "switch01.c", "port2": "Et3"},
             "4": {"node1": "switch01.d", "port1": "Et4", "node2": "switch01.e", "port2": "Et4"}}}
@@ -86,6 +92,7 @@ class TopologyTests(SimpleTestCase):
                          [("switch01.a", "switch01.b", True), ("switch01.a", "switch01.c", False),
                           ("switch01.d", "switch01.e", None)])
         self.assertEqual((out[0]["speed_bps"], out[0]["path"]), (400e9, ["X-1"]))
+        self.assertEqual([(l["a"]["ospf_cost"], l["z"]["ospf_cost"]) for l in out], [(40, 50), (None, None), (None, None)])
 
 
 class RoutingTests(SimpleTestCase):
@@ -101,6 +108,15 @@ class RoutingTests(SimpleTestCase):
         self.assertAlmostEqual(load[(self.key["C-BCEt3"], "a_to_z")], 30 * G)
         self.assertAlmostEqual(load[(self.key["C-DAEt5"], "a_to_z")], 0)
         self.assertEqual(cut, 0)
+
+    def test_raised_cost_moves_traffic_to_the_other_path(self):
+        ring = copy.deepcopy(RING)
+        for l in ring[1:3]:  # a-b-c becomes 8+60 = 68, over a-d-c's 64
+            l["a"]["ospf_cost"] = 60
+        links, _ = failure.topology(snap_of(ring, CIRCUITS))
+        load, _ = failure.simulate(links, {("sw1.a", "sw1.c"): 60 * G, ("sw1.c", "sw1.a"): 10 * G})
+        self.assertAlmostEqual(load[(self.key["C-DAEt5"], "a_to_z")], 60 * G)
+        self.assertAlmostEqual(load[(self.key["C-ABEt1"], "z_to_a")], 10 * G)  # the way back keeps its cost
 
     def test_direction_follows_the_traffic(self):
         load, _ = failure.simulate(self.links, {("sw1.b", "sw1.a"): 5 * G})

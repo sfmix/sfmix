@@ -75,7 +75,7 @@
 </details>
 
 <h2 class="text-sm font-semibold mb-1">{% translate "Links, nothing failed" %}</h2>
-<p class="text-xs text-gray-500 mb-2">{% blocktranslate with ref=ref_tbps %}Predicted from demand against the 5-minute mean of the sending port's counters, in Gbps. OSPF cost is worked out from the speed (reference bandwidth {{ ref }} Tbps), not read from the switches.{% endblocktranslate %}</p>
+<p class="text-xs text-gray-500 mb-2">{% blocktranslate with ref=ref_tbps %}Predicted from demand against the 5-minute mean of the sending port's counters, in Gbps. OSPF cost is the one set on the port in NetBox, else worked out from the speed (reference bandwidth {{ ref }} Tbps).{% endblocktranslate %}</p>
 <div class="overflow-x-auto mb-6">
 <table class="text-xs min-w-full">
   <thead class="text-gray-500 text-left"><tr>
