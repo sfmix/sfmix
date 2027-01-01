@@ -3,11 +3,14 @@ import os
 import sys
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict
 
+import pyeapi
 import pynetbox
 import yaml
 
+from discovery import get_eapi_connection_parameters
 from netbox_services_sync import LIVE_DEVICE_STATUSES, PVLAN_NAME_RE, ServicesAPI, current_value
 
 """
@@ -408,6 +411,69 @@ def check_site_metadata(netbox: pynetbox.core.api.Api) -> None:
         print(f"Site {slug}: {message}", url_strip_api(urls.get(slug, "")))
 
 
+OSPF_REFERENCE_MBPS = 3_200_000  # auto-cost reference-bandwidth on every switch
+
+
+def ospf_cost_problems(wanted: dict, ospf_interfaces: dict) -> list:
+    """Where one switch's OSPF costs differ from NetBox, as (interface, message) pairs.
+
+    `wanted` is {interface: ospf_cost} from NetBox. An interface not in it should have
+    auto-cost for its speed. `ospf_interfaces` is EOS `show ip ospf interface`: {name: {cost,
+    interfaceSpeed in Mbps, ...}}. Loopbacks are skipped unless NetBox sets a cost.
+    """
+    problems = []
+    for name, live in sorted(ospf_interfaces.items()):
+        if name in wanted:
+            expected, source = wanted[name], "NetBox `ospf_cost`"
+        elif name.startswith("Loopback") or not live.get("interfaceSpeed"):
+            continue
+        else:
+            expected = max(1, OSPF_REFERENCE_MBPS // live["interfaceSpeed"])
+            source = "auto-cost (NetBox `ospf_cost` is empty)"
+        if live["cost"] != expected:
+            problems.append((name, f"OSPF cost is {live['cost']}, but {source} is {expected}"))
+    for name in sorted(wanted.keys() - ospf_interfaces.keys()):
+        problems.append((name, f"NetBox `ospf_cost` is {wanted[name]}, but OSPF isn't running on it"))
+    return problems
+
+
+def fetch_ospf_interfaces(device_name: str) -> dict:
+    """{interface: details} for every OSPF interface on an EOS switch, over eAPI."""
+    switch = pyeapi.connect(host=device_name, timeout=20, **get_eapi_connection_parameters())
+    vrfs = switch.enable("show ip ospf interface")[0]["result"]["vrfs"]
+    return {
+        name: details
+        for vrf in vrfs.values()
+        for instance in vrf["instList"].values()
+        for name, details in instance["interfaces"].items()
+    }
+
+
+def check_ospf_costs(netbox: pynetbox.core.api.Api) -> None:
+    # NetBox is where a cost is decided: the portal's failure model (design doc 021) and the EOS
+    # template read it. A wrong cost on an idle link otherwise shows only when something fails.
+    print("[!!] Check that OSPF costs on the switches match NetBox")
+    switches = [
+        d.name
+        for d in netbox.dcim.devices.filter(role="peering_switch", status="active")
+        if d.device_type.manufacturer.slug == "arista"
+    ]
+    wanted = defaultdict(dict)
+    for interface in netbox.dcim.interfaces.filter(cf_ospf_cost__empty="false"):
+        wanted[interface.device.name][interface.name] = interface.custom_fields["ospf_cost"]
+
+    def problems(name):
+        try:
+            return ospf_cost_problems(wanted[name], fetch_ospf_interfaces(f"{name}.sfmix.org"))
+        except Exception as e:
+            return [("", f"not checked, couldn't read its OSPF interfaces: {e}")]
+
+    with ThreadPoolExecutor(8) as pool:
+        for name, found in zip(switches, pool.map(problems, switches)):
+            for interface, message in found:
+                print(f"{interface} on device {name}: {message}" if interface else f"{name}: {message}")
+
+
 def netbox_lint(operator_config: Dict[str, str]) -> None:
     netbox = netbox_client(operator_config)
     check_peering_lan_ip_tags(netbox=netbox)
@@ -423,6 +489,7 @@ def netbox_lint(operator_config: Dict[str, str]) -> None:
     check_participant_has_ips(netbox=netbox)
     check_ixp_participant_ip_tenant(netbox=netbox)
     check_site_metadata(netbox=netbox)
+    check_ospf_costs(netbox=netbox)
 
 
 if __name__ == "__main__":

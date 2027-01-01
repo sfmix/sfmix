@@ -164,9 +164,9 @@ links table, switches and ports to NetBox.
 - Topology: the snapshot's `backbone` list, every traced link between two IXP switches, intra-site links included,
   AS40271 routers left out. A link whose ends report LLDP but not each other is left out and listed.
 - Cost: the port's `ospf_cost` in NetBox, per direction, else OSPF auto-cost from the link speed, reference bandwidth
-  3.2 Tbps (400G = 8, 100G = 32). NetBox is where a cost is decided: the EOS template renders the same field. Nothing
-  compares it with the switches yet. A cost set only on a switch shows up as a predicted-against-actual gap if it moves
-  traffic, but not on a link that is idle until something fails.
+  3.2 Tbps (400G = 8, 100G = 32). NetBox is where a cost is decided: the EOS template renders the same field.
+  `scripts/netbox_ix_lint.py`, run by hand, compares it with the switches. Without that, a cost set only on a switch
+  shows up as a predicted-against-actual gap if it moves traffic, but not on a link that is idle until something fails.
 - Demand: `sum by (src, dst)` of the 5-minute rate, so every VNI together. Each pair is scaled up by the destination
   switch's datagram loss from the sequence gaps, since that is where `sflow-demand` counts it.
 - Cases: nothing failed, each link, each circuit, each shared-risk group or open proposal, each switch. No line
