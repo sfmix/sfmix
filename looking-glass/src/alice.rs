@@ -51,11 +51,19 @@ pub fn is_source_id(s: &str) -> bool {
 #[derive(Debug, Error)]
 pub enum AliceError {
     #[error("Alice is unreachable: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
+    #[error("Alice did not answer in time")]
+    Timeout,
     #[error("Alice answered {0}")]
     Status(reqwest::StatusCode),
     #[error("not an Alice store endpoint: {0}")]
     NotAllowed(String),
+}
+
+impl From<reqwest::Error> for AliceError {
+    fn from(e: reqwest::Error) -> Self {
+        if e.is_timeout() { Self::Timeout } else { Self::Http(e) }
+    }
 }
 
 /// One source as Alice's config lists it.
@@ -520,6 +528,17 @@ pub fn community_names<'a>(routes: impl IntoIterator<Item = &'a Route>, names: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_slow_answer_is_a_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Accept and never answer.
+        let _held = tokio::spawn(async move { listener.accept().await });
+        let http = reqwest::Client::builder().timeout(Duration::from_millis(100)).build().unwrap();
+        let err = http.get(format!("http://{addr}/")).send().await.unwrap_err();
+        assert!(matches!(AliceError::from(err), AliceError::Timeout));
+    }
 
     #[test]
     fn only_store_endpoints_are_allowed() {
