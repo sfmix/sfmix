@@ -149,19 +149,19 @@ invalid     = {{ arouteserver_rs_asn }}:1000:4
 # 0:* = do not redistribute to AS$1
 #
 0:* = Do not announce to peer AS$1
-{{ arouteserver_rs_asn }}:0:* = Do not announce to peer AS$1
+{{ arouteserver_rs_asn }}:0:* = Do not announce to peer AS$2
 {{ arouteserver_rs_asn }}:* = Announce to peer AS$1
-{{ arouteserver_rs_asn }}:1:* = Announce to peer AS$1
+{{ arouteserver_rs_asn }}:1:* = Announce to peer AS$2
 65511:* = Prepend 1x to AS$1
-{{ arouteserver_rs_asn }}:101:* = Prepend 1x to AS$1
+{{ arouteserver_rs_asn }}:101:* = Prepend 1x to AS$2
 65512:* = Prepend 2x to AS$1
-{{ arouteserver_rs_asn }}:102:* = Prepend 2x to AS$1
+{{ arouteserver_rs_asn }}:102:* = Prepend 2x to AS$2
 65513:* = Prepend 3x to AS$1
-{{ arouteserver_rs_asn }}:103:* = Prepend 3x to AS$1
+{{ arouteserver_rs_asn }}:103:* = Prepend 3x to AS$2
 65281:* = Add NO_EXPORT to peer AS$1
-{{ arouteserver_rs_asn }}:65281:* = Add NO_EXPORT to peer AS$1
+{{ arouteserver_rs_asn }}:65281:* = Add NO_EXPORT to peer AS$2
 65282:* = Add NO_ADVERTISE to peer AS$1
-{{ arouteserver_rs_asn }}:65282:* = Add NO_ADVERTISE to peer AS$1
+{{ arouteserver_rs_asn }}:65282:* = Add NO_ADVERTISE to peer AS$2
 #
 65520:0 = Generic Rejection
 {{ arouteserver_rs_asn }}:65520:0 = Generic Rejection
