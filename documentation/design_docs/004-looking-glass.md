@@ -1,6 +1,6 @@
 # 004 — Multi-Purpose Looking Glass Service
 
-Status: implemented. Routing data and health checks are built and not yet deployed (see [Rollout](#rollout)). `looking-glass/README.md` documents what is built.
+Status: implemented. Routing data and health checks are in production (see [Rollout](#rollout)). `looking-glass/README.md` documents what is built.
 
 ## Overview
 
@@ -346,7 +346,7 @@ The device backend, all frontends and authentication are in production. Routing 
 5. **One consumer path.** The portal reads sessions and parity from the looking glass, and drops `alice_client.py` and its own parity code. Its public pages call without a user, so it needs a service identity and its own rate limit first.
 6. **Other operators' communities (R4).** Names for other ASNs' published communities, added as they are curated. Needs no code beyond R3.
 
-Phases 1–4 are built (2027-01-01). The covering mode is merged into our Alice fork's `jof/sfmix` and offered upstream; until Alice is redeployed with it, `show route` matches prefixes as text. Sessions, parity and filtered routes were checked against production Alice's store from a workstation. The phase checks run after deploying Alice and the looking glass.
+Phases 1–4 are in production (2027-01-01), with Alice running our fork's `jof/sfmix`, which carries the covering mode; the mode is offered upstream. Checked live over the CLI: covering lookups for an IPv4 and an IPv6 address on both route servers, `show bgp sessions` with its `down` and `mismatch` views, filtered routes with reject reasons, and the anonymous view of `show health`. The REST endpoints refuse callers without a login. Still to check: parity against the portal for every participant, REST and MCP with a login, and birdwatcher and bgplgd request rates.
 
 Tests use synthetic participants in Alice's response format.
 
