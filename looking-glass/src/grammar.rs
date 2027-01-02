@@ -168,16 +168,17 @@ fn resolve_completions(
         .map(|k| k.as_str())
         .collect();
 
-    match try_abbrev(tokens[0], &keywords) {
-        Some(matched) => {
-            let node = &children[matched];
-            if let Some(ref ch) = node.children {
-                resolve_completions(ch, &tokens[1..], node.command.is_some())
-            } else {
-                vec![("<cr>".to_string(), "Execute command".to_string())]
-            }
-        }
-        None => vec![],
+    // A keyword first, else the argument slot that takes the word, as in walk_parse.
+    let node = match try_abbrev(tokens[0], &keywords) {
+        Some(matched) => &children[matched],
+        None => match arg_child(children, tokens[0]) {
+            Some(node) => node,
+            None => return vec![],
+        },
+    };
+    match node.children {
+        Some(ref ch) => resolve_completions(ch, &tokens[1..], node.command.is_some()),
+        None => vec![("<cr>".to_string(), "Execute command".to_string())],
     }
 }
 
@@ -640,6 +641,19 @@ mod tests {
         for want in ["status", "<asn>", "<port>", "<cr>"] {
             assert!(c.iter().any(|k| k == want), "missing {want} in {c:?}");
         }
+    }
+
+    #[test]
+    fn completions_continue_past_an_argument() {
+        let keywords = |tokens: &[&str], partial| -> Vec<String> {
+            get_completions(tokens, partial).into_iter().map(|c| c.keyword).collect()
+        };
+        assert_eq!(keywords(&["show", "bgp", "routes", "64496"], ""), ["filtered", "<cr>"]);
+        assert_eq!(keywords(&["sh", "bgp", "ro", "AS64496"], "f"), ["filtered", "<cr>"]);
+        assert_eq!(keywords(&["show", "route", "192.0.2.0/24"], ""), ["detail", "<cr>"]);
+        assert_eq!(keywords(&["show", "health", "64496"], ""), ["<cr>"]);
+        assert!(keywords(&["show", "bgp", "routes", "not-an-asn"], "").is_empty());
+        assert_eq!(tab_complete(&["show", "bgp", "routes", "64496"], "fil").as_deref(), Some("tered "));
     }
 
     // --- Abbreviation tests ---
