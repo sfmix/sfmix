@@ -61,6 +61,7 @@
       - "{{ alice_theme_directory }}:{{ alice_theme_directory }}"
       - "{{ alice_snapshots_directory }}:{{ alice_snapshots_directory }}"
     user: nobody
+    env: "{{ alice_environment }}"
     command: "alice-lg -config {{ alice_config_file }}"
 
 - name: "Create a dhparams file"

@@ -23,6 +23,15 @@ postgresql_users:
 alice_git_repo_version: "jof/sfmix"
 alice_git_repo_url: "https://github.com/jof/alice-lg.git"
 
+# Alice sets GOGC=10 unless GOGC is set (UPSTREAM.md). At 10, a CPU profile
+# showed 72% of its CPU in the garbage collector: the live heap is ~0.7 GB
+# between refreshes and peaks at ~2.4 GB during one. GOGC=100 collects far less
+# often; GOMEMLIMIT is a soft cap that makes the GC work harder instead of
+# growing past it, well below the VM's 7.9 GB (it was OOM-killed on 3 GB).
+alice_environment:
+  GOGC: "100"
+  GOMEMLIMIT: "4500MiB"
+
 alice_theme_repo_url: https://github.com/sfmix/alice-theme
 alice_theme_repo_version: sfmix
 
