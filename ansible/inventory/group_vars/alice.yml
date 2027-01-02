@@ -18,8 +18,8 @@ postgresql_users:
 # requests still waiting upstream, listed in its UPSTREAM.md (with how the branch
 # is kept). Merge into it, never rebase or force-push it. Drop this override once
 # everything in UPSTREAM.md has landed upstream. Rollback: the
-# sfmix-deployed-<date> tags, also kept as images on the host. 2026-11-05 is the build before snapshots, and ignores the snapshot
-# settings in alice.conf.
+# sfmix-deployed-<date> tags, also kept as images on the host. 2026-11-05 is the
+# build before snapshots, and ignores the snapshot settings in alice.conf.
 alice_git_repo_version: "jof/sfmix"
 alice_git_repo_url: "https://github.com/jof/alice-lg.git"
 
