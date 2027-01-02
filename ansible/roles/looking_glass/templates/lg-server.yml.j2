@@ -115,6 +115,14 @@ metrics:
   max_ports: {{ looking_glass_metrics_max_ports | default(16) }}
 {% endif %}
 
+{% if looking_glass_alice_url is defined %}
+
+# Routes and BGP sessions (design doc 004): read from Alice's store only.
+alice:
+  url: "{{ looking_glass_alice_url }}"
+  route_servers: {{ looking_glass_alice_route_servers | to_json }}
+{% endif %}
+
 rate_limits:
   global:
     max_concurrent: 10
@@ -124,3 +132,7 @@ rate_limits:
     commands_per_minute: 20
   per_user:
     commands_per_minute: 10
+  # Routing commands; max_concurrent also caps Alice requests in flight.
+  routing:
+    max_concurrent: 4
+    commands_per_minute: 120

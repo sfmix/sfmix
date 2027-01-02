@@ -1,6 +1,6 @@
 # 004 — Multi-Purpose Looking Glass Service
 
-Status: implemented, except routing data and health checks (see [Rollout](#rollout)). `looking-glass/README.md` documents what is built.
+Status: implemented. Routing data and health checks are built and not yet deployed (see [Rollout](#rollout)). `looking-glass/README.md` documents what is built.
 
 ## Overview
 
@@ -191,16 +191,16 @@ Command translation: `looking-glass/src/backend/arista_eos.rs`, `looking-glass/s
 
 ### 6. Routing Backend (Alice)
 
-lg-server has one Alice client (`src/alice.rs`, configured by `alice: { url, route_servers }`) and no clients for individual route-server platforms.
+lg-server has one Alice client (`src/alice.rs`, configured by `alice: { url, route_servers }`) and no clients for individual route-server platforms. `route_servers` are searched by default and compared for parity; another source, such as the collector, is searched by name (`show route <prefix> @looking_glass`).
 
 #### Queries
 
-- **Only what Alice answers from its store**: `/lookup/prefix`, `/lookup/neighbors`, `/routeservers/<id>/neighbors` and `/config`. The per-neighbor `/routes/*` endpoints, including "not exported", query a route server live and are never used (R9); a test holds this. While Alice's store is loading after a restart, its neighbors endpoint also falls back to a live query, so lg-server checks `/status` first.
+- **Only what Alice answers from its store or config**: `/lookup/prefix`, `/lookup/neighbors`, `/routeservers/<id>/neighbors`, `/routeservers` and `/config`. The per-neighbor `/routes/*` endpoints, including "not exported", query a route server live and are never used (R9); the client refuses any other path, and a test with a stand-in Alice checks every request the commands make. While Alice's store is loading after a restart, its neighbors endpoint also falls back to a live query, so lg-server first reads the neighbor store's status (`/lookup/neighbors` without a filter matches no neighbor and returns just that) and skips a source that is not loaded.
 - **Covering prefixes**: Alice's lookup compares strings, so an address inside an announced /24 finds nothing. Trying every length from lg-server would be up to 33 scans of the store (129 for IPv6). Alice gets a "covering" mode on `/lookup/prefix` instead, one scan, on our fork and offered upstream.
 - **Routes of an ASN**: `/lookup/prefix?q=AS<n>&asns=<n>&sources=<rs>`. `asns` is needed because `q` also matches neighbor descriptions. Alice returns pages of 250; the answer shows the total and one page.
-- **Platform differences end in the client**: "up" is `up` on BIRD and `established` on OpenBGPD. OpenBGPD reports 0 accepted routes through Alice, so accepted counts come from the route totals.
+- **Platform differences end in the client**: "up" is `up` on BIRD and `established` on OpenBGPD. OpenBGPD reports 0 accepted routes through Alice, so its accepted count is received minus filtered.
 - **Parity** between route servers (R6, R8) compares session state and received counts, with the tolerances the portal uses (`_compute_rs_parity`).
-- **Names** for communities and reject reasons come from Alice's `/config`, so they are maintained in one place.
+- **Names** for communities and reject reasons come from Alice's `/config`, so they are maintained in one place. So do the communities that carry each RPKI state. A route often carries a reject code both as a standard and as a large community; each reason is shown once.
 
 #### Caching
 
@@ -345,6 +345,8 @@ The device backend, all frontends and authentication are in production. Routing 
 4. **Health (R7).** `show health` and `participant_health`.
 5. **One consumer path.** The portal reads sessions and parity from the looking glass, and drops `alice_client.py` and its own parity code. Its public pages call without a user, so it needs a service identity and its own rate limit first.
 6. **Other operators' communities (R4).** Names for other ASNs' published communities, added as they are curated. Needs no code beyond R3.
+
+Phases 1–4 are built (2027-01-01). The covering mode is merged into our Alice fork's `jof/sfmix` and offered upstream; until Alice is redeployed with it, `show route` matches prefixes as text. Sessions, parity and filtered routes were checked against production Alice's store from a workstation. The phase checks run after deploying Alice and the looking glass.
 
 Tests use synthetic participants in Alice's response format.
 

@@ -23,16 +23,6 @@ A brainstorm of feature ideas and enhancements for the SFMIX Looking Glass. Thes
 
 ## Health & Diagnostics
 
-### `show healthcheck [AS]`
-A summary view for a participant (default: own ASN), showing:
-- Number of ports connected and speed
-- Recent interface errors
-- dBm levels vs thresholds (flag out-of-spec)
-- MAC addresses learned
-- Route server session status (up/down)
-- Route collector session status
-- Recent port security triggers (if any)
-
 ### `show optics thresholds`
 Explain *why* a port is flagged red or orange — show the actual thresholds and current values side-by-side.
 

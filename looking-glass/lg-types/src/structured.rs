@@ -473,6 +473,14 @@ pub enum CommandOutput {
     NetboxStatus(String),
     /// Device state cache status (local resource, no device dispatch).
     DeviceCacheStatus(String),
+    /// Routes covering an address or prefix (from Alice).
+    RouteLookup(crate::routing::RouteLookup),
+    /// BGP sessions of route servers and collectors (from Alice).
+    BgpSessions(crate::routing::BgpSessions),
+    /// One network's routes per source (from Alice).
+    BgpRoutes(crate::routing::BgpRoutes),
+    /// One network's health check: ports, LAN and routing.
+    Health(crate::routing::HealthReport),
     /// Device-level error (e.g. SSH failure, timeout).
     Error(String),
 }

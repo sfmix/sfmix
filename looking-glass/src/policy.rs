@@ -99,6 +99,9 @@ impl PolicyEngine {
                         "show participants".to_string(),
                         "show arp".to_string(),
                         "show ipv6 neighbors".to_string(),
+                        "show route".to_string(),
+                        "show bgp *".to_string(),
+                        "show health".to_string(),
                         "ping *".to_string(),
                         "traceroute *".to_string(),
                     ],
@@ -168,9 +171,11 @@ impl PolicyEngine {
             }
         }
 
-        // ASN-filtered commands (show interface <asn>, show optics <asn>)
-        // require auth + ownership, same as port-scoped commands.
-        if let Some(asn) = command.filter_asn {
+        // ASN-filtered port commands (show interface <asn>, show optics
+        // <asn>) ask for that network's ports, so they require auth +
+        // ownership. Routing data is public for every ASN; `show health`
+        // hides its port parts from non-owners itself.
+        if let Some(asn) = command.filter_asn.filter(|_| !command.resource.is_routing()) {
             if let Some(decision) = self.check_participant_asn(identity, participants, asn) {
                 return decision;
             }
@@ -299,6 +304,10 @@ fn command_to_match_string(command: &Command) -> String {
         Resource::DeviceCache => return "show device-cache".to_string(),
         Resource::Arp => "arp",
         Resource::IPv6Neighbors => "ipv6 neighbors",
+        Resource::RouteLookup | Resource::RouteLookupDetail => "route",
+        Resource::BgpSessions | Resource::BgpSessionsDown | Resource::BgpSessionsMismatch => "bgp sessions",
+        Resource::BgpRoutes | Resource::BgpRoutesFiltered => "bgp routes",
+        Resource::Health => "health",
     };
     format!("{verb} {resource}")
 }
@@ -386,6 +395,45 @@ mod tests {
 
         let command = parse_command("show optics").unwrap();
         assert_eq!(engine.evaluate(&command, &identity, &participants), PolicyDecision::Allow);
+    }
+
+    // --- Routing: an ASN filter does not ask for ownership ---
+
+    #[test]
+    fn test_anon_allowed_routing_for_any_asn() {
+        let engine = PolicyEngine::default_public();
+        let participants = test_participants();
+        for line in [
+            "show route 192.0.2.77",
+            "show route 192.0.2.0/24 detail",
+            "show bgp sessions 64500",
+            "show bgp sessions AS64999",
+            "show bgp sessions down",
+            "show bgp sessions mismatch",
+            "show bgp routes 64500",
+            "show bgp routes 64500 filtered",
+            "show health 64500",
+        ] {
+            let command = parse_command(line).unwrap();
+            assert_eq!(engine.evaluate(&command, &Identity::anonymous(), &participants), PolicyDecision::Allow, "{line}");
+        }
+    }
+
+    #[test]
+    fn test_routing_exemption_does_not_open_port_commands() {
+        let engine = PolicyEngine::default_public();
+        let participants = test_participants();
+        let other = Identity::from_oidc_claims("user@peer-b.example.net".to_string(), vec!["as64501".to_string()], "as");
+        for line in ["show interface 64500", "show optics 64500"] {
+            let command = parse_command(line).unwrap();
+            for identity in [Identity::anonymous(), other.clone()] {
+                assert!(
+                    matches!(engine.evaluate(&command, &identity, &participants), PolicyDecision::Deny { .. }),
+                    "{line} for {:?}",
+                    identity.email
+                );
+            }
+        }
     }
 
     // --- ASN-targeted port-scoped commands ---
@@ -476,7 +524,6 @@ mod tests {
             address_family: AddressFamily::IPv4,
             filter_asn: None,
             filter_vlan: None,
-            filter_source: None,
         }
     }
 

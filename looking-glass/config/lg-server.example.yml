@@ -76,6 +76,24 @@ rate_limits:
     commands_per_minute: 10   # sliding window per user/IP-prefix
                               # Authenticated users keyed by email.
                               # Anonymous users keyed by IP prefix (/24 IPv4, /56 IPv6).
+  routing:                    # routing commands (Alice), apart from the device budget
+    max_concurrent: 4         # default: 4; also caps Alice requests in flight
+    commands_per_minute: 120  # default: 120
+
+# ---------------------------------------------------------------------------
+# Routing — routes and BGP sessions, read from Alice-LG
+# ---------------------------------------------------------------------------
+# Only endpoints Alice answers from its store are requested, so looking glass
+# queries never reach a route server. The covering lookup (show route <address>)
+# needs the match=covering mode of Alice's prefix lookup. Omit to disable the
+# routing commands.
+#
+# alice:
+#   url: "https://alice.example.net"
+#   route_servers: ["rs1", "rs2"]   # Alice source ids: searched by default and
+#                                   # compared for parity; other sources
+#                                   # (collectors) are searched by name
+#   timeout_secs: 10                # default: 10
 
 # ---------------------------------------------------------------------------
 # Participants — ASN-to-port mapping for per-ASN access control

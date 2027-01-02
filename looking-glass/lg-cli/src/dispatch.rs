@@ -30,6 +30,14 @@ Available commands:
   show lldp neighbors          LLDP neighbor table
   show participants            IXP participant list
   show participants <asn>      Detail for a specific participant
+  show route <prefix>          Routes covering an address or prefix, on the route servers
+  show route <prefix> detail   The same, with communities in words
+  show bgp sessions <asn>      One network's BGP sessions; do both route servers agree?
+  show bgp sessions down       Route server sessions that are not up
+  show bgp sessions mismatch   Networks whose sessions differ between route servers
+  show bgp routes <asn>        One network's accepted routes per route server
+  show bgp routes <asn> filtered  Its rejected routes, with the reasons
+  show health <asn>            One participant at a glance: ports, LAN, BGP
   show netbox                  NetBox cache status
   ping <destination>           Ping from the looking glass host
   traceroute <destination>     Traceroute from the looking glass host
@@ -43,6 +51,7 @@ Device targeting:
   @<device> anywhere in command   Target a specific device (e.g. show int @switch01.sfo02)
                                   Without @device, commands run on all devices
                                   (ping/traceroute run once, from the looking glass host)
+  show route <prefix> @<source>   Search another Alice source, e.g. the route collector
 ";
 
 /// Service metadata fetched from lg-server at startup, plus the RPC client.
@@ -182,7 +191,8 @@ async fn dispatch_command<W: SessionWriter>(
                 if has_filter && output.is_empty() {
                     continue;
                 }
-                if multi_device {
+                // Answers from lg-server itself ("local") need no device header.
+                if multi_device && r.device != "local" {
                     writer.write_bytes(format::format_device_header(&r.device, color).as_bytes()).await?;
                 }
                 let text = format::render(&output, color);

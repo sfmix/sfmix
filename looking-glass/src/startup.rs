@@ -58,6 +58,17 @@ impl LookingGlass {
             rl.map_or(10, |r| r.per_user.commands_per_minute),
         );
 
+        let routing_limits = rl.map_or_else(crate::config::default_routing_limits, |r| r.routing.clone());
+        let routing_rate_limiter = RateLimiter::new(
+            routing_limits.max_concurrent,
+            routing_limits.commands_per_minute,
+            rl.map_or(10, |r| r.per_user.commands_per_minute),
+        );
+        let alice = cfg.alice.as_ref().map(|a| {
+            info!(url = %a.url, route_servers = ?a.route_servers, "routing commands read Alice");
+            crate::alice::AliceClient::new(a, routing_limits.max_concurrent)
+        });
+
         let device_pool = DevicePool::new(cfg.devices.clone(), &cfg.device_cache);
         info!("Configured devices: {:?}", device_pool.device_names());
         let device_rate_limiter = DeviceRateLimiter::new(
@@ -85,6 +96,12 @@ impl LookingGlass {
             // ND-anomaly event store (SQLite). None when not configured.
             anomaly: cfg.discovered.as_ref().and_then(crate::anomaly::open_from_config),
             anomaly_sensor_url: cfg.discovered.as_ref().map(|d| d.sensor_url.clone()),
+            alice,
+            routing_rate_limiter,
+            metrics: cfg.metrics.clone().map(|m| {
+                info!(prometheus = %m.prometheus_url, "metrics RPC enabled");
+                Arc::new(crate::metrics::MetricsService::new(m))
+            }),
         }
     }
 

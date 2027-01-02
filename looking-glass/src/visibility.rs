@@ -107,8 +107,13 @@ pub fn filter_visible(
             CommandOutput::OpticsInventory(entries)
         }
         // ARP and IPv6 neighbor tables are public; the rest carry no ports.
-        // Listed rather than `_` so a new variant has to decide.
-        out @ (CommandOutput::Arp(_)
+        // Routing data is public, and a health report is built for its
+        // caller. Listed rather than `_` so a new variant has to decide.
+        out @ (CommandOutput::RouteLookup(_)
+        | CommandOutput::BgpSessions(_)
+        | CommandOutput::BgpRoutes(_)
+        | CommandOutput::Health(_)
+        | CommandOutput::Arp(_)
         | CommandOutput::IPv6Neighbors(_)
         | CommandOutput::Participants(_)
         | CommandOutput::NetboxStatus(_)

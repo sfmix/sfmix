@@ -27,6 +27,10 @@ pub struct Config {
     /// Prometheus source for `/rpc/v1/metrics`; unset disables the endpoint.
     #[serde(default)]
     pub metrics: Option<MetricsConfig>,
+    /// Alice-LG, the source of routes and BGP sessions; unset disables the
+    /// routing commands.
+    #[serde(default)]
+    pub alice: Option<AliceConfig>,
 }
 
 impl Config {
@@ -55,6 +59,25 @@ fn default_rpc_secret_env() -> String {
 
 fn default_rpc_bind() -> String {
     "127.0.0.1:9090".to_string()
+}
+
+/// Alice-LG, read for routes and BGP sessions (design doc 004).
+#[derive(Debug, Clone, Deserialize)]
+pub struct AliceConfig {
+    /// Base URL, e.g. "https://alice.sfmix.org".
+    pub url: String,
+    /// Alice source ids of the route servers: searched by default and
+    /// compared for parity. Other sources (collectors) are searched when
+    /// asked for by name.
+    #[serde(default)]
+    pub route_servers: Vec<String>,
+    /// Per-request HTTP timeout.
+    #[serde(default = "default_alice_timeout")]
+    pub timeout_secs: u64,
+}
+
+fn default_alice_timeout() -> u64 {
+    10
 }
 
 /// Prometheus source for the time-series metrics RPC (`/rpc/v1/metrics`).
@@ -271,9 +294,17 @@ pub struct RateLimitConfig {
     pub global: RateLimitTier,
     pub per_device: RateLimitTier,
     pub per_user: PerUserRateLimit,
+    /// Routing commands (Alice), apart from the device budget.
+    /// `max_concurrent` also caps Alice requests in flight.
+    #[serde(default = "default_routing_limits")]
+    pub routing: RateLimitTier,
 }
 
-#[derive(Debug, Deserialize)]
+pub fn default_routing_limits() -> RateLimitTier {
+    RateLimitTier { max_concurrent: 4, commands_per_minute: 120 }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[allow(dead_code)]
 pub struct RateLimitTier {
     pub max_concurrent: u32,

@@ -12,6 +12,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use lg_client::client::{ExecuteEvent, RpcClient};
+use lg_types::routing::{BgpRoutes, BgpSessions, HealthReport, RouteLookup};
 use lg_types::structured::OpticsInventoryEntry;
 use looking_glass::command::{Command, Resource};
 use looking_glass::config::OidcConfig;
@@ -107,6 +108,7 @@ async fn show<T: Serialize>(
                     "policy_denied" => (StatusCode::FORBIDDEN, e.message),
                     "rate_limited" => (StatusCode::TOO_MANY_REQUESTS, format!("rate limited: {}", e.message)),
                     "bad_request" => (StatusCode::BAD_REQUEST, e.message),
+                    "unavailable" => (StatusCode::SERVICE_UNAVAILABLE, e.message),
                     _ => (StatusCode::INTERNAL_SERVER_ERROR, e.message),
                 };
                 return Err(api_err(status, msg));
@@ -182,6 +184,79 @@ async fn get_arp(State(s): St, Extension(c): Who) -> Devices<Vec<ArpEntry>> {
 
 async fn get_ipv6_neighbors(State(s): St, Extension(c): Who) -> Devices<Vec<ArpEntry>> {
     show(&s, c, Command::show(Resource::IPv6Neighbors), payload!(IPv6Neighbors)).await
+}
+
+// ---------------------------------------------------------------------------
+// Routing (Alice)
+// ---------------------------------------------------------------------------
+
+/// Run a routing command for a logged-in caller and return its one answer.
+/// Routing needs a login on the API: Alice is closed to crawlers, and an open
+/// routing API here would be the way around that (design doc 004).
+async fn routing<T: Serialize>(
+    state: &HttpState,
+    caller: Caller,
+    command: Command,
+    extract: impl Fn(CommandOutput) -> Option<T>,
+) -> Result<Json<T>, ApiErr> {
+    if !caller.identity.authenticated {
+        return Err(api_err(StatusCode::UNAUTHORIZED, "routing endpoints require a Bearer token"));
+    }
+    let Json(results) = show(state, caller, command, extract).await?;
+    results
+        .into_iter()
+        .find_map(|r| r.data)
+        .map(Json)
+        .ok_or_else(|| api_err(StatusCode::BAD_GATEWAY, "no answer from lg-server"))
+}
+
+#[derive(Debug, Deserialize)]
+struct RouteLookupQuery {
+    q: String,
+    source: Option<String>,
+    #[serde(default)]
+    detail: bool,
+}
+
+/// `?q=<address or prefix>`, optional `&source=<alice source>` and `&detail=true`.
+async fn get_route_lookup(State(s): St, Extension(c): Who, Query(q): Query<RouteLookupQuery>) -> Result<Json<RouteLookup>, ApiErr> {
+    let resource = if q.detail { Resource::RouteLookupDetail } else { Resource::RouteLookup };
+    let cmd = Command { target: Some(q.q), device: q.source, ..Command::show(resource) };
+    routing(&s, c, cmd, payload!(RouteLookup)).await
+}
+
+async fn get_bgp_sessions(State(s): St, Extension(c): Who, Path(asn): Path<u32>) -> Result<Json<BgpSessions>, ApiErr> {
+    let cmd = Command { filter_asn: Some(asn), ..Command::show(Resource::BgpSessions) };
+    routing(&s, c, cmd, payload!(BgpSessions)).await
+}
+
+async fn get_bgp_sessions_down(State(s): St, Extension(c): Who) -> Result<Json<BgpSessions>, ApiErr> {
+    routing(&s, c, Command::show(Resource::BgpSessionsDown), payload!(BgpSessions)).await
+}
+
+async fn get_bgp_sessions_mismatch(State(s): St, Extension(c): Who) -> Result<Json<BgpSessions>, ApiErr> {
+    routing(&s, c, Command::show(Resource::BgpSessionsMismatch), payload!(BgpSessions)).await
+}
+
+#[derive(Debug, Deserialize)]
+struct BgpRoutesQuery {
+    #[serde(default)]
+    filtered: bool,
+}
+
+/// One network's routes per route server; `?filtered=true` for the rejected ones.
+async fn get_bgp_routes(
+    State(s): St,
+    Extension(c): Who,
+    Path(asn): Path<u32>,
+    Query(q): Query<BgpRoutesQuery>,
+) -> Result<Json<BgpRoutes>, ApiErr> {
+    let resource = if q.filtered { Resource::BgpRoutesFiltered } else { Resource::BgpRoutes };
+    routing(&s, c, Command { filter_asn: Some(asn), ..Command::show(resource) }, payload!(BgpRoutes)).await
+}
+
+async fn get_health(State(s): St, Extension(c): Who, Path(asn): Path<u32>) -> Result<Json<HealthReport>, ApiErr> {
+    routing(&s, c, Command { filter_asn: Some(asn), ..Command::show(Resource::Health) }, payload!(Health)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +472,12 @@ pub fn router(state: HttpState) -> Router {
         .route("/api/v1/mac-address-table", get(get_mac_address_table))
         .route("/api/v1/arp", get(get_arp))
         .route("/api/v1/ipv6/neighbors", get(get_ipv6_neighbors))
+        .route("/api/v1/routes/lookup", get(get_route_lookup))
+        .route("/api/v1/bgp/sessions/down", get(get_bgp_sessions_down))
+        .route("/api/v1/bgp/sessions/mismatch", get(get_bgp_sessions_mismatch))
+        .route("/api/v1/bgp/sessions/{asn}", get(get_bgp_sessions))
+        .route("/api/v1/bgp/routes/{asn}", get(get_bgp_routes))
+        .route("/api/v1/health/{asn}", get(get_health))
         .route("/api/v1/participants", proxy("/rpc/v1/participants"))
         // IX-F Member Export; PeeringDB imports this.
         .route("/api/v1/participants.json", public_export("/rpc/v1/participants.json"))

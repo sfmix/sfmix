@@ -17,8 +17,6 @@ pub struct Command {
     pub filter_asn: Option<u32>,
     /// Filter output to this VLAN ID (show mac address-table).
     pub filter_vlan: Option<String>,
-    /// Filter to a specific BGP source name (show bgp routes).
-    pub filter_source: Option<String>,
 }
 
 /// Parse an Autonomous System Number from user input.
@@ -108,6 +106,22 @@ pub enum Resource {
     NdEventDetail,
     /// Listing of captured evidence pcaps with metadata (no packet bytes).
     NdEvidence,
+    /// Routes covering an address or prefix (`target`), from Alice.
+    RouteLookup,
+    /// The same, with communities and the other route attributes.
+    RouteLookupDetail,
+    /// Every BGP session of one network (`filter_asn`), on every source.
+    BgpSessions,
+    /// Route server sessions that are not up.
+    BgpSessionsDown,
+    /// Networks whose sessions differ between route servers.
+    BgpSessionsMismatch,
+    /// One network's (`filter_asn`) imported routes per route server.
+    BgpRoutes,
+    /// One network's filtered routes per route server, with the reasons.
+    BgpRoutesFiltered,
+    /// One network's (`filter_asn`) health: ports, LAN and routing.
+    Health,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -132,6 +146,25 @@ impl Resource {
     }
 }
 
+impl Resource {
+    /// Whether Alice answers this resource (wholly, or in part for health).
+    /// Routing data is public for every ASN, so an ASN filter on these does
+    /// not ask for ownership.
+    pub fn is_routing(&self) -> bool {
+        matches!(
+            self,
+            Resource::RouteLookup
+                | Resource::RouteLookupDetail
+                | Resource::BgpSessions
+                | Resource::BgpSessionsDown
+                | Resource::BgpSessionsMismatch
+                | Resource::BgpRoutes
+                | Resource::BgpRoutesFiltered
+                | Resource::Health
+        )
+    }
+}
+
 impl Command {
     /// A command with no target, device or filters (IPv4).
     pub fn new(verb: Verb, resource: Resource) -> Self {
@@ -143,7 +176,6 @@ impl Command {
             address_family: AddressFamily::IPv4,
             filter_asn: None,
             filter_vlan: None,
-            filter_source: None,
         }
     }
 

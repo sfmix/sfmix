@@ -151,6 +151,54 @@ commands:
             accepts: asn
             help: Filter events to a specific participant ASN (e.g. 64496, AS64496)
             command: { verb: show, resource: nd_events, filter_asn: "$arg" }
+      route:
+        help: Routes covering an address or prefix, on the route servers (@<source> for another Alice source)
+        children:
+          _arg:
+            name: "<prefix>"
+            help: IP address or prefix (e.g. 192.0.2.77, 2001:db8::/32)
+            command: { verb: show, resource: route_lookup, target: "$arg" }
+            children:
+              detail:
+                help: With communities in words and the other route attributes
+                command: { verb: show, resource: route_lookup_detail, target: "$arg" }
+      bgp:
+        help: Route server BGP sessions and routes
+        children:
+          sessions:
+            help: BGP sessions on the route servers and collectors
+            children:
+              _asn:
+                name: "<asn>"
+                accepts: asn
+                help: One network's sessions, and whether both route servers agree (e.g. 64496, AS64496)
+                command: { verb: show, resource: bgp_sessions, filter_asn: "$arg" }
+              down:
+                help: Route server sessions that are not up
+                command: { verb: show, resource: bgp_sessions_down }
+              mismatch:
+                help: Networks whose sessions differ between route servers
+                command: { verb: show, resource: bgp_sessions_mismatch }
+          routes:
+            help: One network's routes on each route server
+            children:
+              _asn:
+                name: "<asn>"
+                accepts: asn
+                help: The network's accepted routes (e.g. 64496, AS64496)
+                command: { verb: show, resource: bgp_routes, filter_asn: "$arg" }
+                children:
+                  filtered:
+                    help: The routes the route servers rejected, with the reasons
+                    command: { verb: show, resource: bgp_routes_filtered, filter_asn: "$arg" }
+      health:
+        help: One participant's connection at a glance, problems first
+        children:
+          _asn:
+            name: "<asn>"
+            accepts: asn
+            help: Participant ASN (e.g. 64496, AS64496)
+            command: { verb: show, resource: health, filter_asn: "$arg" }
       netbox:
         help: NetBox cache status
         command: { verb: show, resource: netbox_cache }

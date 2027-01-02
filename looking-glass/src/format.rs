@@ -47,7 +47,7 @@ fn apply_style(table: &mut tabled::Table, mode: ColorMode) {
 
 /// Render a table: a bold header row, then `rows`, bordered for `mode`, with
 /// a trailing newline.
-fn table<R: IntoIterator<Item = String>>(headers: &[&str], rows: impl IntoIterator<Item = R>, mode: ColorMode) -> String {
+pub(crate) fn table<R: IntoIterator<Item = String>>(headers: &[&str], rows: impl IntoIterator<Item = R>, mode: ColorMode) -> String {
     let mut builder = Builder::default();
     builder.push_record(headers.iter().map(|h| bold_str(h, mode)));
     for row in rows {
@@ -82,7 +82,7 @@ fn color_errors(v: u64, mode: ColorMode) -> String {
 /// Per-media-type RX power specs: (rx_min_bad, rx_min_warn, rx_max_warn, rx_max_bad).
 /// Sources: IEEE 802.3 per-lane receiver sensitivity and overload points.
 /// Warn zone is ~1.5 dB inside the bad boundary on each side.
-fn optic_rx_spec(media_type: &str) -> (f64, f64, f64, f64) {
+pub(crate) fn optic_rx_spec(media_type: &str) -> (f64, f64, f64, f64) {
     match media_type {
         // 1G
         "1000BASE-T"  => (-30.0, -30.0, 30.0, 30.0), // copper — always ok
@@ -695,6 +695,10 @@ pub fn render(output: &CommandOutput, color: ColorMode) -> String {
         CommandOutput::Participants(s) => s.clone(),
         CommandOutput::NetboxStatus(s) => s.clone(),
         CommandOutput::DeviceCacheStatus(s) => s.clone(),
+        CommandOutput::RouteLookup(l) => crate::routing_format::render_route_lookup(l, color),
+        CommandOutput::BgpSessions(s) => crate::routing_format::render_bgp_sessions(s, color),
+        CommandOutput::BgpRoutes(r) => crate::routing_format::render_bgp_routes(r, color),
+        CommandOutput::Health(h) => crate::routing_format::render_health(h, color),
         CommandOutput::Error(e) => match color {
             ColorMode::Plain => format!("Error: {e}\n"),
             _ => format!("{}\n", format!("Error: {e}").red()),

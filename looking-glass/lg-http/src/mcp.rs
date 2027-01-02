@@ -106,6 +106,52 @@ pub fn router(state: HttpState, ct: tokio_util::sync::CancellationToken, network
 // --- Tool parameter types ---
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct RouteLookupParams {
+    /// IP address or prefix (e.g. "192.0.2.77", "2001:db8::/32").
+    prefix: String,
+    /// Search this Alice source instead of the route servers, e.g. the route
+    /// collector ("looking_glass").
+    #[serde(default)]
+    source: Option<String>,
+    /// Include communities (in words), origin, local pref and MED.
+    #[serde(default)]
+    detail: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum SessionsView {
+    /// Route server sessions that are not up, for every network.
+    Down,
+    /// Networks whose sessions differ between the route servers.
+    Mismatch,
+}
+
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+struct BgpSessionsParams {
+    /// One network's sessions on every route server and collector, with
+    /// whether both route servers agree.
+    #[serde(default)]
+    asn: Option<u32>,
+    /// Instead of asn: every down session, or every network that differs.
+    #[serde(default)]
+    view: Option<SessionsView>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+struct ParticipantRoutesParams {
+    /// Network ASN (e.g. 64496).
+    asn: u32,
+    /// The routes the route servers rejected, with the reason, instead of the
+    /// accepted ones.
+    #[serde(default)]
+    filtered: Option<bool>,
+}
+
+/// Rows of routes an MCP answer carries per source; totals are kept.
+const MCP_MAX_ROUTES: usize = 50;
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 struct InterfaceParams {
     /// Device hostname (e.g. "switch01.sjc01.sfmix.org")
     device: String,
@@ -339,6 +385,14 @@ impl McpHandler {
                     if let (CommandOutput::Optics(entries), false) = (&mut output, include_empty) {
                         entries.retain(|e| e.dom_supported && !e.lanes.is_empty());
                     }
+                    // Compact answers: a page of routes, with the totals.
+                    match &mut output {
+                        CommandOutput::RouteLookup(l) => l.routes.truncate(MCP_MAX_ROUTES),
+                        CommandOutput::BgpRoutes(b) => {
+                            b.by_source.iter_mut().for_each(|s| s.routes.truncate(MCP_MAX_ROUTES))
+                        }
+                        _ => {}
+                    }
                     let text = render(&output, ColorMode::Plain);
                     block(&mut blocks, &r.device).push_str(&text);
                 }
@@ -355,6 +409,7 @@ impl McpHandler {
                             format!("rate limited: {}", e.message),
                             None,
                         )),
+                        "bad_request" => Err(McpError::invalid_params(e.message, None)),
                         _ => Err(McpError::internal_error(e.message, None)),
                     };
                 }
@@ -646,6 +701,45 @@ impl McpHandler {
         .await
     }
 
+    #[tool(description = "Who announces an address or prefix at the exchange: the routes covering it on the \
+        route servers, most specific first, with peer, AS path, next hop, RPKI state and whether the route server \
+        accepted it (and why not). Every answer says when each route server's data was refreshed.")]
+    async fn route_lookup(&self, Parameters(p): Parameters<RouteLookupParams>) -> Result<CallToolResult, McpError> {
+        let resource = if p.detail.unwrap_or(false) { Resource::RouteLookupDetail } else { Resource::RouteLookup };
+        self.run(Command { target: Some(p.prefix), device: p.source, ..Command::show(resource) }, true).await
+    }
+
+    #[tool(description = "BGP sessions on the route servers. With asn: that network's sessions on every route \
+        server and collector (state, uptime, received/accepted/filtered counts) and whether both route servers \
+        agree. With view=down: every route server session that is not up. With view=mismatch: every participant \
+        whose sessions differ between the route servers.")]
+    async fn bgp_sessions(&self, Parameters(p): Parameters<BgpSessionsParams>) -> Result<CallToolResult, McpError> {
+        let cmd = match (p.asn, p.view) {
+            (Some(asn), None) => Command { filter_asn: Some(asn), ..Command::show(Resource::BgpSessions) },
+            (None, Some(SessionsView::Down)) => Command::show(Resource::BgpSessionsDown),
+            (None, Some(SessionsView::Mismatch)) => Command::show(Resource::BgpSessionsMismatch),
+            _ => return Err(McpError::invalid_params("give either asn or view", None)),
+        };
+        self.run(cmd, true).await
+    }
+
+    #[tool(description = "A network's routes on each route server, with the total per route server and the \
+        first 50. filtered=true lists the rejected routes with the reason in words (e.g. \"RPKI Invalid route\").")]
+    async fn participant_routes(
+        &self,
+        Parameters(p): Parameters<ParticipantRoutesParams>,
+    ) -> Result<CallToolResult, McpError> {
+        let resource = if p.filtered.unwrap_or(false) { Resource::BgpRoutesFiltered } else { Resource::BgpRoutes };
+        self.run(Command { filter_asn: Some(p.asn), ..Command::show(resource) }, true).await
+    }
+
+    #[tool(description = "One participant's connection at a glance, problems first: port state, interface \
+        errors, light levels and learned MACs (own networks and admins only), active LAN events, route server \
+        sessions and filtered routes. Start here to tell a port problem from a BGP problem.")]
+    async fn participant_health(&self, Parameters(p): Parameters<ParticipantParams>) -> Result<CallToolResult, McpError> {
+        self.run(Command { filter_asn: Some(p.asn), ..Command::show(Resource::Health) }, true).await
+    }
+
     #[tool(description = "Ping a destination from the looking glass vantage point.")]
     async fn ping(
         &self,
@@ -682,6 +776,9 @@ impl ServerHandler for McpHandler {
         .with_instructions(format!(
             "Looking Glass for {} — query IXP switch and router state.\n\
              \n\
+             To check one participant, start with {prefix}__participant_health(asn): ports, LAN and BGP \
+             at a glance, problems first.\n\
+             \n\
              Typical workflow to investigate a participant:\n\
              1. {prefix}__show_participants — list all ASNs and names\n\
              2. {prefix}__show_participant_detail(asn) — its ports (device + interface) and peering IPs\n\
@@ -692,6 +789,8 @@ impl ServerHandler for McpHandler {
              {prefix}__link_metrics, {prefix}__peer_traffic\n\
              Fabric-wide state: {prefix}__show_interfaces_status, {prefix}__show_lldp_neighbors, \
              {prefix}__show_peering_vlans\n\
+             Routing (route servers, via Alice): {prefix}__route_lookup, {prefix}__bgp_sessions, \
+             {prefix}__participant_routes\n\
              Connectivity: {prefix}__ping / {prefix}__traceroute",
             self.network_slug,
         ))

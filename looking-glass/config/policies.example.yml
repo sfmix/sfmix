@@ -16,7 +16,9 @@
 #
 # Port ownership is enforced separately by the policy engine regardless
 # of these rules. Even if "show interface *" is allowed, an anonymous
-# user cannot query a participant port.
+# user cannot query a participant port. Routing data ("show route",
+# "show bgp ...") is public for every ASN; "show health" shows its port
+# checks only to the network's own users and admins.
 
 policies:
   # Administrators get full access
@@ -52,6 +54,9 @@ policies:
       - "show ipv6 neighbors"
       - "show mac address-table"
       - "show participants"
+      - "show route"
+      - "show bgp *"
+      - "show health"
       - "ping *"
       - "traceroute *"
 

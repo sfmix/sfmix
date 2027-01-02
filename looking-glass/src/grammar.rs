@@ -218,7 +218,6 @@ pub fn parse_command(input: &str) -> Result<Command, ParseError> {
             address_family: AddressFamily::IPv4,
             filter_asn: None,
             filter_vlan: None,
-            filter_source: None,
         });
     }
 
@@ -390,7 +389,6 @@ fn build_command(tpl: &CommandTemplate, captured_arg: Option<&str>) -> Result<Co
         address_family: tpl.address_family.unwrap_or_default(),
         filter_asn,
         filter_vlan,
-        filter_source: None,
     })
 }
 

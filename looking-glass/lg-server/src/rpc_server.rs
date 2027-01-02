@@ -24,8 +24,6 @@ use looking_glass::structured::DeviceOutput;
 pub struct RpcState {
     pub lg: Arc<LookingGlass>,
     pub rpc_secret: String,
-    /// `None` when no `metrics:` block is configured.
-    pub metrics: Option<Arc<looking_glass::metrics::MetricsService>>,
 }
 
 type St = State<Arc<RpcState>>;
@@ -90,7 +88,7 @@ async fn metrics(
     Json(req): Json<lg_types::metrics::MetricsRequest>,
 ) -> impl IntoResponse {
     use looking_glass::metrics::MetricsError;
-    let Some(svc) = state.metrics.as_ref() else {
+    let Some(svc) = state.lg.metrics.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "metrics are not configured").into_response();
     };
     let _guard = match state.lg.rate_limiter.acquire(&req.rate_key).await {
@@ -135,6 +133,7 @@ async fn execute(State(state): St, Json(req): Json<ExecuteRequest>) -> Response 
                 service::Error::RateLimited(_) => "rate_limited",
                 service::Error::DeviceError(_) => "device_error",
                 service::Error::BadRequest(_) => "bad_request",
+                service::Error::Unavailable(_) => "unavailable",
             };
             let err = ErrorEvent { code: code.to_string(), message: e.to_string() };
             return Sse::new(stream::iter([sse("error", &err), done()])).into_response();
@@ -532,7 +531,7 @@ mod tests {
         let cfg: looking_glass::config::Config =
             serde_yaml::from_str("service: {name: Test LG}\nrpc: {}\n").unwrap();
         let lg = Arc::new(LookingGlass::from_config(&cfg));
-        let state = Arc::new(RpcState { lg: lg.clone(), rpc_secret: SECRET.into(), metrics: None });
+        let state = Arc::new(RpcState { lg: lg.clone(), rpc_secret: SECRET.into() });
         (router(state), lg)
     }
 
@@ -616,5 +615,104 @@ mod tests {
         let events: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("event: ")).collect();
         assert_eq!(events, ["error", "done"], "{text}");
         assert!(text.contains(r#""code":"bad_request""#), "{text}");
+    }
+
+    /// A stand-in Alice that records every path it is asked for.
+    async fn fake_alice() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use axum::extract::RawQuery;
+        use serde_json::json;
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let status = json!({"neighbors": {"initialized": true, "sources": {
+            "rs-a": {"last_refresh": "2027-01-01T00:00:00Z", "state": "READY", "initialized": true},
+            "rs-b": {"last_refresh": "2027-01-01T00:00:00Z", "state": "READY", "initialized": true}}},
+            "routes": {"initialized": true, "sources": {
+            "rs-a": {"last_refresh": "2027-01-01T00:00:00Z", "state": "READY", "initialized": true},
+            "rs-b": {"last_refresh": "2027-01-01T00:00:00Z", "state": "READY", "initialized": true}}}});
+        let neighbor = |rs: &str, state: &str| json!({"address": "203.0.113.10", "asn": 64501, "state": state,
+            "description": "Example Peer", "routes_received": 10, "routes_filtered": 1, "routes_accepted": 9,
+            "uptime": 0, "routeserver_id": rs});
+        let neighbors = json!([neighbor("rs-a", "up"), neighbor("rs-b", "Active")]);
+        let route = json!({"network": "192.0.2.0/24", "state": "imported", "bgp": {"as_path": [64501]},
+            "neighbor": neighbor("rs-a", "up"), "routeserver": {"id": "rs-a"}});
+        let (st, nb) = (status.clone(), neighbors.clone());
+        let app = Router::new()
+            .route("/api/v1/routeservers", axum::routing::get(|| async {
+                Json(json!({"routeservers": [{"id": "rs-a", "name": "A", "type": "bird"},
+                                             {"id": "rs-b", "name": "B", "type": "openbgpd"}]}))
+            }))
+            .route("/api/v1/config", axum::routing::get(|| async { Json(json!({"bgp_communities": {}, "reject_reasons": {}})) }))
+            .route("/api/v1/lookup/neighbors", axum::routing::get(move |RawQuery(q): RawQuery| {
+                let (st, nb) = (st.clone(), nb.clone());
+                async move {
+                    let neighbors = if q.is_some() { nb } else { json!([]) };
+                    Json(json!({"api": {"store_status": st}, "neighbors": neighbors}))
+                }
+            }))
+            .route("/api/v1/routeservers/{id}/neighbors", axum::routing::get(move |Path(id): Path<String>| {
+                let nb = neighbors.clone();
+                async move {
+                    let own: Vec<_> = nb.as_array().unwrap().iter().filter(|n| n["routeserver_id"] == id.as_str()).cloned().collect();
+                    Json(json!({"api": {}, "neighbors": own}))
+                }
+            }))
+            .route("/api/v1/lookup/prefix", axum::routing::get(move || {
+                let (st, route) = (status.clone(), route.clone());
+                async move {
+                    Json(json!({"api": {"store_status": st},
+                        "imported": {"routes": [route], "pagination": {"total_results": 1}},
+                        "filtered": {"routes": [], "pagination": {"total_results": 0}}}))
+                }
+            }));
+        let record = seen.clone();
+        let app = app.layer(middleware::from_fn(move |req: Request, next: Next| {
+            record.lock().unwrap().push(req.uri().path().to_string());
+            next.run(req)
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (url, seen)
+    }
+
+    #[tokio::test]
+    async fn routing_reads_only_alice_store_endpoints() {
+        use looking_glass::command::{Command, Resource};
+        let (url, seen) = fake_alice().await;
+        let cfg: looking_glass::config::Config = serde_yaml::from_str(&format!(
+            "service: {{name: Test LG}}\nrpc: {{}}\nalice: {{url: \"{url}\", route_servers: [rs-a, rs-b]}}\n"
+        ))
+        .unwrap();
+        let lg = Arc::new(LookingGlass::from_config(&cfg));
+        let app = router(Arc::new(RpcState { lg, rpc_secret: SECRET.into() }));
+
+        let asn = |r: Resource| Command { filter_asn: Some(64501), ..Command::show(r) };
+        let lookup = Command { target: Some("192.0.2.77".into()), ..Command::show(Resource::RouteLookupDetail) };
+        let commands = [
+            (lookup, "192.0.2.0/24"),
+            (asn(Resource::BgpSessions), "redundancy_broken"),
+            (Command::show(Resource::BgpSessionsDown), r#""state":"Active""#),
+            (Command::show(Resource::BgpSessionsMismatch), r#""view":"mismatch""#),
+            (asn(Resource::BgpRoutes), r#""total":1"#),
+            (asn(Resource::BgpRoutesFiltered), r#""state":"filtered""#),
+        ];
+        for (command, expect) in commands {
+            let what = format!("{:?}", command.resource);
+            let text = body(app.clone().oneshot(execute_req(command)).await.unwrap()).await;
+            assert!(text.contains("event: result") && text.contains(expect), "{what}: {text}");
+        }
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|p| p == "/api/v1/routeservers/rs-a/neighbors"), "{seen:?}");
+        for path in seen.iter() {
+            assert!(looking_glass::alice::is_allowed(path), "asked Alice for {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn routing_without_alice_is_unavailable() {
+        use looking_glass::command::{Command, Resource};
+        let (app, _) = app();
+        let cmd = Command { filter_asn: Some(64501), ..Command::show(Resource::BgpSessions) };
+        let text = body(app.oneshot(execute_req(cmd)).await.unwrap()).await;
+        assert!(text.contains(r#""code":"unavailable""#), "{text}");
     }
 }

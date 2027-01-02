@@ -54,11 +54,7 @@ async fn main() -> Result<()> {
         startup::start_netbox(&lg, source).await;
     }
 
-    let metrics = cfg.metrics.clone().map(|m| {
-        info!(prometheus = %m.prometheus_url, "metrics RPC enabled");
-        Arc::new(looking_glass::metrics::MetricsService::new(m))
-    });
-    let app = rpc_server::router(Arc::new(rpc_server::RpcState { lg, rpc_secret, metrics }));
+    let app = rpc_server::router(Arc::new(rpc_server::RpcState { lg, rpc_secret }));
     let listener = tokio::net::TcpListener::bind(&cfg.rpc.bind).await?;
     info!("RPC server listening on {}", cfg.rpc.bind);
     axum::serve(listener, app)

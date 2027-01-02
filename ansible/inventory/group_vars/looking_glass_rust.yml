@@ -86,6 +86,14 @@ looking_glass_discovered_bum_enabled: true
 # Prometheus for the metrics RPC / MCP metrics tools (port_metrics,
 # link_metrics, peer_traffic). OOB name keeps it on the mgmt LAN; 30d retention.
 looking_glass_metrics_prometheus_url: "http://metrics.oob.sfo02.sfmix.org:9090"
+# Routing commands read Alice (design doc 004). lg-web's addresses are in
+# ixp_admin_source_subnets, which Alice's nginx exempts from Anubis and the
+# per-IP rate limit. Route servers are the Alice source ids compared for parity;
+# the collectors are searched by name (show route <prefix> @looking_glass).
+looking_glass_alice_url: "https://alice.sfmix.org"
+looking_glass_alice_route_servers:
+  - rs-linux
+  - rs-openbsd
 # Allow the sensor (rs-linux mgmt IP) through UFW to reach lg-server RPC.
 looking_glass_rpc_allow_from: "10.1.1.18"
 looking_glass_public_vlans:

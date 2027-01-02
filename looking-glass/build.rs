@@ -22,6 +22,8 @@ enum Resource {
     #[serde(rename = "ipv6_neighbors")]
     IPv6Neighbors,
     NdEvents, NdEventDetail, NdEvidence,
+    RouteLookup, RouteLookupDetail, BgpSessions, BgpSessionsDown, BgpSessionsMismatch,
+    BgpRoutes, BgpRoutesFiltered, Health,
 }
 
 #[derive(Deserialize)]

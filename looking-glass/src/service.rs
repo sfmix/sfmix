@@ -35,6 +35,9 @@ pub enum Error {
     DeviceError(String),
     #[error("bad request: {0}")]
     BadRequest(String),
+    /// A backend the command needs (Alice) failed or is not configured.
+    #[error("{0}")]
+    Unavailable(String),
 }
 
 /// The looking glass service core: every command runs through `execute()`'s
@@ -65,6 +68,14 @@ pub struct LookingGlass {
     /// Base URL of the lg-neighborhood-watch sensor, for streaming evidence pcaps.
     /// `None` when discovered-neighbor polling is not configured.
     pub anomaly_sensor_url: Option<String>,
+    /// Alice, the source of routes and sessions. `None` disables the
+    /// routing commands.
+    pub alice: Option<crate::alice::AliceClient>,
+    /// Limits routing commands apart from device commands.
+    pub routing_rate_limiter: RateLimiter,
+    /// Prometheus metrics (`/rpc/v1/metrics`, health error counters).
+    /// `None` when no `metrics:` block is configured.
+    pub metrics: Option<Arc<crate::metrics::MetricsService>>,
 }
 
 /// One synthetic result for a resource answered by lg-server itself.
@@ -80,6 +91,9 @@ impl LookingGlass {
     pub async fn execute(&self, mut req: Request) -> Result<Vec<DeviceResult>, Error> {
         if let Some(output) = self.local_output(&req.command).await? {
             return Ok(local(output));
+        }
+        if req.command.resource.is_routing() {
+            return Ok(local(self.routing_output(&req).await?));
         }
 
         if let Some(name) = req.command.device.take() {
@@ -233,6 +247,85 @@ impl LookingGlass {
         Ok(Some(CommandOutput::Participants(text)))
     }
 
+    /// Routing commands: policy, the routing rate limit, then Alice (and the
+    /// device cache, for health). `@<name>` on `show route` names an Alice
+    /// source, such as the collector.
+    async fn routing_output(&self, req: &Request) -> Result<CommandOutput, Error> {
+        use crate::routing::RoutingError;
+        use lg_types::routing::RouteState;
+
+        let command = &req.command;
+        if let PolicyDecision::Deny { reason } = self.policy.evaluate(command, &req.identity, &self.participants.load()) {
+            return Err(Error::PolicyDenied(reason));
+        }
+        if command.device.is_some() && !matches!(command.resource, Resource::RouteLookup | Resource::RouteLookupDetail) {
+            return Err(Error::BadRequest("@<source> applies to 'show route' only".to_string()));
+        }
+        let _guard = self
+            .routing_rate_limiter
+            .acquire(&req.rate_key)
+            .await
+            .map_err(|e| Error::RateLimited(e.to_string()))?;
+        if command.resource == Resource::Health {
+            let asn = command.filter_asn.ok_or_else(|| Error::BadRequest("ASN required".to_string()))?;
+            return Ok(CommandOutput::Health(self.health(asn, &req.identity, &req.rate_key).await?));
+        }
+        let alice = self.alice.as_ref().ok_or_else(|| Error::Unavailable("routing data is not configured".to_string()))?;
+        let asn = || command.filter_asn.ok_or_else(|| RoutingError::BadRequest("ASN required".to_string()));
+        let name = |asn: u32| self.participants.load().get(asn).map_or_else(String::new, |p| p.name.clone());
+        let result = match command.resource {
+            Resource::RouteLookup | Resource::RouteLookupDetail => {
+                let query = command.target.as_deref().unwrap_or_default();
+                let detail = command.resource == Resource::RouteLookupDetail;
+                alice.route_lookup(query, command.device.as_deref(), detail).await.map(CommandOutput::RouteLookup)
+            }
+            Resource::BgpSessions => match asn() {
+                Ok(asn) => alice.bgp_sessions(asn, &name(asn)).await.map(CommandOutput::BgpSessions),
+                Err(e) => Err(e),
+            },
+            Resource::BgpSessionsDown => alice.bgp_sessions_down().await.map(CommandOutput::BgpSessions),
+            Resource::BgpSessionsMismatch => {
+                let candidates = self.parity_candidates();
+                alice.bgp_sessions_mismatch(&candidates).await.map(CommandOutput::BgpSessions)
+            }
+            Resource::BgpRoutes | Resource::BgpRoutesFiltered => {
+                let state =
+                    if command.resource == Resource::BgpRoutes { RouteState::Imported } else { RouteState::Filtered };
+                match asn() {
+                    Ok(asn) => alice.bgp_routes(asn, state).await.map(CommandOutput::BgpRoutes),
+                    Err(e) => Err(e),
+                }
+            }
+            _ => unreachable!("not a routing resource"),
+        };
+        result.map_err(|e| match e {
+            RoutingError::BadRequest(m) => Error::BadRequest(m),
+            e @ RoutingError::Alice(_) => {
+                tracing::warn!(error = %e, "Alice query failed");
+                Error::Unavailable(e.to_string())
+            }
+        })
+    }
+
+    /// Participants expected to peer with the route servers, as the portal
+    /// decides it (`_parity_applicable`): not an IXP or route server entry,
+    /// not "never via route servers" on PeeringDB, and holding an active IP.
+    fn parity_candidates(&self) -> Vec<crate::routing::ParityCandidate> {
+        let pdb = self.peeringdb_cache.load();
+        self.netbox_participants
+            .load()
+            .iter()
+            .filter(|p| {
+                let kind = p.participant_type.as_deref().unwrap_or_default().to_ascii_lowercase();
+                kind != "ixp"
+                    && kind != "routeserver"
+                    && !pdb.networks.get(&p.asn).is_some_and(|n| n.info_never_via_route_servers)
+                    && p.ip_addresses.iter().any(|ip| ip.status.eq_ignore_ascii_case("active"))
+            })
+            .map(|p| crate::routing::ParityCandidate { asn: p.asn, name: p.name.clone() })
+            .collect()
+    }
+
     /// Validate a command's target before it touches any device.
     fn validate_target(&self, command: &Command, identity: &Identity) -> Result<(), Error> {
         let Some(ref target) = command.target else { return Ok(()) };
@@ -369,7 +462,7 @@ fn is_valid_destination(s: &str) -> bool {
 
 /// Filter interfaces/optics output to only ports belonging to the given ASN,
 /// plus the members of that ASN's Port-Channels.
-fn apply_asn_filter(output: CommandOutput, device: &str, asn: u32, pmap: &PortMap) -> CommandOutput {
+pub(crate) fn apply_asn_filter(output: CommandOutput, device: &str, asn: u32, pmap: &PortMap) -> CommandOutput {
     let matches_asn = |name: &str| -> bool {
         matches!(pmap.classify(device, name), Some(PortClass::Participant { asn: a }) if *a == asn)
     };
@@ -446,7 +539,7 @@ fn apply_vlan_filter(output: CommandOutput, vlan: &str) -> CommandOutput {
 /// Tag MAC entries learned on a participant-facing port with that participant
 /// (ASN + name). Port ownership is public (`show participants <asn>`), and the
 /// entries have already been visibility-filtered, so this only adds context.
-fn annotate_mac_participants(
+pub(crate) fn annotate_mac_participants(
     output: CommandOutput,
     device: &str,
     pmap: &PortMap,

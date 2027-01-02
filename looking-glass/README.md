@@ -1,6 +1,6 @@
 # Looking Glass
 
-A multi-purpose IXP looking glass with Telnet, SSH, REST and MCP (Model Context Protocol) interfaces, designed for Internet Exchange Point operators. Three static binaries: `lg-server` (device access, NetBox state, policy; RPC only), and the frontends `lg-cli` (telnet + SSH) and `lg-http` (REST + MCP), which talk to it over authenticated RPC.
+A multi-purpose IXP looking glass with Telnet, SSH, REST and MCP (Model Context Protocol) interfaces, designed for Internet Exchange Point operators. Three static binaries: `lg-server` (device access, NetBox state, routing data from Alice, policy; RPC only), and the frontends `lg-cli` (telnet + SSH) and `lg-http` (REST + MCP), which talk to it over authenticated RPC.
 
 ## Features
 
@@ -8,6 +8,7 @@ A multi-purpose IXP looking glass with Telnet, SSH, REST and MCP (Model Context 
 - **SSH frontend** (port 2222) — anonymous via keyboard-interactive, or authenticated via OIDC device flow + SSH certificates, per-ASN port visibility
 - **HTTP frontend** (port 8080) — REST API (`/api/v1/*`) + MCP (`/mcp`) on a single port
 - **Multi-platform backend** — Arista EOS and Nokia SR-OS via SSH
+- **Routing** — routes and BGP sessions of every route server and collector, read from Alice-LG
 - **Policy engine** — declarative YAML rules, first-match evaluation
 - **Rate limiting** — global and per-device concurrency and sliding windows, per-user sliding window
 - **Identity-aware** — per-ASN port access, admin overrides, IP-prefix grouping for anonymous users
@@ -91,9 +92,17 @@ The full command set is `help` (or `?`) in the CLI; the grammar is [`config/gram
 
 Output that fits on one screen prints inline. Longer output opens a full-screen pager (`less`-style keys: SPACE/b page, j/k line, `/` search, `n`/`N`, `S` wrap/chop, `h` help, `q` quit) that reflows when the window is resized. On quit, the lines you paged through are left in your scrollback. The window size comes from the SSH PTY (and window-change requests) or telnet NAWS; clients that report none (SSH exec, `nc`) are never paged. Implementation: `lg-cli/src/pager.rs`.
 
+## Routing
+
+Routes and BGP sessions come from Alice-LG (`alice:` in `lg-server.yml`, `src/alice.rs`). lg-server asks only for what Alice answers from its in-memory store and keeps no copy, so no looking glass query reaches a route server (design doc 004). `route_servers` names the Alice sources searched by default and compared for parity; `show route <prefix> @<source>` searches another one, such as the collector. Every answer ends with each source's last refresh.
+
+`show route <address>` finds the covering prefixes with the `match=covering` mode of the prefix lookup, which our Alice fork adds. `show health <asn>` adds port, optics, error-counter and MAC checks for the network's own users and admins.
+
+Routing is public in the CLI. Over HTTP it needs a login: REST under `/api/v1/routes/lookup`, `/api/v1/bgp/sessions/…`, `/api/v1/bgp/routes/{asn}` and `/api/v1/health/{asn}`, and the MCP tools `route_lookup`, `bgp_sessions`, `participant_routes` and `participant_health`.
+
 ## Access Tiers
 
-Public (anonymous), participant (OIDC `as<ASN>` group: own ports) and administrator (`IX Administrators`: all ports). The public command set is the default policy, `default_public()` in `src/policy.rs`.
+Public (anonymous), participant (OIDC `as<ASN>` group: own ports) and administrator (`IX Administrators`: all ports). Routes and sessions are public for every ASN. The public command set is the default policy, `default_public()` in `src/policy.rs`.
 
 ## Public NetBox exports
 
